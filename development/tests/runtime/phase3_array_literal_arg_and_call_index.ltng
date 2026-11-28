@@ -11,3 +11,6 @@ function make() {
 write(make()[1])
 write(make()[3])
 write([7, 8, 9])
+
+for (x in [4, 5, 6]) { write(x) }
+for (y in make()) { write(y) }

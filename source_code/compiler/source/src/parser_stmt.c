@@ -4421,7 +4421,34 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         lexer_next(lexer); /* consume 'in' */
         Token arr_tok = lexer_peek(lexer);
         char *am = NULL;
-        if (arr_tok.type == TOKEN_IDENT || token_is_name(arr_tok)) {
+        if (arr_tok.type == TOKEN_LBRACKET) {
+            /* for (x in [1,2,3]) */
+            lexer_next(lexer); /* consume [ */
+            static int _fi_lit = 0; _fi_lit++;
+            char *tmpname = _ltng_cfmt("__fi_lit%d", _fi_lit);
+            char *tmpm = mangle_name_alloc(tmpname);
+            free(tmpname);
+            ASTNode *arr = create_node(NODE_ARRAY_LIT, tmpm, "");
+            if (!parse_array_literal(lexer, table, arr)) {
+                error_state_add(parser_errors, arr_tok.line, arr_tok.col, "Invalid array literal in for-in");
+                skip_to_newline(lexer);
+                return NULL;
+            }
+            symbol_table_add(table, tmpm, TYPE_ARRAY);
+            symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
+            symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+            const char *cname = symbol_table_get_cname(table, tmpm);
+            ASTNode *letn = create_node(NODE_LET, cname, arr->value);
+            letn->var_type = TYPE_ARRAY;
+            letn->array_dim_count = arr->array_dim_count;
+            letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
+            for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
+            letn->array_elem_count = arr->array_elem_count;
+            letn->array_elem_type = arr->array_elem_type;
+            letn->is_expr = 0;
+            emit(letn);
+            am = tmpm;
+        } else if (arr_tok.type == TOKEN_IDENT || token_is_name(arr_tok)) {
             lexer_next(lexer);
             am = mangle_name_alloc(arr_tok.value);
             /* Handle arr.copy() / arr.slice(...) as temp iterable */
@@ -4468,6 +4495,86 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     am = tmpm;
                 } else {
                     lexer->current = saved;
+                }
+            }
+            /* Handle arr() call returning array: for (x in make()) */
+            if (lexer_peek(lexer).type == TOKEN_LPAREN && is_callable_ident(table, arr_tok.value) &&
+                !is_type_conversion(arr_tok.value)) {
+                free(am);
+                am = NULL;
+                int saved_call = lexer->current - 1; /* at ident */
+                lexer->current = saved_call;
+                Token fname = lexer_next(lexer);
+                lexer_next(lexer); /* consume ( */
+                ASTNode *call = parse_call_node(lexer, table, fname.value, fname.line, fname.col, NULL);
+                char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+                build_call_cexpr(call, &cexpr, &cexpr_cap);
+                /* Handle chained calls like f()() */
+                while (lexer_peek(lexer).type == TOKEN_LPAREN) {
+                    int cline = lexer_peek(lexer).line, ccol = lexer_peek(lexer).col;
+                    lexer_next(lexer); /* consume ( */
+                    ASTNode *args = NULL, *last = NULL;
+                    if (lexer_peek(lexer).type != TOKEN_RPAREN) {
+                        while (1) {
+                            char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
+                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                            ASTNode *argn = create_node(NODE_PARAM, "", arg_expr);
+                            argn->var_type = arg_type; argn->is_expr = 1;
+                            if (!args) { args = argn; last = argn; } else { last->next = argn; last = argn; }
+                            if (lexer_peek(lexer).type == TOKEN_COMMA) { lexer_next(lexer); continue; }
+                            break;
+                        }
+                    }
+                    if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
+                    ASTNode *chain = create_node(NODE_CALL, "", "");
+                    chain->args = args; chain->line = cline; chain->col = ccol;
+                    char *inner = cexpr;
+                    cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; cexpr_cap = 65536;
+                    build_call_cexpr(chain, &cexpr, &cexpr_cap);
+                    /* build_call_cexpr for NODE_CALL with empty name uses chain->name; we need to wrap inner */
+                    /* rebuild as inner(args...) */
+                    free(cexpr);
+                    cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; cexpr_cap = 65536;
+                    {
+                        int pos = 0;
+                        pos += snprintf(cexpr + pos, cexpr_cap - pos, "(%s)(", inner);
+                        for (ASTNode *a = args; a; a = a->next) {
+                            if (a != args) pos += snprintf(cexpr + pos, cexpr_cap - pos, ", ");
+                            const char *av = a->value ? a->value : "0";
+                            int al = strlen(av);
+                            if (pos + al + 4 >= cexpr_cap) { cexpr_cap = (pos + al + 4) * 2; char *nb = realloc(cexpr, cexpr_cap); if(nb) cexpr = nb; }
+                            pos += snprintf(cexpr + pos, cexpr_cap - pos, "%s", av);
+                        }
+                        snprintf(cexpr + pos, cexpr_cap - pos, ")");
+                    }
+                    free(inner);
+                    free_node_list(chain);
+                }
+                if (lexer_peek(lexer).type == TOKEN_RPAREN) {
+                    /* leave RPAREN for for-in header to consume */
+                    static int _fi_call = 0; _fi_call++;
+                    char *tmpname = _ltng_cfmt("__fi_call%d", _fi_call);
+                    char *tmpm = mangle_name_alloc(tmpname);
+                    free(tmpname);
+                    symbol_table_add(table, tmpm, TYPE_ARRAY);
+                    /* Try to get element type from function info */
+                    VarType et = TYPE_NULL;
+                    char *cm = mangle_name_alloc(fname.value);
+                    FuncInfo *fi = find_funcinfo_by_cname(cm);
+                    if (fi) { /* fi doesn't store array elem type; leave NULL */ }
+                    free(cm);
+                    symbol_table_set_array_elem_type(table, tmpm, et);
+                    ASTNode *letn = create_node(NODE_LET, tmpm, cexpr);
+                    letn->var_type = TYPE_ARRAY;
+                    letn->is_expr = 1;
+                    letn->array_elem_count = 0; /* ah-unpack path */
+                    emit(letn);
+                    am = tmpm;
+                } else {
+                    /* not a sole call before ')'; fall back */
+                    free(cexpr);
+                    lexer->current = saved_call + 1;
+                    am = mangle_name_alloc(arr_tok.value);
                 }
             }
         } else {
