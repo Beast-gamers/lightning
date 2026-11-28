@@ -763,6 +763,46 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         }
     }
 
+    if (first.type == TOKEN_LBRACKET) {
+        /* Array literal in write: write([1,2,3]) */
+        lexer_next(lexer); /* consume [ */
+        static int _w_arr2 = 0; _w_arr2++;
+        char *tmpname = _ltng_cfmt("__w_arr_%d", _w_arr2);
+        char *tmpm = mangle_name_alloc(tmpname);
+        free(tmpname);
+        ASTNode *arr = create_node(NODE_ARRAY_LIT, tmpm, "");
+        if (!parse_array_literal(lexer, table, arr)) {
+            error_state_add(parser_errors, first.line, first.col, "Invalid array literal in write()");
+            free(tmpm);
+            skip_to_newline(lexer);
+            return;
+        }
+        symbol_table_add(table, tmpm, TYPE_ARRAY);
+        symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
+        symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+        const char *cname = symbol_table_get_cname(table, tmpm);
+        ASTNode *letn = create_node(NODE_LET, cname, arr->value);
+        letn->var_type = TYPE_ARRAY;
+        letn->array_dim_count = arr->array_dim_count;
+        letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
+        for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
+        letn->array_elem_count = arr->array_elem_count;
+        letn->array_elem_type = arr->array_elem_type;
+        letn->is_expr = 0;
+        emit(letn);
+        Token rparen_w = lexer_next(lexer);
+        if (rparen_w.type != TOKEN_RPAREN) {
+            error_state_add(parser_errors, write_tok.line, write_tok.col, "Expected ')' after write argument");
+            skip_to_newline(lexer);
+            return;
+        }
+        ASTNode *wnode = create_node(NODE_WRITE, cname, "");
+        wnode->is_variable = 1;
+        wnode->var_type = TYPE_ARRAY;
+        emit(wnode);
+        free(tmpm);
+        return;
+    }
     if (first.type == TOKEN_LPAREN || first.type == TOKEN_MINUS || first.type == TOKEN_BANG ||
         first.type == TOKEN_PLUS_PLUS || first.type == TOKEN_MINUS_MINUS ||
         has_operator_ahead(lexer) || is_conv_call ||
@@ -959,6 +999,37 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             node->is_variable = 1;
             node->var_type = symbol_table_get(table, mwname);
         }
+    } else if (arg.type == TOKEN_LBRACKET) {
+        fprintf(stderr, "DEBUG: write arg type=%d val=%s\n", arg.type, arg.value ? arg.value : "?");
+        lexer_next(lexer); /* consume [ */
+        static int _w_arr = 0; _w_arr++;
+        char *tmpname = _ltng_cfmt("__w_arr_%d", _w_arr);
+        char *tmpm = mangle_name_alloc(tmpname);
+        free(tmpname);
+        ASTNode *arr = create_node(NODE_ARRAY_LIT, tmpm, "");
+        if (!parse_array_literal(lexer, table, arr)) {
+            error_state_add(parser_errors, arg.line, arg.col, "Invalid array literal in write()");
+            free(tmpm);
+            skip_to_newline(lexer);
+            return;
+        }
+        symbol_table_add(table, tmpm, TYPE_ARRAY);
+        symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
+        symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+        const char *cname = symbol_table_get_cname(table, tmpm);
+        ASTNode *letn = create_node(NODE_LET, cname, arr->value);
+        letn->var_type = TYPE_ARRAY;
+        letn->array_dim_count = arr->array_dim_count;
+        letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
+        for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
+        letn->array_elem_count = arr->array_elem_count;
+        letn->array_elem_type = arr->array_elem_type;
+        letn->is_expr = 0;
+        emit(letn);
+        node = create_node(NODE_WRITE, cname, "");
+        node->is_variable = 1;
+        node->var_type = TYPE_ARRAY;
+        free(tmpm);
     } else {
         error_state_add(parser_errors, arg.line, arg.col,
             "Expected string, char, number, or variable in write()");

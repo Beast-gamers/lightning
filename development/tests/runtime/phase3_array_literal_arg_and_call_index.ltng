@@ -10,3 +10,4 @@ function make() {
 }
 write(make()[1])
 write(make()[3])
+write([7, 8, 9])
