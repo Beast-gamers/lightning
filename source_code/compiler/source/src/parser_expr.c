@@ -2663,6 +2663,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 char *_al_cur = _al_ah;
                 VarType _al_type = TYPE_ARRAY;
                 for (;;) {
+                _al_postfix_continue: ;
                     Token _pk = lexer_peek(lexer);
                     if (_pk.type == TOKEN_LBRACKET) {
                         lexer_next(lexer);
@@ -2682,7 +2683,6 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (token_is_name(_mn) && strcmp(_mn.value, "length") == 0 && lexer_peek(lexer).type != TOKEN_LPAREN) {
                             if (_al_type == TYPE_ARRAY && _al_cur == _al_ah) {
                                 char *_next = _ltng_cfmt("(int)(%s_len)", _al_cname);
-                                /* keep _al_ah for cleanup; _al_cur == _al_ah */
                                 _al_cur = _next;
                                 _al_type = TYPE_INT;
                             } else {
@@ -2724,7 +2724,6 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             free(_se); free(_ee);
                             if (_al_cur != _al_ah) free(_al_cur);
                             char *_new_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _cpm, _cpm, _cpm);
-                            /* reset base */
                             if (_al_ah != _al_cur) free(_al_ah);
                             _al_ah = _new_ah;
                             _al_cur = _al_ah;
@@ -2733,6 +2732,145 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             _al_tmpm = _cpm;
                             _al_cname = symbol_table_get_cname(table, _al_tmpm);
                             continue;
+                        } else if (token_is_name(_mn) && (strcmp(_mn.value,"push")==0||strcmp(_mn.value,"pop")==0||strcmp(_mn.value,"insert")==0||strcmp(_mn.value,"remove")==0||strcmp(_mn.value,"contains")==0||strcmp(_mn.value,"index_of")==0||strcmp(_mn.value,"sort")==0||strcmp(_mn.value,"reverse")==0) && lexer_peek(lexer).type == TOKEN_LPAREN) {
+                            /* Array method chain on temp literal - operate on named temp directly */
+                            char *_wa = (char*)_al_cname; /* base name */
+                            char *_wad = _ltng_cfmt("%s_data", _wa);
+                            char *_wal = _ltng_cfmt("%s_len", _wa);
+                            char *_wac = _ltng_cfmt("%s_cap", _wa);
+                            int _chain_cap = 4096, _cp2 = 0;
+                            char *_chain_prefix = (char*)calloc(1, _chain_cap);
+                            char *_final_expr = (char*)calloc(1, 4096);
+                            int _final_cap = 4096;
+                            int _chain_err = 0; int _chain_step = 0;
+                            Token _cm = _mn;
+                            #define _AL_APP(buf,cap,pos,...) do { char _ab[4096]; int _an=snprintf(_ab,sizeof(_ab),__VA_ARGS__); if((pos)+_an+1 >= (cap)){ int _nc=(cap)*2; if(_nc<(pos)+_an+1)_nc=(pos)+_an+1; char *_nb=realloc((buf),_nc); if(_nb){(buf)=_nb;(cap)=_nc;} } memcpy((buf)+(pos),_ab,_an); (pos)+=_an; (buf)[pos]=0; } while(0)
+                            #define _AL_SET(buf,cap,...) do { int _sn=snprintf(NULL,0,__VA_ARGS__); if(_sn+1>(*(cap))){ char*_nb=realloc(*(buf),_sn+1); if(_nb){*(buf)=_nb;*(cap)=_sn+1;} } snprintf(*(buf),*(cap),__VA_ARGS__); } while(0)
+                            for (;;) {
+                                _chain_step++;
+                                if (lexer_peek(lexer).type != TOKEN_LPAREN) { _chain_err=1; break; }
+                                lexer_next(lexer);
+                                if (strcmp(_cm.value,"push")==0) {
+                                    char *ae=(char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
+                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__apv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&%s,&%s,&%s,__apv%d); char *__apr%d=_ltng_retbuf_fmt(\"%%s\",__apv%d); free(__apv%d); ",_chain_step,fmt,cast,ae,_wad,_wal,_wac,_chain_step,_chain_step,_chain_step,_chain_step);
+                                    _AL_SET(&_final_expr,&_final_cap,"__apr%d",_chain_step);
+                                    result_type=TYPE_STRING; free(ae);
+                                } else if (strcmp(_cm.value,"pop")==0) {
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) { lexer_next(lexer);
+                                        _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__pv%d=_ltng_arr_pop(%s,&%s); ",_chain_step,_wad,_wal);
+                                        _AL_SET(&_final_expr,&_final_cap,"__pv%d",_chain_step);
+                                    } else {
+                                        char *ie=(char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                        if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                        _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__pv%d=_ltng_arr_pop_index(%s,&%s,(int)(%s)); ",_chain_step,_wad,_wal,ie);
+                                        _AL_SET(&_final_expr,&_final_cap,"__pv%d",_chain_step); free(ie);
+                                    }
+                                    result_type=TYPE_STRING;
+                                } else if (strcmp(_cm.value,"insert")==0) {
+                                    char *ie=(char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
+                                    char *ae=(char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
+                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__aiv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&%s,&%s,&%s,(int)(%s),__aiv%d); char *__air%d=_ltng_retbuf_fmt(\"%%s\",__aiv%d); free(__aiv%d); ",_chain_step,fmt,cast,ae,_wad,_wal,_wac,ie,_chain_step,_chain_step,_chain_step,_chain_step);
+                                    _AL_SET(&_final_expr,&_final_cap,"__air%d",_chain_step);
+                                    result_type=TYPE_STRING; free(ie); free(ae);
+                                } else if (strcmp(_cm.value,"remove")==0) {
+                                    char *ie=(char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__rv%d=_ltng_arr_pop_index(%s,&%s,(int)(%s)); ",_chain_step,_wad,_wal,ie);
+                                    _AL_SET(&_final_expr,&_final_cap,"__rv%d",_chain_step);
+                                    result_type=TYPE_STRING; free(ie);
+                                } else if (strcmp(_cm.value,"contains")==0) {
+                                    char *ae=(char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
+                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__cv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d=_ltng_arr_contains(%s,%s,__cv%d); free(__cv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wad,_wal,_chain_step,_chain_step);
+                                    _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"%%s\", __cr%d?\"true\":\"false\"); })",_chain_step);
+                                    result_type=TYPE_STRING; free(ae);
+                                } else if (strcmp(_cm.value,"index_of")==0) {
+                                    char *ae=(char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
+                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__iv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __ir%d=_ltng_arr_index_of(%s,%s,__iv%d); free(__iv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wad,_wal,_chain_step,_chain_step);
+                                    _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"%%lld\", (long long)__ir%d); })",_chain_step);
+                                    result_type=TYPE_STRING; free(ae);
+                                } else if (strcmp(_cm.value,"sort")==0) {
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"_ltng_arr_sort(%s,%s); ",_wad,_wal);
+                                    _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"true\"); })");
+                                    result_type=TYPE_STRING;
+                                } else if (strcmp(_cm.value,"reverse")==0) {
+                                    if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                    _AL_APP(_chain_prefix,_chain_cap,_cp2,"_ltng_arr_reverse(%s,%s); ",_wad,_wal);
+                                    _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"true\"); })");
+                                    result_type=TYPE_STRING;
+                                } else { _chain_err=1; break; }
+                                /* Check for chained .method() */
+                                if (lexer_peek(lexer).type == TOKEN_DOT) {
+                                    int _sd2 = lexer->current; lexer_next(lexer);
+                                    Token _nm = lexer_peek(lexer);
+                                    if ((token_is_name(_nm)) && (strcmp(_nm.value,"push")==0||strcmp(_nm.value,"pop")==0||strcmp(_nm.value,"insert")==0||strcmp(_nm.value,"remove")==0||strcmp(_nm.value,"contains")==0||strcmp(_nm.value,"index_of")==0||strcmp(_nm.value,"sort")==0||strcmp(_nm.value,"reverse")==0||strcmp(_nm.value,"length")==0||strcmp(_nm.value,"copy")==0||strcmp(_nm.value,"slice")==0)) {
+                                        lexer_next(lexer); _cm = _nm;
+                                        if (strcmp(_cm.value,"length")==0 && lexer_peek(lexer).type!=TOKEN_LPAREN) {
+                                            _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"%%d\", (int)(%s)); })",_wal);
+                                            result_type=TYPE_STRING; break;
+                                        }
+                                        if (strcmp(_cm.value,"copy")==0 || strcmp(_cm.value,"slice")==0) {
+                                            /* handle copy/slice as terminal producing new array */
+                                            if (lexer_peek(lexer).type==TOKEN_LPAREN) lexer_next(lexer);
+                                            char *_se=NULL,*_ee=NULL;
+                                            if (strcmp(_cm.value,"slice")==0) {
+                                                _se=(char*)malloc(65536); if(_se)_se[0]=0; collect_expression(lexer,table,&_se,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                                                if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
+                                                _ee=(char*)malloc(65536); if(_ee)_ee[0]=0; collect_expression(lexer,table,&_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                            }
+                                            if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                            static int _al_cp2=0; _al_cp2++;
+                                            char *_cpn2=_ltng_cfmt("__al_cp%d",_al_cp2); char *_cpm2=mangle_name_alloc(_cpn2); free(_cpn2);
+                                            symbol_table_add(table,_cpm2,TYPE_ARRAY); symbol_table_set_array_elem_type(table,_cpm2,_al_arr->array_elem_type);
+                                            int *_d2=NULL; int _dc2=0; if(symbol_table_get_array_dims(table,_al_tmpm,&_d2,&_dc2)) symbol_table_set_array_dims(table,_cpm2,_dc2,_d2);
+                                            ASTNode *_tn2=create_node(strcmp(_cm.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE,_cpm2,_al_tmpm);
+                                            if(strcmp(_cm.value,"slice")==0){ char *_idx2=_ltng_cfmt("%s,%s",_se?_se:"0",_ee?_ee:"0"); free(_tn2->array_index); _tn2->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
+                                            _tn2->var_type=TYPE_ARRAY; _tn2->array_elem_type=_al_arr->array_elem_type; _tn2->array_elem_count=-1; _tn2->is_expr=1; emit(_tn2);
+                                            free(_se); free(_ee);
+                                            /* return ah pack of new temp */
+                                            _AL_SET(&_final_expr,&_final_cap,"_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm2,_cpm2,_cpm2);
+                                            result_type=TYPE_ARRAY;
+                                            free(_al_tmpm); _al_tmpm=_cpm2; _al_cname=symbol_table_get_cname(table,_al_tmpm);
+                                            /* update working array refs */
+                                            free(_wad); free(_wal); free(_wac);
+                                            _wad=_ltng_cfmt("%s_data",_al_cname); _wal=_ltng_cfmt("%s_len",_al_cname); _wac=_ltng_cfmt("%s_cap",_al_cname);
+                                            /* but we broke out of chain with new array - need to continue outer postfix? we'll just set cur and break */
+                                            if(_al_cur!=_al_ah) free(_al_cur);
+                                            free(_al_ah);
+                                            _al_ah=_ltng_cfmt("%s",_final_expr); _al_cur=_al_ah; _al_type=TYPE_ARRAY;
+                                            free(_chain_prefix); free(_final_expr); free(_wad); free(_wal); free(_wac);
+                                            #undef _AL_APP
+                                            #undef _AL_SET
+                                            goto _al_postfix_continue;
+                                        }
+                                        continue;
+                                    }
+                                    lexer->current = _sd2;
+                                }
+                                break;
+                            }
+                            if (_chain_err) { free(_chain_prefix); free(_final_expr); free(_wad); free(_wal); free(_wac); CE_SNPRINTF_ADD("0"); if (!type_locked) result_type=TYPE_STRING; break; }
+                            char *_ce = _ltng_cfmt("({ %s%s; })", _chain_prefix, _final_expr);
+                            if(_al_cur!=_al_ah) free(_al_cur);
+                            free(_al_ah);
+                            _al_cur=_ce; _al_ah=_ltng_cfmt("%s",_ce); _al_type=result_type;
+                            free(_chain_prefix); free(_final_expr); free(_wad); free(_wal); free(_wac);
+                            #undef _AL_APP
+                            #undef _AL_SET
+                            break;
                         } else {
                             lexer->current = _sd;
                             break;
