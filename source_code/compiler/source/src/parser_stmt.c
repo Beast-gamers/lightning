@@ -2554,12 +2554,29 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
 
     /* array literal: const x = [1,2,3] or [[1,2],[3,4]] */
     if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+        int _al_saved = lexer->current;
         lexer_next(lexer); /* consume [ */
         ASTNode *arr = create_node(NODE_ARRAY_LIT, mangled, "");
         if (!parse_array_literal(lexer, table, arr)) {
             error_state_add(parser_errors, const_tok.line, const_tok.col,
                 "Invalid array literal");
             skip_to_newline(lexer);
+            return;
+        }
+        Token _al_next = lexer_peek(lexer);
+        if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
+            free_node_list(arr);
+            lexer->current = _al_saved;
+            char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
+            VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+            symbol_table_add_locked(table, mangled, _etype);
+            symbol_table_set_const(table, mangled, 1);
+            const char *_cac = symbol_table_get_cname(table, mangled);
+            ASTNode *node = create_node(NODE_CONST, _cac, _expr);
+            node->var_type = _etype;
+            node->is_expr = 1;
+            if (_etype == TYPE_ARRAY) node->array_elem_count = 0;
+            emit(node);
             return;
         }
         symbol_table_add_locked(table, mangled, TYPE_ARRAY);
@@ -2578,6 +2595,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         node->array_elem_type = arr->array_elem_type;
         node->is_expr = 0;
         emit(node);
+        free_node_list(arr);
         return;
     }
 
@@ -6112,6 +6130,7 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 }
             } else if (at.type == TOKEN_LBRACKET) {
                 /* Array literal argument: parse as temp array and pass as ah_pack */
+                int _al_saved = lexer->current;
                 lexer_next(lexer); /* consume [ */
                 static int _arg_arr = 0; _arg_arr++;
                 char *tmpname = _ltng_cfmt("__arg_arr_%d", _arg_arr);
@@ -6120,29 +6139,42 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 ASTNode *arr = create_node(NODE_ARRAY_LIT, tmpm, "");
                 if (!parse_array_literal(lexer, table, arr)) {
                     error_state_add(parser_errors, at.line, at.col, "Invalid array literal argument");
-                    free(tmpm);
+                    free_node_list(arr); free(tmpm);
                     skip_to_newline(lexer);
                     break;
                 }
-                symbol_table_add(table, tmpm, TYPE_ARRAY);
-                symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
-                symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
-                const char *cname = symbol_table_get_cname(table, tmpm);
-                ASTNode *letn = create_node(NODE_LET, cname, arr->value);
-                letn->var_type = TYPE_ARRAY;
-                letn->array_dim_count = arr->array_dim_count;
-                letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
-                for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
-                letn->array_elem_count = arr->array_elem_count;
-                letn->array_elem_type = arr->array_elem_type;
-                letn->is_expr = 0;
-                emit(letn);
-                ASTNode *an = create_node(NODE_PARAM, "", cname);
-                an->var_type = TYPE_ARRAY;
-                an->is_variable = 1;
-                an->is_expr = 1;
+                Token _al_next = lexer_peek(lexer);
+                if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
+                    free_node_list(arr); free(tmpm);
+                    lexer->current = _al_saved;
+                    /* fall through to general expression arg */
+                    char *aexpr = (char*)malloc(65536); if(aexpr) aexpr[0]=0;
+                    VarType avt = collect_expression(lexer, table, &aexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                    ASTNode *an = create_node(NODE_PARAM, "", aexpr);
+                    an->var_type = avt;
+                    an->is_expr = 1;
+                    if (!args) args = alast = an; else { alast->next = an; alast = an; }
+                } else {
+                    symbol_table_add(table, tmpm, TYPE_ARRAY);
+                    symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
+                    symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+                    const char *cname = symbol_table_get_cname(table, tmpm);
+                    ASTNode *letn = create_node(NODE_LET, cname, arr->value);
+                    letn->var_type = TYPE_ARRAY;
+                    letn->array_dim_count = arr->array_dim_count;
+                    letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
+                    for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
+                    letn->array_elem_count = arr->array_elem_count;
+                    letn->array_elem_type = arr->array_elem_type;
+                    letn->is_expr = 0;
+                    emit(letn);
+                    ASTNode *an = create_node(NODE_PARAM, "", cname);
+                    an->var_type = TYPE_ARRAY;
+                    an->is_variable = 1;
+                    an->is_expr = 1;
+                    if (!args) args = alast = an; else { alast->next = an; alast = an; }
+                }
                 free(tmpm);
-                if (!args) args = alast = an; else { alast->next = an; alast = an; }
             } else {
                 /* Parse as expression (or named arg value) */
                 char *aexpr = (char*)malloc(65536); if(aexpr) aexpr[0]=0;
@@ -6479,6 +6511,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
         }
         /* array literal return: return [1,2,3] */
         if (next.type == TOKEN_LBRACKET) {
+            int _al_saved = lexer->current;
             lexer_next(lexer); /* consume [ */
             static int _ret_arr = 0; _ret_arr++;
             char *temp_mangled = _ltng_cfmt("__ret_arr_%d", _ret_arr);
@@ -6487,6 +6520,25 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 error_state_add(parser_errors, kw.line, kw.col, "Invalid array literal in return");
                 skip_to_newline(lexer);
                 free(temp_mangled);
+                return;
+            }
+            Token _al_next = lexer_peek(lexer);
+            if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
+                free_node_list(arr);
+                free(temp_mangled);
+                lexer->current = _al_saved;
+                char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
+                VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+                if (_etype == TYPE_ARRAY) {
+                    if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
+                        FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
+                        if (efi) { efi->return_type = TYPE_ARRAY; efi->has_return_type = 1; }
+                    }
+                }
+                ASTNode *node = create_node(NODE_RETURN, "", _expr);
+                node->var_type = _etype;
+                node->is_expr = 1;
+                emit(node);
                 return;
             }
             symbol_table_add(table, temp_mangled, TYPE_ARRAY);
