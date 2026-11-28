@@ -982,6 +982,9 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
         } else if (node->var_type == TYPE_BOOL) {
             pad(out, indent);
             fprintf(out, "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
+        } else if (node->var_type == TYPE_ARRAY) {
+            pad(out, indent);
+            fprintf(out, "{ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); if(__ah){ for(int __wi=0;__wi<__ah->len;__wi++){ if(__wi) printf(\", \"); printf(\"%%s\", __ah->d[__wi]?__ah->d[__wi]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); printf(\"\\n\"); }\n", node->value);
         } else {
             pad(out, indent);
             fprintf(out, "printf(\"%%s\\n\", %s);\n", node->value);

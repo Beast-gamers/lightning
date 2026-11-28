@@ -763,47 +763,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         }
     }
 
-    if (first.type == TOKEN_LBRACKET) {
-        /* Array literal in write: write([1,2,3]) */
-        lexer_next(lexer); /* consume [ */
-        static int _w_arr2 = 0; _w_arr2++;
-        char *tmpname = _ltng_cfmt("__w_arr_%d", _w_arr2);
-        char *tmpm = mangle_name_alloc(tmpname);
-        free(tmpname);
-        ASTNode *arr = create_node(NODE_ARRAY_LIT, tmpm, "");
-        if (!parse_array_literal(lexer, table, arr)) {
-            error_state_add(parser_errors, first.line, first.col, "Invalid array literal in write()");
-            free(tmpm);
-            skip_to_newline(lexer);
-            return;
-        }
-        symbol_table_add(table, tmpm, TYPE_ARRAY);
-        symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
-        symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
-        const char *cname = symbol_table_get_cname(table, tmpm);
-        ASTNode *letn = create_node(NODE_LET, cname, arr->value);
-        letn->var_type = TYPE_ARRAY;
-        letn->array_dim_count = arr->array_dim_count;
-        letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
-        for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
-        letn->array_elem_count = arr->array_elem_count;
-        letn->array_elem_type = arr->array_elem_type;
-        letn->is_expr = 0;
-        emit(letn);
-        Token rparen_w = lexer_next(lexer);
-        if (rparen_w.type != TOKEN_RPAREN) {
-            error_state_add(parser_errors, write_tok.line, write_tok.col, "Expected ')' after write argument");
-            skip_to_newline(lexer);
-            return;
-        }
-        ASTNode *wnode = create_node(NODE_WRITE, cname, "");
-        wnode->is_variable = 1;
-        wnode->var_type = TYPE_ARRAY;
-        emit(wnode);
-        free(tmpm);
-        return;
-    }
-    if (first.type == TOKEN_LPAREN || first.type == TOKEN_MINUS || first.type == TOKEN_BANG ||
+    if (first.type == TOKEN_LBRACKET ||
+        first.type == TOKEN_LPAREN || first.type == TOKEN_MINUS || first.type == TOKEN_BANG ||
         first.type == TOKEN_PLUS_PLUS || first.type == TOKEN_MINUS_MINUS ||
         has_operator_ahead(lexer) || is_conv_call ||
         (first.type == TOKEN_IDENT && second.type == TOKEN_DOT) ||
@@ -1960,6 +1921,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
 
     /* array literal: let x = [1,2,3] or [[1,2],[3,4]] */
     if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+        int _al_saved = lexer->current;
         lexer_next(lexer); /* consume [ */
         ASTNode *arr = create_node(NODE_ARRAY_LIT, mangled, "");
         if (!parse_array_literal(lexer, table, arr)) {
@@ -1968,22 +1930,30 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             skip_to_newline(lexer);
             return;
         }
-        symbol_table_add(table, mangled, TYPE_ARRAY);
-        symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
-        symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
-        const char *cname = symbol_table_get_cname(table, mangled);
-        ASTNode *node = create_node(NODE_LET, cname, arr->value);
-        node->var_type = TYPE_ARRAY;
-        node->array_dim_count = arr->array_dim_count;
-        node->array_dims = malloc(arr->array_dim_count * sizeof(int));
-        for (int d = 0; d < arr->array_dim_count; d++) {
-            node->array_dims[d] = arr->array_dims[d];
+        Token _al_next = lexer_peek(lexer);
+        if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
+            /* Postfix on array literal (e.g. [1,2,3].copy(), [1,2,3][0]) - fall through to general expr path */
+            free_node_list(arr);
+            lexer->current = _al_saved;
+        } else {
+            symbol_table_add(table, mangled, TYPE_ARRAY);
+            symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
+            symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
+            const char *cname = symbol_table_get_cname(table, mangled);
+            ASTNode *node = create_node(NODE_LET, cname, arr->value);
+            node->var_type = TYPE_ARRAY;
+            node->array_dim_count = arr->array_dim_count;
+            node->array_dims = malloc(arr->array_dim_count * sizeof(int));
+            for (int d = 0; d < arr->array_dim_count; d++) {
+                node->array_dims[d] = arr->array_dims[d];
+            }
+            node->array_elem_count = arr->array_elem_count;
+            node->array_elem_type = arr->array_elem_type;
+            node->is_expr = 0;
+            emit(node);
+            free_node_list(arr);
+            return;
         }
-        node->array_elem_count = arr->array_elem_count;
-        node->array_elem_type = arr->array_elem_type;
-        node->is_expr = 0;
-        emit(node);
-        return;
     }
 
     /* let b = a        (array copy/alias)
@@ -3326,6 +3296,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
        set a = b, set a = b.copy(), set a = b.slice(s,e), set a = [1,2,3] */
     if (symbol_table_get(table, mangled) == TYPE_ARRAY) {
         if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+            int _al_saved = lexer->current;
             lexer_next(lexer); /* consume [ */
             ASTNode *arr = create_node(NODE_ARRAY_LIT, mangled, "");
             if (!parse_array_literal(lexer, table, arr)) {
@@ -3334,8 +3305,32 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 skip_to_newline(lexer);
                 return;
             }
-            if (!check_set_type_immutable(table, mangled, TYPE_ARRAY, set_tok.line, set_tok.col, lexer))
+            Token _al_next = lexer_peek(lexer);
+            if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
+                /* Postfix on array literal - parse as general expression */
+                free_node_list(arr);
+                lexer->current = _al_saved;
+                char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
+                VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+                if (_etype == TYPE_ARRAY) {
+                    ASTNode *node = create_node(NODE_SET, cname, _expr);
+                    node->var_type = TYPE_ARRAY;
+                    node->is_expr = 1;
+                    node->array_elem_count = 0;
+                    emit(node);
+                    return;
+                }
+                /* scalar result - fall through not easy; emit as set expr */
+                ASTNode *node = create_node(NODE_SET, cname, _expr);
+                node->var_type = _etype;
+                node->is_expr = 1;
+                emit(node);
                 return;
+            }
+            if (!check_set_type_immutable(table, mangled, TYPE_ARRAY, set_tok.line, set_tok.col, lexer)) {
+                free_node_list(arr);
+                return;
+            }
             symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
             symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
             ASTNode *node = create_node(NODE_SET, cname, arr->value);
@@ -3347,6 +3342,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             node->array_elem_count = arr->array_elem_count;
             node->is_expr = 0;
             emit(node);
+            free_node_list(arr);
             return;
         }
         Token src_tok = lexer_peek(lexer);

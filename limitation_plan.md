@@ -18,7 +18,7 @@
 ## Tier 3 — Hard (cross-cutting semantics/runtime)
 12. **`+` add/concat ambiguity** - Making mixed string/numeric `+` deterministic and intuitive without breaking legacy behavior is semantically risky.
 13. **Heuristic typing/coercion cleanup** - Requires careful, widespread behavior changes and compatibility strategy.
-14. **Arrays not fully first-class / expression-value limits (in progress)** - Progress: array literals in function args/`write`, indexing on array-returning call chains, and `for (x in [ ... ])` / `for (x in make())`. Remaining: broader array-temp/value-model/codegen changes across many contexts.
+14. **Arrays not fully first-class / expression-value limits (in progress)** - Progress: array literals in function args/`write`, indexing on array-returning call chains, `for (x in [ ... ])` / `for (x in make())`, and array literal postfix in expressions (`[i]`, `.length`, `.copy()/.slice()`) including let/set postfix fallthrough. Remaining: broader array-temp/value-model/codegen changes across many contexts.
 15. **Exception object model depth** - First-class exception instances, custom fields/classes/inheritance are major runtime/type-model work.
 16. **Runtime/compile-time memory audit & ownership strategy** - Comprehensive ownership/lifetime model and leak/audit coverage across compiler+generated runtime.
 17. **Rotating/static return-buffer aliasing/lifetime constraints** - Fundamental to current runtime representation; safe redesign is invasive.

@@ -14,3 +14,8 @@ write([7, 8, 9])
 
 for (x in [4, 5, 6]) { write(x) }
 for (y in make()) { write(y) }
+
+let cp = [10, 20, 30].copy()
+write(cp[1])
+write([7, 8, 9].length)
+write([7, 8, 9][2])
