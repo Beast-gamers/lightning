@@ -1118,7 +1118,23 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
     } else if (a->value[0] == '\0') {
         STMT_APPEND(*outp, *cap, *pos, "\"\"");
     } else {
-        STMT_APPEND(*outp, *cap, *pos, "_ltng_ad((double)(%s))", a->value);
+        /* Unwrap simple numeric var reads (atof(x)/atoll(x)/(double)atoll(x)) to preserve raw string handles. */
+        const char *_v = a->value;
+        const char *_inner = NULL;
+        if (strncmp(_v, "atof(", 5) == 0) _inner = _v + 5;
+        else if (strncmp(_v, "atoll(", 6) == 0) _inner = _v + 6;
+        else if (strncmp(_v, "(double)atoll(", 14) == 0) _inner = _v + 14;
+        if (_inner) {
+            const char *_end = _inner;
+            while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
+            if (_end > _inner && *_end == ')' && _end[1] == '\0') {
+                STMT_APPEND(*outp, *cap, *pos, "%.*s", (int)(_end - _inner), _inner);
+            } else {
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ad((double)(%s))", a->value);
+            }
+        } else {
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_ad((double)(%s))", a->value);
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 # Native Array Model Plan
 
+> **Status (Phase 5 complete):** Native array model implemented through Phase 5. Statically-known array params/returns use native `_ltng_ah*` ABI; array expressions/temps use tagged native handles; dynamic/indirect boundaries box/unbox at char* ABI. Named mutable locals remain `data/len/cap` with boundary conversions. Full suite green; UBSAN run; ASAN/valgrind env-blocked.
+
 ## Goal
 
 Replace the current ah-pack string-handle transport for arrays with a **native array value model** in generated C/runtime, while preserving Lightning semantics and keeping the full native test suite green at checkpoints.
@@ -172,10 +174,10 @@ Checkpoint: full suite green.
 Checkpoint: full suite green.
 
 ### Phase 5 - Hardening/docs
-- [ ] Add regression tests for every former Item 14 caveat case.
-- [ ] Run UBSAN; attempt ASAN/valgrind if environment allows.
-- [ ] Update `development/CHANGELOG.md`, `development/limitations.md`, `limitation_plan.md`, and any array docs.
-- [ ] Mark native array model status clearly.
+- [x] Add regression tests for every former Item 14 caveat case (`development/tests/runtime/phase3_array_native_model.ltng` covers native ABI params/returns, call-returned arrays, copy/slice chains, for-in, string concat, indirect call boundary).
+- [x] Run UBSAN; attempt ASAN/valgrind if environment allows. (ASAN/valgrind environment-blocked in proot/container; UBSAN run recorded in /tmp/opencode/ubsan2.log.)
+- [x] Update `development/CHANGELOG.md`, `development/limitations.md`, `limitation_plan.md`, and any array docs.
+- [x] Mark native array model status clearly.
 
 ## Risk areas
 

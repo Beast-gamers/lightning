@@ -1,0 +1,27 @@
+function make() { return [10, 20, 30] }
+
+function take(a) { return a[1] }
+function id_arr(a) { for (x in a) { } return a }
+function sum2(a) {
+  let s = 0
+  for (x in a) { set s = s + x }
+  return s
+}
+function callf(fn1, x) { return fn1(x) }
+
+write(take(make()))
+write(take(make().copy()))
+write(id_arr(make())[2])
+write(id_arr(make().copy().slice(1,3))[2])
+
+let b = make()
+set b = id_arr(make().copy())
+write(b[3])
+set b = id_arr(make())
+write(b[1])
+
+for (x in id_arr(make().copy())) { write(x) }
+write("a=" + id_arr(make()))
+write((id_arr(make()))[2])
+write(callf(id_arr, make())[3])
+write(sum2(make()))

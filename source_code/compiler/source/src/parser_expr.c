@@ -1522,32 +1522,20 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (chained_call) {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = _chain_rt;
-                        } else if (!type_locked && crt == TYPE_STRING && function_returns_string(call->name)) {
-                            CE_SNPRINTF_ADD( "%s", cexpr);
-                            result_type = TYPE_STRING;
                         } else if (crt == TYPE_INT) {
                             CE_SNPRINTF_ADD( "(double)atoll(%s)", cexpr);
                             if (!type_locked) result_type = TYPE_INT;
-                        } else if (crt == TYPE_FLOAT || crt == TYPE_NULL || crt == TYPE_VOID) {
-                            /* for passthrough-specialized non-string types we got concrete type; NULL/VOID means unknown */
-                            if (crt == TYPE_NULL || crt == TYPE_VOID) {
-                                CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                                if (!type_locked) result_type = TYPE_FLOAT;
-                            } else {
-                                CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                                if (!type_locked) result_type = TYPE_FLOAT;
-                            }
-                        } else if (crt == TYPE_STRING) {
-                            CE_SNPRINTF_ADD( "%s", cexpr);
-                            if (!type_locked) result_type = TYPE_STRING;
+                        } else if (crt == TYPE_FLOAT) {
+                            CE_SNPRINTF_ADD( "atof(%s)", cexpr);
+                            if (!type_locked) result_type = TYPE_FLOAT;
                         } else if (crt == TYPE_BOOL) {
                             CE_SNPRINTF_ADD( "(%s[0]=='t'||%s[0]=='T'||%s[0]=='1'?1:0)", cexpr, cexpr, cexpr);
                             if (!type_locked) result_type = TYPE_BOOL;
                         } else if (crt == TYPE_CHAR) {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = TYPE_STRING;
-                        } else if (crt == TYPE_ARRAY) {
-                            /* Array-returning call: support index and method chain postfixes */
+                        } else if (crt == TYPE_ARRAY || ((crt == TYPE_STRING || crt == TYPE_NULL || crt == TYPE_VOID) && lexer_peek(lexer).type == TOKEN_LBRACKET)) {
+                            /* Array-returning call or unknown/string call with array index postfix */
                             static int _cac_lit = 0; _cac_lit++;
                             char *_cac_tmpname = _ltng_cfmt("__cac%d", _cac_lit);
                             char *_cac_tmpm = mangle_name_alloc(_cac_tmpname);
@@ -1601,7 +1589,6 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 } else break;
                             }
                             if (_cac_type == TYPE_ARRAY && _cac_cur == _cac_ah) {
-                                /* no postfix consumed: keep as array ah-pack for first-class use */
                                 CE_SNPRINTF_ADD("%s", _cac_cur);
                                 if (!type_locked) result_type = TYPE_ARRAY;
                             } else {
@@ -1611,9 +1598,15 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             if (_cac_cur != _cac_ah) free(_cac_cur);
                             free(_cac_ah);
                             free(_cac_tmpm);
-                        } else {
+                        } else if (crt == TYPE_STRING) {
+                            CE_SNPRINTF_ADD( "%s", cexpr);
+                            if (!type_locked) result_type = TYPE_STRING;
+                        } else if (crt == TYPE_NULL || crt == TYPE_VOID) {
                             CE_SNPRINTF_ADD( "atof(%s)", cexpr);
                             if (!type_locked) result_type = TYPE_FLOAT;
+                        } else {
+                            CE_SNPRINTF_ADD( "%s", cexpr);
+                            if (!type_locked) result_type = TYPE_STRING;
                         }
                     }
                     break;
@@ -3728,7 +3721,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             }
             for(int _i=0;_i<_pcap;_i++){free(parts[_i]);free(new_parts[_i]);free(cparts[_i]);} free(tmp);free(parts);free(norm_buf);free(split_tmp);free(new_parts);free(inner_tmp);free(cparts);free(add_result);free(step);free(cpart);
             }
-        } else if (strstr(out, "*") != NULL) {
+        } else if (strstr(out, "*") != NULL && result_type != TYPE_INT && result_type != TYPE_FLOAT) {
             /* Use normalize_string_expr for general multiply expressions
                (including nested/chained repeats like (("a"*2)*2)*2). */
             normalize_string_expr(&out, &out_size, array_access_used, table); CE_SYNC();

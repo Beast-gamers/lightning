@@ -1216,7 +1216,22 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
     } else if (a->value[0] == '\0') {
         fputs("\"\"", out);
     } else {
-        fprintf(out, "_ltng_ad((double)(%s))", a->value);
+        const char *_v = a->value;
+        const char *_inner = NULL;
+        if (strncmp(_v, "atof(", 5) == 0) _inner = _v + 5;
+        else if (strncmp(_v, "atoll(", 6) == 0) _inner = _v + 6;
+        else if (strncmp(_v, "(double)atoll(", 14) == 0) _inner = _v + 14;
+        if (_inner) {
+            const char *_end = _inner;
+            while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
+            if (_end > _inner && *_end == ')' && _end[1] == '\0') {
+                fprintf(out, "%.*s", (int)(_end - _inner), _inner);
+            } else {
+                fprintf(out, "_ltng_ad((double)(%s))", a->value);
+            }
+        } else {
+            fprintf(out, "_ltng_ad((double)(%s))", a->value);
+        }
     }
 }
 
