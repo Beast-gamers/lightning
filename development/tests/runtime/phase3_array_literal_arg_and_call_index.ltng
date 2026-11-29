@@ -56,3 +56,5 @@ function g2() { return make().copy() }
 write(g2()[1])
 let ch = make().copy().slice(1,2)
 write(ch[1])
+
+for (z in make().copy()) { write(z) }

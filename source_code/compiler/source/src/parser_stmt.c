@@ -4809,6 +4809,9 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     free(inner);
                     free_node_list(chain);
                 }
+                VarType _cr = TYPE_STRING;
+                int _chained_fi = append_immediate_call_chains(lexer, table, &cexpr, &cexpr_cap, &_cr);
+                (void)_chained_fi;
                 if (lexer_peek(lexer).type == TOKEN_RPAREN) {
                     /* leave RPAREN for for-in header to consume */
                     static int _fi_call = 0; _fi_call++;
@@ -4816,11 +4819,10 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     char *tmpm = mangle_name_alloc(tmpname);
                     free(tmpname);
                     symbol_table_add(table, tmpm, TYPE_ARRAY);
-                    /* Try to get element type from function info */
                     VarType et = TYPE_NULL;
                     char *cm = mangle_name_alloc(fname.value);
                     FuncInfo *fi = find_funcinfo_by_cname(cm);
-                    if (fi) { /* fi doesn't store array elem type; leave NULL */ }
+                    (void)fi;
                     free(cm);
                     symbol_table_set_array_elem_type(table, tmpm, et);
                     ASTNode *letn = create_node(NODE_LET, tmpm, cexpr);
