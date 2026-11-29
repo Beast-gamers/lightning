@@ -2101,6 +2101,91 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         }
     }
 
+    /* let x = make().copy()/slice(...) where make() returns TYPE_ARRAY.
+       The general expr path stringifies array-returning call chains via
+       append_immediate_call_chains, losing array-ness. Handle the common
+       case where the chain ends in an array-producing copy/slice. */
+    {
+        Token _ac = lexer_peek(lexer);
+        if ((_ac.type == TOKEN_IDENT || token_is_name(_ac)) && is_callable_ident(table, _ac.value) &&
+            lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_LPAREN) {
+            char *_ac_fm = NULL;
+            if (!is_function_name_scoped(table, _ac.value) &&
+                symbol_table_get_func_ref(table, _ac.value, &_ac_fm, &(int){0})) {
+                /* use _ac_fm */
+            } else {
+                char *_rn = resolve_func_name(table, _ac.value);
+                _ac_fm = _rn ? _rn : mangle_name_alloc(_ac.value);
+            }
+            VarType _ac_rt = infer_function_return_type(_ac_fm ? _ac_fm : "");
+            if (_ac_rt == TYPE_ARRAY) {
+                int _ac_saved = lexer->current;
+                /* parse call */
+                lexer_next(lexer); /* name */
+                lexer_next(lexer); /* ( */
+                ASTNode *_ac_call = parse_call_node(lexer, table, _ac.value, _ac.line, _ac.col, NULL);
+                char *_ac_cexpr = (char*)malloc(65536); if(_ac_cexpr) _ac_cexpr[0]=0;
+                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){65536});
+                /* expect .copy() or .slice(...) producing array */
+                Token _ac_dot = lexer_peek(lexer);
+                if (_ac_dot.type == TOKEN_DOT) {
+                    int _ac_sd = lexer->current;
+                    lexer_next(lexer);
+                    Token _ac_mn = lexer_next(lexer);
+                    if ((token_is_name(_ac_mn)) && (strcmp(_ac_mn.value,"copy")==0 || strcmp(_ac_mn.value,"slice")==0) &&
+                        lexer_peek(lexer).type == TOKEN_LPAREN) {
+                        lexer_next(lexer); /* ( */
+                        char *_ac_se=NULL,*_ac_ee=NULL;
+                        if (strcmp(_ac_mn.value,"slice")==0) {
+                            _ac_se=(char*)malloc(65536); if(_ac_se)_ac_se[0]=0;
+                            collect_expression(lexer,table,&_ac_se,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                            if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
+                            _ac_ee=(char*)malloc(65536); if(_ac_ee)_ac_ee[0]=0;
+                            collect_expression(lexer,table,&_ac_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        }
+                        if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                        Token _ac_end = lexer_peek(lexer);
+                        /* only handle if chain ends here as array (no [index], no .length, no scalar method) */
+                        int _ac_is_array_end = !(_ac_end.type == TOKEN_LBRACKET) &&
+                            !(_ac_end.type == TOKEN_DOT && lexer->current+1 < lexer->count && (token_is_name(lexer->tokens[lexer->current+1]) && (strcmp(lexer->tokens[lexer->current+1].value,"length")==0 || strcmp(lexer->tokens[lexer->current+1].value,"push")==0 || strcmp(lexer->tokens[lexer->current+1].value,"pop")==0 || strcmp(lexer->tokens[lexer->current+1].value,"insert")==0 || strcmp(lexer->tokens[lexer->current+1].value,"remove")==0 || strcmp(lexer->tokens[lexer->current+1].value,"contains")==0 || strcmp(lexer->tokens[lexer->current+1].value,"index_of")==0 || strcmp(lexer->tokens[lexer->current+1].value,"sort")==0 || strcmp(lexer->tokens[lexer->current+1].value,"reverse")==0)));
+                        /* Actually for copy/slice, next .copy/.slice means still array - allow only when end of stmt */
+                        if (_ac_end.type == TOKEN_NEWLINE || _ac_end.type == TOKEN_EOF || _ac_end.type == TOKEN_RBRACE) {
+                            /* Build: unpack call result to temp, then copy/slice to target */
+                            static int _ac_id=0; _ac_id++;
+                            char *_ac_tmpn = _ltng_cfmt("__ac_let%d", _ac_id);
+                            char *_ac_tmpm = mangle_name_alloc(_ac_tmpn); free(_ac_tmpn);
+                            symbol_table_add(table, _ac_tmpm, TYPE_ARRAY);
+                            symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            const char *_ac_tc = symbol_table_get_cname(table, _ac_tmpm);
+                            ASTNode *_ac_let = create_node(NODE_LET, _ac_tc, _ac_cexpr);
+                            _ac_let->var_type = TYPE_ARRAY; _ac_let->is_expr = 1; _ac_let->array_elem_count = 0;
+                            emit(_ac_let);
+                            /* target */
+                            symbol_table_add(table, mangled, TYPE_ARRAY);
+                            symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                            const char *_ac_dc = symbol_table_get_cname(table, mangled);
+                            ASTNode *_ac_dlet = create_node(NODE_LET, _ac_dc, "");
+                            _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = TYPE_NULL; _ac_dlet->is_expr = 0;
+                            emit(_ac_dlet);
+                            ASTNode *_ac_cp = create_node(strcmp(_ac_mn.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE, _ac_dc, (char*)_ac_tc);
+                            if (strcmp(_ac_mn.value,"slice")==0) { char *_idx2=_ltng_cfmt("%s,%s",_ac_se?_ac_se:"0",_ac_ee?_ac_ee:"0"); free(_ac_cp->array_index); _ac_cp->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
+                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=TYPE_NULL; _ac_cp->is_expr=1;
+                            emit(_ac_cp);
+                            free(_ac_se); free(_ac_ee); free(_ac_cexpr); free(_ac_fm);
+                            return;
+                        }
+                        free(_ac_se); free(_ac_ee);
+                    }
+                    lexer->current = _ac_sd;
+                }
+                /* restore if not handled */
+                free(_ac_cexpr);
+                lexer->current = _ac_saved;
+            }
+            free(_ac_fm);
+        }
+    }
+
     Token next = lexer_peek(lexer);
     VarType vtype;
     Token value = {0};
