@@ -1094,12 +1094,19 @@ static int _ltng_is_plain_ident(const char *s) {
     for (const char *p = s; *p; p++) if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
     return 1;
 }
-void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a) {
+void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_array) {
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
-        if (a->is_variable && _ltng_is_plain_ident(a->value))
-            STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
-        else
-            STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+        if (native_array) {
+            if (a->is_variable && _ltng_is_plain_ident(a->value))
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_new_copy(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+            else
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_unbox(%s)", a->value);
+        } else {
+            if (a->is_variable && _ltng_is_plain_ident(a->value))
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+            else
+                STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+        }
     } else if (a->var_type == TYPE_STRING && a->value[0] == '"') {
         STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
     } else if (a->is_variable && a->value[0] != '\0') {
@@ -1115,6 +1122,25 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a) {
     }
 }
 
+static int _ltng_call_param_is_array(const char *cname, int idx) {
+    ASTNode *fn = find_function_node_by_cname(cname);
+    if (fn) {
+        int i = 0;
+        for (ASTNode *p = fn->params; p; p = p->next, i++) {
+            if (i == idx) return p->var_type == TYPE_ARRAY;
+        }
+        return 0;
+    }
+    return 0;
+}
+static int _ltng_call_returns_array(const char *cname) {
+    ASTNode *fn = find_function_node_by_cname(cname);
+    if (fn) return fn->return_type == TYPE_ARRAY;
+    FuncInfo *fi = find_funcinfo_by_cname(cname);
+    if (fi) return fi->return_type == TYPE_ARRAY;
+    return 0;
+}
+
 void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
     int cpos = 0;
     int cline = call->line > 0 ? call->line : 1;
@@ -1126,7 +1152,7 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
         STMT_APPEND(*cexpr, *cexpr_cap, cpos, "__ltng_call_indirect(%s, _ltng_retbuf(), %d, %d, %d", call->for_var, cline, ccol, argc);
         for (ASTNode *a = call->args; a; a = a->next) {
             STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
-            append_arg_expr(cexpr, &cpos, cexpr_cap, a);
+            append_arg_expr(cexpr, &cpos, cexpr_cap, a, 0);
         }
         STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")");
     } else {
@@ -1137,6 +1163,7 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
             if (fi) variadic = fi->is_variadic;
         }
         if (variadic) {
+            int _ret_arr = _ltng_call_returns_array(call->name);
             int restn = 0;
             for (ASTNode *a = call->rest_args; a; a = a->next) restn++;
             STMT_APPEND(*cexpr, *cexpr_cap, cpos,
@@ -1145,25 +1172,42 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
             for (ASTNode *a = call->rest_args; a; a = a->next) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
                     " { char *__av = _ltng_ds_fmt(\"%%s\", ");
-                append_arg_expr(cexpr, &cpos, cexpr_cap, a);
+                append_arg_expr(cexpr, &cpos, cexpr_cap, a, 0);
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
                     "); _ltng_arr_push(&__rv, &__rn, &__rc, __av); free(__av); }");
             }
-            STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                " char *__rr = %s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
-            for (ASTNode *a = call->args; a; a = a->next) {
+            if (_ret_arr)
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos,
+                    " char *__rr = _ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+            else
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos,
+                    " char *__rr = %s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+            int ai = 0;
+            for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
-                append_arg_expr(cexpr, &cpos, cexpr_cap, a);
+                append_arg_expr(cexpr, &cpos, cexpr_cap, a, _ltng_call_param_is_array(call->name, ai));
             }
-            STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                ", __rn, (const char**)__rv); _ltng_arr_free(__rv, __rn); __rr; })");
+            if (_ret_arr)
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos,
+                    ", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })");
+            else
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos,
+                    ", __rn, (const char**)__rv); _ltng_arr_free(__rv, __rn); __rr; })");
         } else {
-            STMT_APPEND(*cexpr, *cexpr_cap, cpos, "%s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
-            for (ASTNode *a = call->args; a; a = a->next) {
+            int _ret_arr = _ltng_call_returns_array(call->name);
+            if (_ret_arr)
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+            else
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "%s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+            int ai = 0;
+            for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
-                append_arg_expr(cexpr, &cpos, cexpr_cap, a);
+                append_arg_expr(cexpr, &cpos, cexpr_cap, a, _ltng_call_param_is_array(call->name, ai));
             }
-            STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")");
+            if (_ret_arr)
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
+            else
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")");
         }
     }
 }
@@ -1227,12 +1271,12 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
             lexer_next(lexer); /* consume . */
             Token mname = lexer_peek(lexer);
             /* Array method chain on expression result (e.g. getArray().sort()) */
-            if ((mname.type == TOKEN_IDENT || token_is_name(mname)) &&
-                ((strcmp(mname.value,"push")==0||strcmp(mname.value,"pop")==0||strcmp(mname.value,"insert")==0||
-                  strcmp(mname.value,"remove")==0||strcmp(mname.value,"contains")==0||strcmp(mname.value,"index_of")==0||
-                  strcmp(mname.value,"sort")==0||strcmp(mname.value,"reverse")==0||strcmp(mname.value,"copy")==0||strcmp(mname.value,"slice")==0) &&
-                 lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_LPAREN) ||
-                (strcmp(mname.value,"length")==0 && (lexer->current + 1 >= lexer->count || lexer->tokens[lexer->current + 1].type != TOKEN_LPAREN))) {
+            if (((mname.type == TOKEN_IDENT || token_is_name(mname)) &&
+                 ((strcmp(mname.value,"push")==0||strcmp(mname.value,"pop")==0||strcmp(mname.value,"insert")==0||
+                   strcmp(mname.value,"remove")==0||strcmp(mname.value,"contains")==0||strcmp(mname.value,"index_of")==0||
+                   strcmp(mname.value,"sort")==0||strcmp(mname.value,"reverse")==0||strcmp(mname.value,"copy")==0||strcmp(mname.value,"slice")==0) &&
+                  (lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_LPAREN))) ||
+                ((strcmp(mname.value,"length")==0) && (lexer->current + 1 >= lexer->count || lexer->tokens[lexer->current + 1].type != TOKEN_LPAREN))) {
                 lexer_next(lexer); /* consume method name */
                 static int _ahc_id = 0; int aid = _ahc_id++;
                 char *prefix = (char*)malloc(16384); int prefix_cap = 16384; if(!prefix){SNPRINTF_FULL(*cexpr, "%s", "");chained=1;continue;} prefix[0]=0; int pp = 0;
@@ -2153,10 +2197,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         }
                         if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                         Token _ac_end = lexer_peek(lexer);
-                        /* only handle if chain ends here as array (no [index], no .length, no scalar method) */
-                        int _ac_is_array_end = !(_ac_end.type == TOKEN_LBRACKET) &&
-                            !(_ac_end.type == TOKEN_DOT && lexer->current+1 < lexer->count && (token_is_name(lexer->tokens[lexer->current+1]) && (strcmp(lexer->tokens[lexer->current+1].value,"length")==0 || strcmp(lexer->tokens[lexer->current+1].value,"push")==0 || strcmp(lexer->tokens[lexer->current+1].value,"pop")==0 || strcmp(lexer->tokens[lexer->current+1].value,"insert")==0 || strcmp(lexer->tokens[lexer->current+1].value,"remove")==0 || strcmp(lexer->tokens[lexer->current+1].value,"contains")==0 || strcmp(lexer->tokens[lexer->current+1].value,"index_of")==0 || strcmp(lexer->tokens[lexer->current+1].value,"sort")==0 || strcmp(lexer->tokens[lexer->current+1].value,"reverse")==0)));
-                        /* Actually for copy/slice, next .copy/.slice means still array - allow only when end of stmt */
+                        /* only handle when chain ends here as array */
                         if (_ac_end.type == TOKEN_NEWLINE || _ac_end.type == TOKEN_EOF || _ac_end.type == TOKEN_RBRACE) {
                             /* Build: unpack call result to temp, then copy/slice to target */
                             static int _ac_id=0; _ac_id++;
@@ -4820,7 +4861,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; cexpr_cap = 65536;
                     {
                         int pos = 0;
-                        pos += snprintf(cexpr + pos, cexpr_cap - pos, "(%s)(", inner);
+                        { char *_ic = ltng_strdup(inner ? inner : ""); pos += snprintf(cexpr + pos, cexpr_cap - pos, "(%s)(", _ic); free(_ic); }
                         for (ASTNode *a = args; a; a = a->next) {
                             if (a != args) pos += snprintf(cexpr + pos, cexpr_cap - pos, ", ");
                             const char *av = a->value ? a->value : "0";

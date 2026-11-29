@@ -156,10 +156,10 @@ Checkpoint: full suite green.
 Checkpoint: full suite green.
 
 ### Phase 3 - Native array params/returns/calls
-- [ ] Update function signature/codegen for statically-known array params and returns.
-- [ ] Update call-site emission (`build_call_cexpr`, append_arg_expr, parser call paths).
-- [ ] Update indirect call dispatcher for array-typed signatures or add typed thunks.
-- [ ] Update object/variadic/dynamic boundaries.
+- [x] Update function signature/codegen for statically-known array params and returns.
+- [x] Update call-site emission (`build_call_cexpr`, append_arg_expr, parser call paths).
+- [x] Update indirect call dispatcher for array-typed signatures or add typed thunks.
+- [x] Update object/variadic/dynamic boundaries (boxed char* at indirect/dynamic, native _ltng_ah* at direct known array ABI).
 
 Checkpoint: full suite green.
 

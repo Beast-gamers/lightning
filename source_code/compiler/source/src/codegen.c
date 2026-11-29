@@ -1192,12 +1192,19 @@ static ASTNode *cg_find_fn_by_cname(const char *cname) {
 }
 
 /* Emit the C string expression for a single call argument. */
-static void emit_arg_expr(FILE *out, ASTNode *a) {
+static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
-        if (a->is_variable)
-            fprintf(out, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
-        else
-            fputs(a->value, out);
+        if (native_array) {
+            if (a->is_variable)
+                fprintf(out, "_ltng_ah_new_copy(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+            else
+                fprintf(out, "_ltng_ah_unbox(%s)", a->value);
+        } else {
+            if (a->is_variable)
+                fprintf(out, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+            else
+                fputs(a->value, out);
+        }
     } else if (a->var_type == TYPE_STRING && a->value[0] == '"') {
         fputs(a->value, out);
     } else if (a->is_variable && a->value[0] != '\0') {
@@ -1213,11 +1220,28 @@ static void emit_arg_expr(FILE *out, ASTNode *a) {
     }
 }
 
+static int _cg_call_param_is_array(const char *cname, int idx) {
+    ASTNode *fn = cg_find_fn_by_cname(cname);
+    if (!fn) return 0;
+    int i = 0;
+    for (ASTNode *p = fn->params; p; p = p->next, i++) {
+        if (i == idx) return p->var_type == TYPE_ARRAY;
+    }
+    return 0;
+}
+static int _cg_call_returns_array(const char *cname) {
+    ASTNode *fn = cg_find_fn_by_cname(cname);
+    if (!fn) return 0;
+    return fn->return_type == TYPE_ARRAY;
+}
+
 /* Emit ", <arg>" for every argument in the chain. */
-static void emit_arg_list(FILE *out, ASTNode *args) {
-    for (ASTNode *a = args; a; a = a->next) {
+static void emit_arg_list(FILE *out, ASTNode *args, const char *callee_cname, int native) {
+    int i = 0;
+    for (ASTNode *a = args; a; a = a->next, i++) {
         fputs(", ", out);
-        emit_arg_expr(out, a);
+        int na = native ? _cg_call_param_is_array(callee_cname, i) : 0;
+        emit_arg_expr(out, a, na);
     }
 }
 
@@ -1231,7 +1255,7 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
         for (ASTNode *a = call->args; a; a = a->next) argc++;
         fprintf(out, "__ltng_call_indirect(%s, _ltng_retbuf(), %d, %d, %d",
             call->for_var, cline, ccol, argc);
-        emit_arg_list(out, call->args);
+        emit_arg_list(out, call->args, NULL, 0);
         fputs(")", out);
         return;
     }
@@ -1243,17 +1267,31 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
             restn > 0 ? restn : 1);
         for (ASTNode *a = call->rest_args; a; a = a->next) {
             fputs(" { char *__av = _ltng_ds_fmt(\"%s\", ", out);
-            emit_arg_expr(out, a);
+            emit_arg_expr(out, a, 0);
             fputs("); _ltng_arr_push(&__rv, &__rn, &__rc, __av); free(__av); }", out);
         }
-        fprintf(out, " char *__rr = %s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
-        emit_arg_list(out, call->args);
-        fputs(", __rn, (const char**)__rv); _ltng_arr_free(__rv, __rn); __rr; })", out);
+        int _ret_arr = _cg_call_returns_array(call->name);
+        if (_ret_arr)
+            fprintf(out, " char *__rr = _ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+        else
+            fprintf(out, " char *__rr = %s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+        emit_arg_list(out, call->args, call->name, 1);
+        if (_ret_arr)
+            fputs(", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })", out);
+        else
+            fputs(", __rn, (const char**)__rv); _ltng_arr_free(__rv, __rn); __rr; })", out);
         return;
     }
-    fprintf(out, "%s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
-    emit_arg_list(out, call->args);
-    fputs(")", out);
+    int _ret_arr = _cg_call_returns_array(call->name);
+    if (_ret_arr) {
+        fprintf(out, "_ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+        emit_arg_list(out, call->args, call->name, 1);
+        fputs("))", out);
+    } else {
+        fprintf(out, "%s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+        emit_arg_list(out, call->args, call->name, 1);
+        fputs(")", out);
+    }
 }
 
 static void codegen_if(FILE *out, ASTNode *node, SymbolTable *table, int indent, int is_first) {
@@ -1696,6 +1734,15 @@ static int __attribute__((unused)) _expr_is_call_buf(const char *v) {
 }
 
 static void emit_return_value(FILE *out, ASTNode *node, const char *target, int indent) {
+    if (g_codegen_current_fn && g_codegen_current_fn->return_type == TYPE_ARRAY) {
+        if (node->value[0] == '\0' && node->is_expr == 0) {
+            pad(out, indent); fprintf(out, "%s = _ltng_ah_new_copy(NULL, 0, 0);\n", target);
+            return;
+        }
+        pad(out, indent);
+        fprintf(out, "%s = _ltng_ah_unbox(%s);\n", target, node->value[0] ? node->value : "\"\"");
+        return;
+    }
     if (node->value[0] == '\0' && node->is_expr == 0) {
         pad(out, indent); fprintf(out, "%s[0] = '\\0';\n", target);
         return;
@@ -1970,16 +2017,23 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             break;
         }
         case NODE_RETURN: {
+            int _ret_arr = (g_codegen_current_fn && g_codegen_current_fn->return_type == TYPE_ARRAY);
             if (g_cleanup_count > 0) {
                 pad(out, indent); fprintf(out, "{\n");
-                pad(out, indent + 1); fprintf(out, "char *_ltng_rv = _ltng_ds_new(\"\");\n");
+                if (_ret_arr)
+                    pad(out, indent + 1), fprintf(out, "_ltng_ah *_ltng_rv = NULL;\n");
+                else
+                    pad(out, indent + 1), fprintf(out, "char *_ltng_rv = _ltng_ds_new(\"\");\n");
                 if (g_codegen_current_fn) emit_obj_return_staging(out, g_codegen_current_fn, node, indent + 1);
                 emit_return_value(out, node, "_ltng_rv", indent + 1);
                 emit_cleanup_unwind(out, table, indent + 1, 0);
                 if (g_codegen_in_function) {
                     pad(out, indent + 1); fprintf(out, "_ltng_fn_pop();\n");
                 }
-                pad(out, indent + 1); fprintf(out, "_ltng_ds_set(&_ltng_retval, _ltng_rv); free(_ltng_rv); return _ltng_retval;\n");
+                if (_ret_arr)
+                    pad(out, indent + 1), fprintf(out, "_ltng_retval = _ltng_rv; return _ltng_retval;\n");
+                else
+                    pad(out, indent + 1), fprintf(out, "_ltng_ds_set(&_ltng_retval, _ltng_rv); free(_ltng_rv); return _ltng_retval;\n");
                 pad(out, indent); fprintf(out, "}\n");
             } else {
                 if (g_codegen_current_fn) emit_obj_return_staging(out, g_codegen_current_fn, node, indent);
@@ -2440,11 +2494,19 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         /* prototypes */
         for (int i = fncount - 1; i >= 0; i--) {
             ASTNode *fn = fns[i];
-            fprintf(out, "static char *%s(char *_ret, int _ltng_cl, int _ltng_cc", fn->name);
+            int _ret_arr = (fn->return_type == TYPE_ARRAY);
+            fprintf(out, "static %s %s(%s, int _ltng_cl, int _ltng_cc",
+                _ret_arr ? "_ltng_ah *" : "char *",
+                fn->name,
+                _ret_arr ? "_ltng_ah *_ret" : "char *_ret");
             for (int ci = 0; ci < fn->capture_count; ci++)
                 fprintf(out, ", const char *_cap_%d", ci);
-            for (ASTNode *p = fn->params; p; p = p->next)
-                fprintf(out, ", const char *_a_%s", p->name);
+            for (ASTNode *p = fn->params; p; p = p->next) {
+                if (p->var_type == TYPE_ARRAY)
+                    fprintf(out, ", _ltng_ah *_a_%s", p->name);
+                else
+                    fprintf(out, ", const char *_a_%s", p->name);
+            }
             if (fn->is_variadic)
                 fprintf(out, ", int _ltng_restc, const char **_ltng_restv");
             fprintf(out, ");\n");
@@ -2454,15 +2516,26 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             ASTNode *fn = fns[i];
             g_codegen_current_fn = fn;
             g_codegen_all_fns = program->functions;
-            fprintf(out, "static char *%s(char *_ret, int _ltng_cl, int _ltng_cc", fn->name);
+            int _ret_arr = (fn->return_type == TYPE_ARRAY);
+            fprintf(out, "static %s %s(%s, int _ltng_cl, int _ltng_cc",
+                _ret_arr ? "_ltng_ah *" : "char *",
+                fn->name,
+                _ret_arr ? "_ltng_ah *_ret" : "char *_ret");
             for (int ci = 0; ci < fn->capture_count; ci++)
                 fprintf(out, ", const char *_cap_%d", ci);
-            for (ASTNode *p = fn->params; p; p = p->next)
-                fprintf(out, ", const char *_a_%s", p->name);
+            for (ASTNode *p = fn->params; p; p = p->next) {
+                if (p->var_type == TYPE_ARRAY)
+                    fprintf(out, ", _ltng_ah *_a_%s", p->name);
+                else
+                    fprintf(out, ", const char *_a_%s", p->name);
+            }
             if (fn->is_variadic)
                 fprintf(out, ", int _ltng_restc, const char **_ltng_restv");
             fprintf(out, ") {\n");
-            fprintf(out, "    (void)_ret; char *_ltng_retval = _ltng_ds_new(\"\");\n");
+            if (_ret_arr)
+                fprintf(out, "    (void)_ret; _ltng_ah *_ltng_retval = NULL;\n");
+            else
+                fprintf(out, "    (void)_ret; char *_ltng_retval = _ltng_ds_new(\"\");\n");
             fprintf(out, "    _ltng_fn_push(\"");
             write_c_string_raw(out, fn->for_var[0] ? fn->for_var : fn->name);
             fprintf(out, "\", _ltng_cl, _ltng_cc);\n");
@@ -2478,8 +2551,8 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "    int %s_len = 0;\n", p->name);
                     fprintf(out, "    int %s_cap = 0;\n", p->name);
                     fprintf(out, "    char **%s = NULL;\n", arrname);
-                    fprintf(out, "    { _ltng_ah *__ah = _ltng_ah_unbox(_a_%s ? _a_%s : \"\"); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); _ltng_ah_free(__ah); } }\n",
-                        p->name, p->name, arrname, p->name, p->name);
+                    fprintf(out, "    if (_a_%s) { _ltng_arr_copy(_a_%s->d, &%s, &%s_len, &%s_cap, _a_%s->len); }\n",
+                        p->name, p->name, arrname, p->name, p->name, p->name);
                     free(arrname);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
@@ -2532,11 +2605,18 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 g_codegen_in_function = saved_infn;
             }
             if (fn->base_is_array && fn->params && fn->params->name[0]) {
-                fprintf(out, "    _ltng_ds_set(&_ltng_retval, _ltng_ah_pack(%s_data, %s_len, %s_cap));\n",
-                    fn->params->name, fn->params->name, fn->params->name);
+                if (_ret_arr)
+                    fprintf(out, "    _ltng_retval = _ltng_ah_new_copy(%s_data, %s_len, %s_cap);\n",
+                        fn->params->name, fn->params->name, fn->params->name);
+                else
+                    fprintf(out, "    _ltng_ds_set(&_ltng_retval, _ltng_ah_pack(%s_data, %s_len, %s_cap));\n",
+                        fn->params->name, fn->params->name, fn->params->name);
             }
             fprintf(out, "    _ltng_fn_pop();\n");
-            fprintf(out, "    return _ltng_retval;\n");
+            if (_ret_arr)
+                fprintf(out, "    return _ltng_retval ? _ltng_retval : _ltng_ah_new_copy(NULL, 0, 0);\n");
+            else
+                fprintf(out, "    return _ltng_retval;\n");
             fprintf(out, "}\n\n");
         }
         g_codegen_current_fn = NULL;
@@ -2566,23 +2646,48 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             ASTNode *fn = fns_d[i];
             int pc = 0;
             for (ASTNode *p = fn->params; p; p = p->next) pc++;
+            int _ret_arr = (fn->return_type == TYPE_ARRAY);
             if (fn->is_variadic) {
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
                 fprintf(out, "        int __rn = argc - %d; if (__rn < 0) __rn = 0; if (__rn > 64 - %d) __rn = 64 - %d;\n", pc, pc, pc);
                 fprintf(out, "        const char *__rv[64];\n");
                 fprintf(out, "        for (int __i = 0; __i < __rn; __i++) __rv[__i] = _argv[%d + __i];\n", pc);
-                fprintf(out, "        char *_ir = %s(_ret, _ltng_cl, _ltng_cc", fn->name);
+                if (_ret_arr)
+                    fprintf(out, "        char *_ir = _ltng_ah_box(%s(NULL, _ltng_cl, _ltng_cc", fn->name);
+                else
+                    fprintf(out, "        char *_ir = %s(_ret, _ltng_cl, _ltng_cc", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) fprintf(out, ", _caps[%d]", ci);
-                for (int pi = 0; pi < pc; pi++) fprintf(out, ", _argv[%d]", pi);
-                fprintf(out, ", __rn, (const char**)__rv);\n");
+                {
+                    int pi = 0;
+                    for (ASTNode *p = fn->params; p; p = p->next, pi++) {
+                        if (p->var_type == TYPE_ARRAY) fprintf(out, ", _ltng_ah_unbox(_argv[%d])", pi);
+                        else fprintf(out, ", _argv[%d]", pi);
+                    }
+                }
+                if (_ret_arr)
+                    fprintf(out, ", __rn, (const char**)__rv));\n");
+                else
+                    fprintf(out, ", __rn, (const char**)__rv);\n");
                 fprintf(out, "        free(_tname_buf); return _ir;\n");
                 fprintf(out, "    }\n");
             } else {
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
-                fprintf(out, "        char *_ir = %s(_ret, _ltng_cl, _ltng_cc", fn->name);
+                if (_ret_arr)
+                    fprintf(out, "        char *_ir = _ltng_ah_box(%s(NULL, _ltng_cl, _ltng_cc", fn->name);
+                else
+                    fprintf(out, "        char *_ir = %s(_ret, _ltng_cl, _ltng_cc", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) fprintf(out, ", _caps[%d]", ci);
-                for (int pi = 0; pi < pc; pi++) fprintf(out, ", _argv[%d]", pi);
-                fprintf(out, ");\n");
+                {
+                    int pi = 0;
+                    for (ASTNode *p = fn->params; p; p = p->next, pi++) {
+                        if (p->var_type == TYPE_ARRAY) fprintf(out, ", _ltng_ah_unbox(_argv[%d])", pi);
+                        else fprintf(out, ", _argv[%d]", pi);
+                    }
+                }
+                if (_ret_arr)
+                    fprintf(out, "));\n");
+                else
+                    fprintf(out, ");\n");
                 fprintf(out, "        free(_tname_buf); return _ir;\n");
                 fprintf(out, "    }\n");
             }

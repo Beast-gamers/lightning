@@ -1591,7 +1591,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if(strcmp(_mn2.value,"slice")==0){ char *_idx2=_ltng_cfmt("%s,%s",_se?_se:"0",_ee?_ee:"0"); free(_tn->array_index); _tn->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
                                         _tn->var_type=TYPE_ARRAY; _tn->array_elem_type=TYPE_NULL; _tn->array_elem_count=-1; _tn->is_expr=1; emit(_tn);
                                         free(_se); free(_ee);
-                                        if(_cac_cur!=_cac_ah) free(_cac_cur); free(_cac_ah);
+                                        if(_cac_cur!=_cac_ah) { free(_cac_cur); } free(_cac_ah);
                                         _cac_ah=_ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm,_cpm,_cpm); _cac_cur=_cac_ah; _cac_type=TYPE_ARRAY;
                                         free(_cac_tmpm); _cac_tmpm=_cpm; _cac_cname=symbol_table_get_cname(table,_cac_tmpm);
                                         continue;
