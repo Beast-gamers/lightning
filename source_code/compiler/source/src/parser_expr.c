@@ -3640,7 +3640,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     } else {
                         { char *_t=ltng_strdup(part); if(_t){free(cparts[i]); cparts[i]=_t;} }
                         if (strstr(cparts[i], "_ltng_ah_pack(")) {
-                            char *_ah=_ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); __r; })", cparts[i]);
+                            char *_ah=_ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } __r; })", cparts[i]);
                             if(_ah){free(cparts[i]); cparts[i]=_ah;}
                         } else {
                             { int _ctc=(int)strlen(cparts[i])+1; normalize_string_expr(&cparts[i],&_ctc,array_access_used,table); }
@@ -3704,7 +3704,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 } else {
                     { char *_t=ltng_strdup(part); if(_t){free(cpart); cpart=_t;} }
                     if (strstr(cpart, "_ltng_ah_pack(")) {
-                        char *_ah=_ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); __r; })", cpart);
+                        char *_ah=_ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } __r; })", cpart);
                         if(_ah){free(cpart); cpart=_ah;}
                     } else {
                         { int _ctc=(int)strlen(cpart)+1; normalize_string_expr(&cpart,&_ctc,array_access_used,table); }

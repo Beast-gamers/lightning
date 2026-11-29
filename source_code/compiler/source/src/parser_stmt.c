@@ -636,7 +636,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 if (_wct == TYPE_ARRAY) {
                     char *_fmt = (char*)malloc(65536); if(_fmt) _fmt[0]=0;
                     SNPRINTF_FULL(_fmt,
-                        "({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); __r; })",
+                        "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } __r; })",
                         cexpr);
                     SNPRINTF_FULL(cexpr, "%s", _fmt);
                 }
