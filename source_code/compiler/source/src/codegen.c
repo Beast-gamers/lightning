@@ -2459,7 +2459,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "typedef struct { char **d; int len; int cap; } _ltng_ah;\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_new_copy(char **d, int len, int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; _ltng_arr_copy(d,&h->d,&h->len,&h->cap,len); return h; }\n");
     fprintf(out, "static char *_ltng_ah_box(_ltng_ah *h){ static char *b[32]={0}; static int i; i=(i+1)%%32; char *_r=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)h); _ltng_ds_set(&b[i],_r); free(_r); return b[i]; }\n");
-    fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_ah:\",10)==0) return (_ltng_ah*)(uintptr_t)strtoull(s+10,NULL,10); return (_ltng_ah*)_ltng_str_to_ptr(s); }\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_ah:\",10)==0) return (_ltng_ah*)(uintptr_t)strtoull(s+10,NULL,10); return NULL; }\n");
     fprintf(out, "static char *_ltng_ah_pack(char **d, int len, int cap){ return _ltng_ah_box(_ltng_ah_new_copy(d,len,cap)); }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unpack(const char *s){ return _ltng_ah_unbox(s); }\n");
     fprintf(out, "static void _ltng_ah_free(_ltng_ah *h){ if(!h) return; _ltng_arr_free(h->d,h->len); free(h); }\n");

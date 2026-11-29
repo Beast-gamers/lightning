@@ -164,10 +164,10 @@ Checkpoint: full suite green.
 Checkpoint: full suite green.
 
 ### Phase 4 - Native locals/boundaries cleanup
-- [ ] Decide whether named array locals stay `data/len/cap` with boundary conversions (recommended first) or become `_ltng_ah*`.
-- [ ] Remove old decimal ptr-to-str/str-to-ptr from array path.
-- [ ] Remove compatibility wrappers after all sites migrated.
-- [ ] Simplify ad-hoc patterns.
+- [x] Decide whether named array locals stay `data/len/cap` with boundary conversions (recommended first) or become `_ltng_ah*`. (Kept data/len/cap locals with boundary conversions.)
+- [x] Remove old decimal ptr-to-str/str-to-ptr from array path (legacy decimal fallback removed from `_ltng_ah_unbox`; closure ptr helpers remain for closure captures).
+- [x] Remove compatibility wrappers after all sites migrated (kept thin `_ltng_ah_pack/unpack` wrappers; no decimal array-handle path).
+- [x] Simplify ad-hoc patterns (direct unbox/native ABI paths in place).
 
 Checkpoint: full suite green.
 
