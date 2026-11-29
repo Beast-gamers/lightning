@@ -2406,26 +2406,54 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                     const char *cast = (at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                                                     EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp,"char *__iv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __ir%d=_ltng_arr_index_of(%s,%s,__iv%d); free(__iv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wa,_wl,_chain_step,_chain_step);
                                                     BUF_SET(&_final_expr, &_final_expr_cap,"({ _ltng_retbuf_fmt(\"%%d\",__ir%d); })",_chain_step);
+                                                } else if (strcmp(_cm.value, "copy") == 0) {
+                                                    if(lexer_peek(lexer).type!=TOKEN_RPAREN){_chain_err=1;break;} lexer_next(lexer);
+                                                    if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                                                        lexer_next(lexer);
+                                                        char *_ix=(char*)malloc(65536); if(!_ix){_chain_err=1;break;} _ix[0]=0;
+                                                        collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                                        if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                                                        BUF_SET(&_final_expr, &_final_expr_cap,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl+__i; (__i>=0&&__i<__tl)?_ltng_ds_new(__td[__i]?__td[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix);
+                                                        free(_ix); _has_scalar_result=1;
+                                                    } else { _has_scalar_result=0; }
+                                                } else if (strcmp(_cm.value, "slice") == 0) {
+                                                    char *s0=(char*)malloc(65536), *s1=(char*)malloc(65536);
+                                                    if(!s0||!s1){free(s0);free(s1);_chain_err=1;break;} s0[0]=0;s1[0]=0;
+                                                    collect_expression(lexer,table,&s0,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                                                    if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
+                                                    collect_expression(lexer,table,&s1,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                                    if(lexer_peek(lexer).type!=TOKEN_RPAREN){free(s0);free(s1);_chain_err=1;break;} lexer_next(lexer);
+                                                    EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp,"{ char **__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td,__tl,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __td=__ns; __tl=__nl; __tc=__nc; } ",s0,s1);
+                                                    free(s0); free(s1);
+                                                    if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                                                        lexer_next(lexer);
+                                                        char *_ix=(char*)malloc(65536); if(!_ix){_chain_err=1;break;} _ix[0]=0;
+                                                        collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                                        if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                                                        BUF_SET(&_final_expr, &_final_expr_cap,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl+__i; (__i>=0&&__i<__tl)?_ltng_ds_new(__td[__i]?__td[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix);
+                                                        free(_ix); _has_scalar_result=1;
+                                                    } else { _has_scalar_result=0; }
                                                 } else { _chain_err=1; break; }
                                                 /* next chain? */
                                                 _has_chain = 0;
                                                 if (lexer_peek(lexer).type == TOKEN_DOT) {
                                                     int sd = lexer->current; lexer_next(lexer); Token nm = lexer_peek(lexer);
                                                     if ((nm.type==TOKEN_IDENT||token_is_name(nm)) &&
-                                                        (strcmp(nm.value,"push")==0||strcmp(nm.value,"pop")==0||strcmp(nm.value,"insert")==0||strcmp(nm.value,"remove")==0||strcmp(nm.value,"contains")==0||strcmp(nm.value,"index_of")==0||strcmp(nm.value,"sort")==0||strcmp(nm.value,"reverse")==0||strcmp(nm.value,"length")==0)) { lexer_next(lexer); _cm=nm; _has_chain=1; }
+                                                        (strcmp(nm.value,"push")==0||strcmp(nm.value,"pop")==0||strcmp(nm.value,"insert")==0||strcmp(nm.value,"remove")==0||strcmp(nm.value,"contains")==0||strcmp(nm.value,"index_of")==0||strcmp(nm.value,"sort")==0||strcmp(nm.value,"reverse")==0||strcmp(nm.value,"length")==0||strcmp(nm.value,"copy")==0||strcmp(nm.value,"slice")==0)) { lexer_next(lexer); _cm=nm; _has_chain=1; }
                                                     else lexer->current = sd;
                                                 }
                                             }
                                             if (_chain_err) { CE_SNPRINTF_ADD("0"); free(arrname); free(lenname); free(capname); goto _arr_method_result_done; }
+                                            int _result_is_array = 0;
                                             if (!_has_scalar_result) {
-                                                /* No chain - return array formatted as string */
-                                                BUF_SET(&_final_expr, &_final_expr_cap,
-                                                    "({ char *__r=_ltng_ds_new(\"\"); for(int _fi=0;_fi<__tl;_fi++){ if(_fi) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td[_fi]?__td[_fi]:\"\"); } __r; })");
+                                                /* No chain - return array handle (ah-pack) */
+                                                BUF_SET(&_final_expr, &_final_expr_cap, "_ltng_ah_pack(__td, __tl, __tc)");
+                                                _result_is_array = 1;
                                             }
                                             CE_SNPRINTF_ADD(
                                                 "({ %schar *__fres=(char*)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __fres; })",
                                                 _chain_prefix, _final_expr);
-                                            result_type = TYPE_STRING;
+                                            result_type = _result_is_array ? TYPE_ARRAY : TYPE_STRING;
                                             free(arrname); free(lenname); free(capname); goto _arr_method_result_done;
                                         }
 

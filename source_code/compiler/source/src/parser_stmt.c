@@ -4857,10 +4857,28 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                 }
             }
         } else {
-            error_state_add(parser_errors, arr_tok.line, arr_tok.col,
-                "Expected array variable name after 'in'");
-            skip_to_newline(lexer);
-            return NULL;
+            /* General array expression fallback: for (x in (make().copy())) etc. */
+            int _fi_saved = lexer->current;
+            char *_fi_expr = (char*)malloc(65536); if(_fi_expr) _fi_expr[0]=0;
+            VarType _fi_et = collect_expression(lexer, table, &_fi_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+            if (_fi_et == TYPE_ARRAY && lexer_peek(lexer).type == TOKEN_RPAREN) {
+                static int _fi_gen = 0; _fi_gen++;
+                char *tmpname = _ltng_cfmt("__fi_gen%d", _fi_gen);
+                char *tmpm = mangle_name_alloc(tmpname); free(tmpname);
+                symbol_table_add(table, tmpm, TYPE_ARRAY);
+                symbol_table_set_array_elem_type(table, tmpm, TYPE_NULL);
+                ASTNode *letn = create_node(NODE_LET, tmpm, _fi_expr);
+                letn->var_type = TYPE_ARRAY; letn->is_expr = 1; letn->array_elem_count = 0;
+                emit(letn);
+                am = tmpm;
+            } else {
+                free(_fi_expr);
+                lexer->current = _fi_saved;
+                error_state_add(parser_errors, arr_tok.line, arr_tok.col,
+                    "Expected array variable name after 'in'");
+                skip_to_newline(lexer);
+                return NULL;
+            }
         }
         if (!symbol_table_has(table, am) || symbol_table_get(table, am) != TYPE_ARRAY) {
             error_state_add(parser_errors, arr_tok.line, arr_tok.col,

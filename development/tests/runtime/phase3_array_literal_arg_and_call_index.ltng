@@ -58,3 +58,5 @@ let ch = make().copy().slice(1,2)
 write(ch[1])
 
 for (z in make().copy()) { write(z) }
+
+for (w in (make().copy())) { write(w) }
