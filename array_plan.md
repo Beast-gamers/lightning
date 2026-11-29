@@ -140,18 +140,18 @@ Fallback during migration: support both boxed handle strings and native handles 
 Deliverable: this plan + test baseline.
 
 ### Phase 1 - Native runtime helpers (no semantic change)
-- [ ] Add native handle helpers in `codegen.c` runtime.
-- [ ] Keep old helpers as compatibility wrappers.
-- [ ] Add `_ltng_ah_is_handle`/safe unbox logic if boxed form remains.
-- [ ] Unit/runtime smoke tests for helper behavior.
+- [x] Add native handle helpers in `codegen.c` runtime.
+- [x] Keep old helpers as compatibility wrappers.
+- [x] Add `_ltng_ah_is_handle`/safe unbox logic if boxed form remains (tagged `__ltng_ah:<ptr>`, legacy decimal compat).
+- [x] Unit/runtime smoke tests for helper behavior (full suite green).
 
 Checkpoint: full suite green.
 
 ### Phase 2 - Native array expression temps
-- [ ] Make TYPE_ARRAY expression emission produce native handle temps in `parser_expr.c`.
-- [ ] Replace `char *__ahv=_ltng_ds_new(...); _ltng_ah_unpack(__ahv); free(__ahv)` patterns in expression codegen with native handle use.
-- [ ] Keep boundaries boxed where stmt/codegen still expects old char* handle.
-- [ ] Ensure concat/write/stringy detection handles native/boxed handles.
+- [x] Make TYPE_ARRAY expression emission consume native handle temps via `_ltng_ah_unbox` (boxed char* boundary preserved).
+- [x] Replace `char *__ahv=_ltng_ds_new(...); _ltng_ah_unpack(__ahv); free(__ahv)` patterns in compiler codegen/expr/stmt paths with native `_ltng_ah_unbox` use.
+- [x] Keep boundaries boxed where stmt/codegen still expects old char* handle.
+- [x] Ensure concat/write/stringy detection handles native/boxed handles.
 
 Checkpoint: full suite green.
 

@@ -1570,7 +1570,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     char *_idxe = (char*)malloc(65536); if(_idxe) _idxe[0]=0;
                                     collect_expression(lexer, table, &_idxe, &(int){65536}, 1, 0, NULL,NULL,NULL,NULL);
                                     if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
-                                    char *_next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })", _cac_cur, _idxe);
+                                    char *_next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } __r; })", _cac_cur, _idxe);
                                     free(_idxe);
                                     if (_cac_cur != _cac_ah) free(_cac_cur);
                                     _cac_cur = _next; _cac_type = TYPE_STRING;
@@ -1578,7 +1578,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 } else if (_pk2.type == TOKEN_DOT) {
                                     int _sd2 = lexer->current; lexer_next(lexer); Token _mn2 = lexer_next(lexer);
                                     if (token_is_name(_mn2) && strcmp(_mn2.value,"length")==0 && lexer_peek(lexer).type!=TOKEN_LPAREN) {
-                                        char *_next = (_cac_cur==_cac_ah) ? _ltng_cfmt("(int)(%s_len)", _cac_cname) : _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); int __l=__ah?__ah->len:0; if(__ah) _ltng_ah_free(__ah); free(__ahv); __l; })", _cac_cur);
+                                        char *_next = (_cac_cur==_cac_ah) ? _ltng_cfmt("(int)(%s_len)", _cac_cname) : _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); int __l=__ah?__ah->len:0; if(__ah) _ltng_ah_free(__ah); __l; })", _cac_cur);
                                         if (_cac_cur != _cac_ah) free(_cac_cur);
                                         _cac_cur = _next; _cac_type = TYPE_INT; break;
                                     } else if (token_is_name(_mn2) && (strcmp(_mn2.value,"copy")==0||strcmp(_mn2.value,"slice")==0) && lexer_peek(lexer).type==TOKEN_LPAREN) {
@@ -1669,7 +1669,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     collect_expression(lexer, table, &idxe, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
                                     if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
                                     CE_SNPRINTF_ADD(
-                                        "({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })",
+                                        "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } __r; })",
                                         cexpr, idxe);
                                     free(idxe);
                                     if (!type_locked) result_type = TYPE_STRING;
@@ -1779,7 +1779,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     collect_expression(lexer, table, &idxe, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
                                     if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
                                     CE_SNPRINTF_ADD(
-                                        "({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })",
+                                        "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } __r; })",
                                         cexpr, idxe);
                                     free(idxe);
                                     if (!type_locked) result_type = TYPE_STRING;
@@ -2748,16 +2748,16 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         int _in_str_ctx = (result_type == TYPE_STRING && !type_locked);
                         char *_next = NULL;
                         if (!_in_str_ctx && _aet == TYPE_INT) {
-                            _next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); long long __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) __rv=atoll(__ah->d[__i]?__ah->d[__i]:\"0\"); _ltng_ah_free(__ah); } free(__ahv); __rv; })", _al_cur, _idxe);
+                            _next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); long long __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) __rv=atoll(__ah->d[__i]?__ah->d[__i]:\"0\"); _ltng_ah_free(__ah); } __rv; })", _al_cur, _idxe);
                             _al_type = TYPE_INT;
                         } else if (!_in_str_ctx && _aet == TYPE_FLOAT) {
-                            _next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); double __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) __rv=atof(__ah->d[__i]?__ah->d[__i]:\"0\"); _ltng_ah_free(__ah); } free(__ahv); __rv; })", _al_cur, _idxe);
+                            _next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); double __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) __rv=atof(__ah->d[__i]?__ah->d[__i]:\"0\"); _ltng_ah_free(__ah); } __rv; })", _al_cur, _idxe);
                             _al_type = TYPE_FLOAT;
                         } else if (!_in_str_ctx && _aet == TYPE_BOOL) {
-                            _next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); int __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len){ const char *__v=__ah->d[__i]?__ah->d[__i]:\"\"; __rv=(__v[0]=='t'||__v[0]=='1')?1:0; } _ltng_ah_free(__ah); } free(__ahv); __rv; })", _al_cur, _idxe);
+                            _next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); int __rv=0; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len){ const char *__v=__ah->d[__i]?__ah->d[__i]:\"\"; __rv=(__v[0]=='t'||__v[0]=='1')?1:0; } _ltng_ah_free(__ah); } __rv; })", _al_cur, _idxe);
                             _al_type = TYPE_BOOL;
                         } else {
-                            _next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })", _al_cur, _idxe);
+                            _next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } __r; })", _al_cur, _idxe);
                             _al_type = TYPE_STRING;
                         }
                         free(_idxe);
@@ -2774,7 +2774,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 _al_cur = _next;
                                 _al_type = TYPE_INT;
                             } else {
-                                char *_next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); int __l=__ah?__ah->len:0; if(__ah) _ltng_ah_free(__ah); free(__ahv); __l; })", _al_cur);
+                                char *_next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); int __l=__ah?__ah->len:0; if(__ah) _ltng_ah_free(__ah); __l; })", _al_cur);
                                 if (_al_cur != _al_ah) free(_al_cur);
                                 _al_cur = _next;
                                 _al_type = TYPE_INT;

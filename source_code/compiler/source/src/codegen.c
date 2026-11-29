@@ -2052,9 +2052,9 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 if (node->args->var_type == TYPE_ARRAY) {
                     char *arrname = _ltng_cfmt("%s_data", recv);
                     pad(out, indent);
-                    fprintf(out, "{ char *__ahv = _ltng_ds_new(");
+                    fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(");
                     emit_call_expr(out, node);
-                    fprintf(out, "); _ltng_ah *__ah = _ltng_ah_unpack(__ahv); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s_len,&%s_cap,__ah->len); _ltng_ah_free(__ah); } free(__ahv); }\n",
+                    fprintf(out, "); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s_len,&%s_cap,__ah->len); _ltng_ah_free(__ah); } }\n",
                         arrname, node->args->value, node->args->value);
                     free(arrname);
                 } else {
@@ -2478,7 +2478,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "    int %s_len = 0;\n", p->name);
                     fprintf(out, "    int %s_cap = 0;\n", p->name);
                     fprintf(out, "    char **%s = NULL;\n", arrname);
-                    fprintf(out, "    { char *__ahv = _ltng_ds_new(_a_%s ? _a_%s : \"\"); _ltng_ah *__ah = _ltng_ah_unpack(__ahv); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); _ltng_ah_free(__ah); } free(__ahv); }\n",
+                    fprintf(out, "    { _ltng_ah *__ah = _ltng_ah_unbox(_a_%s ? _a_%s : \"\"); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); _ltng_ah_free(__ah); } }\n",
                         p->name, p->name, arrname, p->name, p->name);
                     free(arrname);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
