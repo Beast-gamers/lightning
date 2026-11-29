@@ -1547,27 +1547,76 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = TYPE_STRING;
                         } else if (crt == TYPE_ARRAY) {
-                            if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
-                                lexer_next(lexer); /* [ */
-                                char *idxe = (char*)malloc(65536); if(idxe) idxe[0]=0;
-                                collect_expression(lexer, table, &idxe, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
-                                if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
-                                CE_SNPRINTF_ADD(
-                                    "({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })",
-                                    cexpr, idxe);
-                                free(idxe);
+                            /* Array-returning call: support index and method chain postfixes */
+                            static int _cac_lit = 0; _cac_lit++;
+                            char *_cac_tmpname = _ltng_cfmt("__cac%d", _cac_lit);
+                            char *_cac_tmpm = mangle_name_alloc(_cac_tmpname);
+                            free(_cac_tmpname);
+                            symbol_table_add(table, _cac_tmpm, TYPE_ARRAY);
+                            symbol_table_set_array_elem_type(table, _cac_tmpm, TYPE_NULL);
+                            const char *_cac_cname = symbol_table_get_cname(table, _cac_tmpm);
+                            ASTNode *_cac_letn = create_node(NODE_LET, _cac_cname, cexpr);
+                            _cac_letn->var_type = TYPE_ARRAY;
+                            _cac_letn->is_expr = 1;
+                            _cac_letn->array_elem_count = 0; /* ah-unpack */
+                            emit(_cac_letn);
+                            char *_cac_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _cac_cname, _cac_cname, _cac_cname);
+                            char *_cac_cur = _cac_ah;
+                            VarType _cac_type = TYPE_ARRAY;
+                            for (;;) {
+                                Token _pk2 = lexer_peek(lexer);
+                                if (_pk2.type == TOKEN_LBRACKET) {
+                                    lexer_next(lexer);
+                                    char *_idxe = (char*)malloc(65536); if(_idxe) _idxe[0]=0;
+                                    collect_expression(lexer, table, &_idxe, &(int){65536}, 1, 0, NULL,NULL,NULL,NULL);
+                                    if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
+                                    char *_next = _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); _ltng_ah_free(__ah); } free(__ahv); __r; })", _cac_cur, _idxe);
+                                    free(_idxe);
+                                    if (_cac_cur != _cac_ah) free(_cac_cur);
+                                    _cac_cur = _next; _cac_type = TYPE_STRING;
+                                    break;
+                                } else if (_pk2.type == TOKEN_DOT) {
+                                    int _sd2 = lexer->current; lexer_next(lexer); Token _mn2 = lexer_next(lexer);
+                                    if (token_is_name(_mn2) && strcmp(_mn2.value,"length")==0 && lexer_peek(lexer).type!=TOKEN_LPAREN) {
+                                        char *_next = (_cac_cur==_cac_ah) ? _ltng_cfmt("(int)(%s_len)", _cac_cname) : _ltng_cfmt("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); int __l=__ah?__ah->len:0; if(__ah) _ltng_ah_free(__ah); free(__ahv); __l; })", _cac_cur);
+                                        if (_cac_cur != _cac_ah) free(_cac_cur);
+                                        _cac_cur = _next; _cac_type = TYPE_INT; break;
+                                    } else if (token_is_name(_mn2) && (strcmp(_mn2.value,"copy")==0||strcmp(_mn2.value,"slice")==0) && lexer_peek(lexer).type==TOKEN_LPAREN) {
+                                        lexer_next(lexer); char *_se=NULL,*_ee=NULL;
+                                        if (strcmp(_mn2.value,"slice")==0) { _se=(char*)malloc(65536); if(_se)_se[0]=0; collect_expression(lexer,table,&_se,&(int){65536},1,1,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer); _ee=(char*)malloc(65536); if(_ee)_ee[0]=0; collect_expression(lexer,table,&_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL); }
+                                        if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                        static int _cac_cp=0; _cac_cp++; char *_cpn=_ltng_cfmt("__cac_cp%d",_cac_cp); char *_cpm=mangle_name_alloc(_cpn); free(_cpn);
+                                        symbol_table_add(table,_cpm,TYPE_ARRAY); symbol_table_set_array_elem_type(table,_cpm,TYPE_NULL);
+                                        ASTNode *_tn=create_node(strcmp(_mn2.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE,_cpm,_cac_tmpm);
+                                        if(strcmp(_mn2.value,"slice")==0){ char *_idx2=_ltng_cfmt("%s,%s",_se?_se:"0",_ee?_ee:"0"); free(_tn->array_index); _tn->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
+                                        _tn->var_type=TYPE_ARRAY; _tn->array_elem_type=TYPE_NULL; _tn->array_elem_count=-1; _tn->is_expr=1; emit(_tn);
+                                        free(_se); free(_ee);
+                                        if(_cac_cur!=_cac_ah) free(_cac_cur); free(_cac_ah);
+                                        _cac_ah=_ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm,_cpm,_cpm); _cac_cur=_cac_ah; _cac_type=TYPE_ARRAY;
+                                        free(_cac_tmpm); _cac_tmpm=_cpm; _cac_cname=symbol_table_get_cname(table,_cac_tmpm);
+                                        continue;
+                                    } else {
+                                        lexer->current = _sd2; break;
+                                    }
+                                } else break;
+                            }
+                            if (_cac_type == TYPE_ARRAY && _cac_cur == _cac_ah) {
+                                /* no postfix consumed array; stringify */
+                                CE_SNPRINTF_ADD("({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); __r; })", _cac_cur);
                                 if (!type_locked) result_type = TYPE_STRING;
                             } else {
-                                CE_SNPRINTF_ADD(
-                                    "({ char *__ahv=_ltng_ds_new(%s); _ltng_ah *__ah=_ltng_ah_unpack(__ahv); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } free(__ahv); __r; })",
-                                    cexpr);
-                                if (!type_locked) result_type = TYPE_STRING;
+                                CE_SNPRINTF_ADD("%s", _cac_cur);
+                                if (!type_locked) result_type = _cac_type;
                             }
+                            if (_cac_cur != _cac_ah) free(_cac_cur);
+                            free(_cac_ah);
+                            free(_cac_tmpm);
                         } else {
                             CE_SNPRINTF_ADD( "atof(%s)", cexpr);
                             if (!type_locked) result_type = TYPE_FLOAT;
                         }
                     }
+                    break;
                 } else if (lexer_peek(lexer).type == TOKEN_LPAREN && strcmp(tok.value, "typeof") != 0) {
                     char *mangled = mangle_name_alloc(tok.value);
                     if (symbol_table_has(table, mangled) || symbol_table_has(table, tok.value)) {
@@ -1638,6 +1687,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             }
                         }
                         free(mangled);
+                        break;
                     } else {
                         free(mangled);
                         goto collect_ident_var;

@@ -1248,8 +1248,17 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                     if (strcmp(cm.value,"copy")==0) {
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         /* copy is no-op on temp (already a copy), but keep as temp */
-                        SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
-                        has_scalar = 1; (void)has_scalar;
+                        if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                            lexer_next(lexer);
+                            char *_ix=(char*)malloc(65536); if(_ix)_ix[0]=0;
+                            collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                            SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            free(_ix); has_scalar=1;
+                        } else {
+                            SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
+                            has_scalar = 1; (void)has_scalar;
+                        }
                     } else if (strcmp(cm.value,"slice")==0) {
                         char *s0=(char*)malloc(65536); char *s1=(char*)malloc(65536); if(s0)s0[0]=0; if(s1)s1[0]=0;
                         collect_expression(lexer,table,&s0, &(int){sizeof(s0)},1,1,NULL,NULL,NULL,NULL);
@@ -1257,8 +1266,17 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         collect_expression(lexer,table,&s1, &(int){sizeof(s1)},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"{ char **__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td%d,__tl%d,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); __td%d=__ns; __tl%d=__nl; __tc%d=__nc; } ",aid,aid,s0,s1,aid,aid,aid,aid,aid,aid,aid);
-                        SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
-                        has_scalar = 1; (void)has_scalar;
+                        if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                            lexer_next(lexer);
+                            char *_ix=(char*)malloc(65536); if(_ix)_ix[0]=0;
+                            collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                            SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            free(_ix); has_scalar=1;
+                        } else {
+                            SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
+                            has_scalar = 1; (void)has_scalar;
+                        }
                     } else if (strcmp(cm.value,"push")==0) {
                         char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
