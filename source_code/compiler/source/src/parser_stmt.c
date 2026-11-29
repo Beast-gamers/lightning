@@ -1162,8 +1162,9 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
     }
 }
 
-int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap) {
+int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap, VarType *out_type) {
     int chained = 0;
+    if (out_type) *out_type = TYPE_STRING;
     while (1) {
         if (lexer_peek(lexer).type == TOKEN_LPAREN) {
             chained = 1;
@@ -1232,10 +1233,10 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                 STMT_APPEND(prefix,prefix_cap,pp,
                     "char *__ahsrc%d=_ltng_ds_new(%s); _ltng_ah *__ah%d=_ltng_ah_unpack(__ahsrc%d); char **__td%d=NULL; int __tl%d=0,__tc%d=0; if(__ah%d){ _ltng_arr_copy(__ah%d->d,&__td%d,&__tl%d,&__tc%d,__ah%d->len); } ",
                     aid,*cexpr,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid);
-                char *final_expr = (char*)malloc(4096); if(!final_expr){SNPRINTF_FULL(*cexpr, "%s", "\"\"");chained=1;continue;} strcpy(final_expr,"\"\""); int chain_err=0; int has_scalar=0; int step=0;
+                char *final_expr = (char*)malloc(4096); if(!final_expr){SNPRINTF_FULL(*cexpr, "%s", "\"\"");chained=1;continue;} strcpy(final_expr,"\"\""); int chain_err=0; int has_scalar=0; int step=0; int result_is_array=0;
                 Token cm = mname; int has_chain=1;
                 while (has_chain && !chain_err) {
-                    step++;
+                    step++; result_is_array=0;
                     if (strcmp(cm.value,"length")==0) {
                         SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%d\", (int)(__tl%d)); })", aid);
                         has_scalar = 1;
@@ -1256,8 +1257,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
-                            SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
-                            has_scalar = 1; (void)has_scalar;
+                            SNPRINTF_FULL(final_expr,"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
+                            result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"slice")==0) {
                         char *s0=(char*)malloc(65536); char *s1=(char*)malloc(65536); if(s0)s0[0]=0; if(s1)s1[0]=0;
@@ -1274,8 +1275,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
-                            SNPRINTF_FULL(final_expr,"({ char *__r=_ltng_ds_new(\"\"); for(int _i=0;_i<__tl%d;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__td%d[_i]?__td%d[_i]:\"\"); } __r; })",aid,aid,aid);
-                            has_scalar = 1; (void)has_scalar;
+                            SNPRINTF_FULL(final_expr,"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
+                            result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"push")==0) {
                         char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
@@ -1334,6 +1335,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                     if(buf){ SNPRINTF_FULL(*cexpr, "%s", buf); free(buf); }
                     else SNPRINTF_FULL(*cexpr, "%s", "");
                     free(prefix); free(final_expr);
+                    if (out_type) *out_type = result_is_array ? TYPE_ARRAY : TYPE_STRING;
                 }
                 chained = 1;
                 continue;

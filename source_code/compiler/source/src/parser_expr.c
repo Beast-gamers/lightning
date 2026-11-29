@@ -1516,12 +1516,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); break; }
                     cexpr[0] = 0;
                     build_call_cexpr(call, &cexpr, &(int){65536});
-                    int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536});
+                    VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536}, &_chain_rt);
                     {
-                        VarType crt = chained_call ? TYPE_STRING : infer_call_result_type(call);
+                        VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
                         if (chained_call) {
                             CE_SNPRINTF_ADD( "%s", cexpr);
-                            if (!type_locked) result_type = TYPE_STRING;
+                            if (!type_locked) result_type = _chain_rt;
                         } else if (!type_locked && crt == TYPE_STRING && function_returns_string(call->name)) {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             result_type = TYPE_STRING;
@@ -1635,11 +1635,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); free(mangled); break; }
                         cexpr[0] = 0;
                         build_call_cexpr(call, &cexpr, &(int){65536});
-                        int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536});
+                        VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536}, &_chain_rt);
                         {
                             if (chained_call) {
                                 CE_SNPRINTF_ADD( "%s", cexpr);
-                                if (!type_locked) result_type = TYPE_STRING;
+                                if (!type_locked) result_type = _chain_rt;
                             } else {
                             char *fr_cname2 = (char*)calloc(1, 65536); int fr_pc2 = -1;
                             VarType irt = TYPE_NULL;
@@ -1750,12 +1750,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); break; }
                         cexpr[0] = 0;
                         build_call_cexpr(call, &cexpr, &(int){65536});
-                        int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536});
+                        VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536}, &_chain_rt);
                         {
-                            VarType crt = chained_call ? TYPE_STRING : infer_call_result_type(call);
+                            VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
                             if (chained_call) {
                                 CE_SNPRINTF_ADD( "%s", cexpr);
-                                if (!type_locked) result_type = TYPE_STRING;
+                                if (!type_locked) result_type = _chain_rt;
                             } else if (!type_locked && crt == TYPE_STRING && function_returns_string(mname.value)) {
                                 CE_SNPRINTF_ADD( "%s", cexpr);
                                 result_type = TYPE_STRING;

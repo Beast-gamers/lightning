@@ -143,7 +143,7 @@ void parse_read(Lexer *lexer, SymbolTable *table);
 FuncInfo * find_funcinfo_by_cname(const char *cname);
 void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a);
 void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap);
-int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap);
+int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap, VarType *out_type);
 ASTNode * make_receiver_arg(SymbolTable *table, Token rtok);
 void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table, const char *target_src, const char *target_rm);
 void parse_let(Lexer *lexer, SymbolTable *table);

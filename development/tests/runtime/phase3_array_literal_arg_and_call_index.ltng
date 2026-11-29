@@ -49,3 +49,10 @@ write(ac2[2])
 let as3 = [1]
 set as3 = make().slice(1,2)
 write(as3[1])
+
+function take2(a) { write(a[1]) }
+take2(make().copy())
+function g2() { return make().copy() }
+write(g2()[1])
+let ch = make().copy().slice(1,2)
+write(ch[1])

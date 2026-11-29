@@ -1085,7 +1085,7 @@ void transform_string_multiply(char *expr, int size) {
 
 ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok_val, int line, int col, ASTNode *first_arg);
 void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap);
-int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap);
+int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap, VarType *out_type);
 ASTNode *make_receiver_arg(SymbolTable *table, Token rtok);
 
 
