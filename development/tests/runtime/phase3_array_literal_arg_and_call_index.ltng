@@ -43,3 +43,9 @@ write(ac[1])
 let as_ = make().slice(1,3)
 write(as_.length)
 write(as_[2])
+
+const ac2 = make().copy()
+write(ac2[2])
+let as3 = [1]
+set as3 = make().slice(1,2)
+write(as3[1])
