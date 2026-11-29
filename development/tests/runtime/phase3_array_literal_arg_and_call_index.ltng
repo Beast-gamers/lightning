@@ -30,3 +30,6 @@ write(retLitIdx())
 write([3,1,2].sort())
 write([1,2,3].contains(2))
 write([1,2,3].index_of(3))
+
+let sum = [1,2,3][1] + [4,5,6][1]
+write(sum)

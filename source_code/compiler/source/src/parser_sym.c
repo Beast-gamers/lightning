@@ -1741,6 +1741,9 @@ int part_is_stringy(const char *part) {
         /* statement expressions returning string results (e.g. variadic call builders) */
         if (strstr(part, "_ltng_retbuf") != NULL || strstr(part, "_ltng_arr_free") != NULL)
             return 1;
+        /* array handle / dynamic string expressions return char* */
+        if (strstr(part, "_ltng_ds_") != NULL || strstr(part, "_ltng_ah_") != NULL)
+            return 1;
         return 0;
     }
     if (*q == '_' || isalpha((unsigned char)*q)) {
