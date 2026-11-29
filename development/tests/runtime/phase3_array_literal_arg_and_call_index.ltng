@@ -60,3 +60,16 @@ write(ch[1])
 for (z in make().copy()) { write(z) }
 
 for (w in (make().copy())) { write(w) }
+
+write((make().copy())[1])
+write((make())[2])
+write((make().copy().slice(1,2))[1])
+write(((make().copy()))[3])
+write("arr=" + make())
+write("arr=" + make().copy())
+let pc = (make().copy())
+write(pc[1])
+const pcc = ([7,8,9])
+write(pcc[2])
+function rp() { return (make().copy()) }
+write(rp()[2])

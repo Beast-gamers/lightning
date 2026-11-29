@@ -1088,9 +1088,15 @@ FuncInfo *find_funcinfo_by_cname(const char *cname) {
     return NULL;
 }
 
+static int _ltng_is_plain_ident(const char *s) {
+    if (!s || !*s) return 0;
+    if (!(isalpha((unsigned char)*s) || *s == '_')) return 0;
+    for (const char *p = s; *p; p++) if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
+    return 1;
+}
 void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a) {
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
-        if (a->is_variable)
+        if (a->is_variable && _ltng_is_plain_ident(a->value))
             STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
         else
             STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
