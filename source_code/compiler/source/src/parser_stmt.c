@@ -4173,6 +4173,15 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     vtype = (call_type == TYPE_VOID) ? TYPE_STRING : call_type;
                     if (!check_set_type_immutable(table, mangled, vtype, set_tok.line, set_tok.col, lexer))
                         return;
+                    {
+                        VarType _prev = symbol_table_get(table, mangled);
+                        if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY && _prev != TYPE_NULL) {
+                            error_state_add(parser_errors, set_tok.line, set_tok.col,
+                                "Cannot change non-array variable to array via set; declare a new array variable instead");
+                            skip_to_newline(lexer);
+                            return;
+                        }
+                    }
                     symbol_table_update(table, mangled, vtype);
                     ASTNode *node = create_node(NODE_SET, cname, expr);
                     node->var_type = vtype;
@@ -4186,6 +4195,15 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             vtype = expr_type;
             if (!check_set_type_immutable(table, mangled, vtype, set_tok.line, set_tok.col, lexer))
                 return;
+            {
+                VarType _prev = symbol_table_get(table, mangled);
+                if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY && _prev != TYPE_NULL) {
+                    error_state_add(parser_errors, set_tok.line, set_tok.col,
+                        "Cannot change non-array variable to array via set; declare a new array variable instead");
+                    skip_to_newline(lexer);
+                    return;
+                }
+            }
             symbol_table_update(table, mangled, vtype);
             ASTNode *node = create_node(NODE_SET, cname, expr);
             node->var_type = vtype;
