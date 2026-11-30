@@ -976,7 +976,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         }
         symbol_table_add(table, tmpm, TYPE_ARRAY);
         symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
-        symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+        symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type); symbol_table_set_array_allowed_types(table, tmpm, arr->array_allowed_types);
         const char *cname = symbol_table_get_cname(table, tmpm);
         ASTNode *letn = create_node(NODE_LET, cname, arr->value);
         letn->var_type = TYPE_ARRAY;
@@ -984,7 +984,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
         for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
         letn->array_elem_count = arr->array_elem_count;
-        letn->array_elem_type = arr->array_elem_type;
+        letn->array_elem_type = arr->array_elem_type; letn->array_allowed_types = arr->array_allowed_types;
         letn->is_expr = 0;
         emit(letn);
         node = create_node(NODE_WRITE, cname, "");
@@ -1701,14 +1701,46 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
     return 1;
 }
 
-static int provably_incompatible_array_elem(VarType arr_et, VarType arg_t, const char *arg_expr) {
+static int provably_incompatible_array_elem(VarType arr_et, int allowed_types, VarType arg_t, const char *arg_expr) {
+    if (allowed_types) {
+        /* If we know the arg type, enforce allowed-types mask. */
+        if (arg_t == TYPE_INT || arg_t == TYPE_FLOAT || arg_t == TYPE_STRING || arg_t == TYPE_BOOL || arg_t == TYPE_CHAR || arg_t == TYPE_OBJECT || arg_t == TYPE_ARRAY) {
+            if (!(allowed_types & (1 << (int)arg_t))) {
+                /* allow int->float compatibility when float allowed */
+                if (arg_t == TYPE_INT && (allowed_types & (1 << TYPE_FLOAT))) return 0;
+                return 1;
+            }
+        }
+        /* Also reject string/char literals being coerced into non-string/char schema */
+        {
+            const char *p = arg_expr ? arg_expr : "";
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '"' && !(allowed_types & (1 << TYPE_STRING))) return 1;
+            if (*p == '\'' && !(allowed_types & (1 << TYPE_CHAR))) return 1;
+        }
+        return 0;
+    }
     if (arr_et != TYPE_INT && arr_et != TYPE_FLOAT && arr_et != TYPE_BOOL) return 0;
     if (arg_t == TYPE_CHAR) return 1;
     if (arg_t == TYPE_OBJECT || arg_t == TYPE_ARRAY) return 1;
     if (arg_t == TYPE_STRING) {
         const char *p = arg_expr ? arg_expr : "";
         while (*p == ' ' || *p == '\t') p++;
-        if (*p == '"') return 1; /* string literal */
+        if (*p == '"') {
+            /* Allow numeric/bool-coercible string literals for inferred homogeneous arrays. */
+            const char *q = p + 1;
+            char buf[128]; int bi = 0;
+            while (*q && *q != '"' && bi < 127) { buf[bi++] = *q++; }
+            buf[bi] = 0;
+            if (arr_et == TYPE_BOOL) {
+                if (strcmp(buf,"true")==0||strcmp(buf,"false")==0||strcmp(buf,"t")==0||strcmp(buf,"f")==0||strcmp(buf,"1")==0||strcmp(buf,"0")==0||strcmp(buf,"")==0) return 0;
+                return 1;
+            }
+            /* INT/FLOAT: allow numeric-looking string */
+            char *endp = NULL; strtod(buf, &endp);
+            if (endp && endp != buf) { while (*endp == ' ' || *endp == '\t') endp++; if (*endp == 0) return 0; }
+            return 1;
+        }
     }
     return 0;
 }
@@ -1754,7 +1786,8 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 lexer_next(lexer);
                 {
                     VarType cur_et0 = symbol_table_get_array_elem_type(table, target_rm);
-                    if (provably_incompatible_array_elem(cur_et0, arg_type, arg_expr)) {
+                    int cur_at0 = symbol_table_get_array_allowed_types(table, target_rm);
+                    if (provably_incompatible_array_elem(cur_et0, cur_at0, arg_type, arg_expr)) {
                         error_state_add(parser_errors, mname.line, mname.col, "Incompatible value type for locked array element");
                         skip_to_newline(lexer); return;
                     }
@@ -1788,7 +1821,8 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 lexer_next(lexer);
                 {
                     VarType cur_et0 = symbol_table_get_array_elem_type(table, target_rm);
-                    if (provably_incompatible_array_elem(cur_et0, arg_type, arg_expr)) {
+                    int cur_at0 = symbol_table_get_array_allowed_types(table, target_rm);
+                    if (provably_incompatible_array_elem(cur_et0, cur_at0, arg_type, arg_expr)) {
                         error_state_add(parser_errors, mname.line, mname.col, "Incompatible value type for locked array element");
                         skip_to_newline(lexer); return;
                     }
@@ -2024,7 +2058,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         } else {
             symbol_table_add(table, mangled, TYPE_ARRAY);
             symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
-            symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
+            symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type); symbol_table_set_array_allowed_types(table, mangled, arr->array_allowed_types);
             const char *cname = symbol_table_get_cname(table, mangled);
             ASTNode *node = create_node(NODE_LET, cname, arr->value);
             node->var_type = TYPE_ARRAY;
@@ -2034,7 +2068,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 node->array_dims[d] = arr->array_dims[d];
             }
             node->array_elem_count = arr->array_elem_count;
-            node->array_elem_type = arr->array_elem_type;
+            node->array_elem_type = arr->array_elem_type; node->array_allowed_types = arr->array_allowed_types;
             node->is_expr = 0;
             emit(node);
             free_node_list(arr);
@@ -2064,7 +2098,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     const char *dcname = symbol_table_get_cname(table, mangled);
                     ASTNode *node = create_node(NODE_LET, dcname, "");
                     node->var_type = TYPE_ARRAY;
-                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                     node->is_expr = 0;
                     emit(node);
                     /* Emit copy statement */
@@ -2104,7 +2138,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         const char *dcname = symbol_table_get_cname(table, mangled);
                         ASTNode *node = create_node(NODE_LET, dcname, "");
                         node->var_type = TYPE_ARRAY;
-                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                         node->is_expr = 0;
                         emit(node);
                         ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
@@ -2150,7 +2184,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         const char *dcname = symbol_table_get_cname(table, mangled);
                         ASTNode *node = create_node(NODE_LET, dcname, "");
                         node->var_type = TYPE_ARRAY;
-                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                         node->is_expr = 0;
                         emit(node);
                         /* Build slice range string "start,end" */
@@ -2749,7 +2783,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         }
         symbol_table_add_locked(table, mangled, TYPE_ARRAY);
         symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
-        symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
+        symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type); symbol_table_set_array_allowed_types(table, mangled, arr->array_allowed_types);
         symbol_table_set_const(table, mangled, 1);
         const char *_cac = symbol_table_get_cname(table, mangled);
         ASTNode *node = create_node(NODE_CONST, _cac, arr->value);
@@ -2760,7 +2794,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             node->array_dims[d] = arr->array_dims[d];
         }
         node->array_elem_count = arr->array_elem_count;
-        node->array_elem_type = arr->array_elem_type;
+        node->array_elem_type = arr->array_elem_type; node->array_allowed_types = arr->array_allowed_types;
         node->is_expr = 0;
         emit(node);
         free_node_list(arr);
@@ -2790,7 +2824,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     const char *dcname = symbol_table_get_cname(table, mangled);
                     ASTNode *node = create_node(NODE_CONST, dcname, "");
                     node->var_type = TYPE_ARRAY;
-                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                     node->is_expr = 0;
                     emit(node);
                     ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
@@ -2826,7 +2860,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         const char *dcname = symbol_table_get_cname(table, mangled);
                         ASTNode *node = create_node(NODE_CONST, dcname, "");
                         node->var_type = TYPE_ARRAY;
-                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                         node->is_expr = 0;
                         emit(node);
                         ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
@@ -2867,7 +2901,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         const char *dcname = symbol_table_get_cname(table, mangled);
                         ASTNode *node = create_node(NODE_CONST, dcname, "");
                         node->var_type = TYPE_ARRAY;
-                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm);
+                        node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                         node->is_expr = 0;
                         emit(node);
                         char *slrange = (char*)malloc(65536); if(slrange) slrange[0]=0;
@@ -3412,6 +3446,18 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
             SNPRINTF_FULL(rhs_expr, "%s", combined);
         }
+        /* Schema/type check before coercion */
+        {
+            VarType _cur_et = symbol_table_get_array_elem_type(table, mangled);
+            int _cur_at = symbol_table_get_array_allowed_types(table, mangled);
+            if (provably_incompatible_array_elem(_cur_et, _cur_at, assign_type, rhs_expr)) {
+                error_state_add(parser_errors, op_tok.line, op_tok.col, "Incompatible value type for locked array element");
+                free(rhs_expr);
+                for(int _ie=0;_ie<index_count;_ie++) free(index_exprs[_ie]);
+                free(index_exprs);
+                return;
+            }
+        }
         /* Homogeneous arrays keep their inferred element type: a single element
            assignment coerces the value instead of de-typing every element. Dynamic
            (untyped) arrays keep their raw value semantics. (Step 4) */
@@ -3590,10 +3636,10 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 return;
             }
             symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
-            symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type);
+            symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type); symbol_table_set_array_allowed_types(table, mangled, arr->array_allowed_types);
             ASTNode *node = create_node(NODE_SET, cname, arr->value);
             node->var_type = TYPE_ARRAY;
-            node->array_elem_type = arr->array_elem_type;
+            node->array_elem_type = arr->array_elem_type; node->array_allowed_types = arr->array_allowed_types;
             node->array_dim_count = arr->array_dim_count;
             node->array_dims = malloc(arr->array_dim_count * sizeof(int));
             for (int d = 0; d < arr->array_dim_count; d++) node->array_dims[d] = arr->array_dims[d];
@@ -4776,7 +4822,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
             }
             symbol_table_add(table, tmpm, TYPE_ARRAY);
             symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
-            symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+            symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type); symbol_table_set_array_allowed_types(table, tmpm, arr->array_allowed_types);
             const char *cname = symbol_table_get_cname(table, tmpm);
             ASTNode *letn = create_node(NODE_LET, cname, arr->value);
             letn->var_type = TYPE_ARRAY;
@@ -4784,7 +4830,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
             letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
             for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
             letn->array_elem_count = arr->array_elem_count;
-            letn->array_elem_type = arr->array_elem_type;
+            letn->array_elem_type = arr->array_elem_type; letn->array_allowed_types = arr->array_allowed_types;
             letn->is_expr = 0;
             emit(letn);
             am = tmpm;
@@ -4825,7 +4871,8 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                         free(tn->array_index); tn->array_index = idx ? idx : ltng_strdup("0,0");
                     }
                     tn->var_type = TYPE_ARRAY;
-                    tn->array_elem_type = src_et;
+                    tn->array_elem_type = src_et; tn->array_allowed_types = symbol_table_get_array_allowed_types(table, am);
+                    symbol_table_set_array_allowed_types(table, tmpm, tn->array_allowed_types);
                     tn->array_elem_count = -1; /* declare temp */
                     tn->is_expr = 1;
                     emit(tn);
@@ -6503,7 +6550,7 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 } else {
                     symbol_table_add(table, tmpm, TYPE_ARRAY);
                     symbol_table_set_array_dims(table, tmpm, arr->array_dim_count, arr->array_dims);
-                    symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type);
+                    symbol_table_set_array_elem_type(table, tmpm, arr->array_elem_type); symbol_table_set_array_allowed_types(table, tmpm, arr->array_allowed_types);
                     const char *cname = symbol_table_get_cname(table, tmpm);
                     ASTNode *letn = create_node(NODE_LET, cname, arr->value);
                     letn->var_type = TYPE_ARRAY;
@@ -6511,7 +6558,7 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
                     for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
                     letn->array_elem_count = arr->array_elem_count;
-                    letn->array_elem_type = arr->array_elem_type;
+                    letn->array_elem_type = arr->array_elem_type; letn->array_allowed_types = arr->array_allowed_types;
                     letn->is_expr = 0;
                     emit(letn);
                     ASTNode *an = create_node(NODE_PARAM, "", cname);
@@ -6897,7 +6944,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             letn->array_dims = malloc(arr->array_dim_count * sizeof(int));
             for (int d = 0; d < arr->array_dim_count; d++) letn->array_dims[d] = arr->array_dims[d];
             letn->array_elem_count = arr->array_elem_count;
-            letn->array_elem_type = arr->array_elem_type;
+            letn->array_elem_type = arr->array_elem_type; letn->array_allowed_types = arr->array_allowed_types;
             letn->is_expr = 0;
             emit(letn);
             char *pack = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", cname, cname, cname);
@@ -6956,7 +7003,8 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                         free(tn->array_index); tn->array_index = idx ? idx : ltng_strdup("0,0");
                     }
                     tn->var_type = TYPE_ARRAY;
-                    tn->array_elem_type = src_et;
+                    tn->array_elem_type = src_et; tn->array_allowed_types = symbol_table_get_array_allowed_types(table, rm_src);
+                    symbol_table_set_array_allowed_types(table, tmpm, tn->array_allowed_types);
                     tn->array_elem_count = -1;
                     tn->is_expr = 1;
                     emit(tn);
@@ -7730,7 +7778,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             /* Update inferred array element type */
                             {
                                 VarType cur_et0 = symbol_table_get_array_elem_type(table, rm);
-                                if (provably_incompatible_array_elem(cur_et0, arg_type, arg_expr)) {
+                                int cur_at0 = symbol_table_get_array_allowed_types(table, rm);
+                                if (provably_incompatible_array_elem(cur_et0, cur_at0, arg_type, arg_expr)) {
                                     error_state_add(parser_errors, mname.line, mname.col, "Incompatible value type for locked array element");
                                     skip_to_newline(lexer); return;
                                 }
@@ -7772,7 +7821,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             /* Update inferred array element type */
                             {
                                 VarType cur_et0 = symbol_table_get_array_elem_type(table, rm);
-                                if (provably_incompatible_array_elem(cur_et0, arg_type, arg_expr)) {
+                                int cur_at0 = symbol_table_get_array_allowed_types(table, rm);
+                                if (provably_incompatible_array_elem(cur_et0, cur_at0, arg_type, arg_expr)) {
                                     error_state_add(parser_errors, mname.line, mname.col, "Incompatible value type for locked array element");
                                     skip_to_newline(lexer); return;
                                 }

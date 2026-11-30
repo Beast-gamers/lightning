@@ -36,6 +36,9 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
     int *max_child_counts = calloc(cap_depth, sizeof(int));
     VarType elem_type = TYPE_NULL; /* inferred homogeneous element type (TYPE_NULL=unknown/mixed) */
     int elem_type_set = 0;
+    int schema_allowed_types = 0; /* bitmask for type-schema array literal like [int, string] */
+    int schema_elem_count = 0;
+    int value_elem_count = 0;
 
     while (lexer->current < lexer->count) {
         Token t = lexer_peek(lexer);
@@ -95,6 +98,7 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
         VarType this_elem_type = TYPE_NULL;
         Token t1 = lexer_peek(lexer);
         Token t2 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : t1;
+        int is_schema_elem = 0;
         int simple_single = 0;
         if ((t1.type == TOKEN_STRING || t1.type == TOKEN_CHAR || t1.type == TOKEN_INT_LIT || t1.type == TOKEN_FLOAT_LIT) &&
             (t2.type == TOKEN_COMMA || t2.type == TOKEN_RBRACKET || t2.type == TOKEN_NEWLINE)) {
@@ -116,23 +120,38 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
             } else if (t1.type == TOKEN_STRING) {
                 SNPRINTF_FULL(val, "%s", t1.value);
                 this_elem_type = TYPE_STRING;
-            } else if (t1.type == TOKEN_IDENT && !is_bool_value(t1.value) && !is_type_keyword(t1.value)) {
-                char *m = mangle_name_alloc(t1.value);
-                if (symbol_table_has(table, m) || symbol_table_has(table, t1.value)) {
-                    const char *cname = symbol_table_has(table, m) ? symbol_table_get_cname(table, m) : symbol_table_get_cname(table, t1.value);
-                    SNPRINTF_FULL(val, "%c%s", '\x01', cname);
-                } else {
-                    SNPRINTF_FULL(val, "%s", t1.value);
-                }
-                free(m);
-                /* variable reference element: runtime type unknown */
-                this_elem_type = TYPE_NULL;
             } else if (t1.type == TOKEN_IDENT && is_bool_value(t1.value)) {
                 if (strcmp(t1.value, "true") == 0 || strcmp(t1.value, "t") == 0)
                     SNPRINTF_FULL(val, "true");
                 else
                     SNPRINTF_FULL(val, "false");
                 this_elem_type = TYPE_BOOL;
+            } else if (t1.type == TOKEN_IDENT && is_type_keyword(t1.value)) {
+                /* Type-schema element: [int, float, string, bool, char, obj] */
+                VarType _st = type_keyword_to_vartype(t1.value);
+                if (_st == TYPE_VOID || _st == TYPE_ARRAY) {
+                    error_state_add(parser_errors, t1.line, t1.col,
+                        "Unsupported type in array type schema");
+                    free(val); continue;
+                }
+                schema_allowed_types |= (1 << (int)_st);
+                schema_elem_count++;
+                this_elem_type = _st;
+                is_schema_elem = 1;
+                val[0] = 0; /* no runtime value */
+            } else if (t1.type == TOKEN_IDENT) {
+                char *m = mangle_name_alloc(t1.value);
+                if (symbol_table_has(table, m) || symbol_table_has(table, t1.value)) {
+                    const char *cname = symbol_table_has(table, m) ? symbol_table_get_cname(table, m) : symbol_table_get_cname(table, t1.value);
+                    SNPRINTF_FULL(val, "%c%s", '\x01', cname);
+                } else {
+                    error_state_add(parser_errors, t1.line, t1.col,
+                        "Undeclared identifier in array literal; use a declared variable, or quote strings with \"...\" and chars with '...'");
+                    free(m); free(val); continue;
+                }
+                free(m);
+                /* variable reference element: runtime type unknown */
+                this_elem_type = TYPE_NULL;
             } else {
                 SNPRINTF_FULL(val, "%s", t1.value);
                 this_elem_type = TYPE_NULL;
@@ -168,6 +187,23 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 this_elem_type = (etype == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
             }
             free(expr);
+        }
+        if (is_schema_elem) {
+            if (value_elem_count > 0) {
+                error_state_add(parser_errors, t1.line, t1.col,
+                    "Cannot mix type-schema elements with value elements in array literal");
+                free(val); continue;
+            }
+            /* schema element: no runtime value appended */
+            free(val);
+            continue;
+        } else {
+            if (schema_elem_count > 0) {
+                error_state_add(parser_errors, t1.line, t1.col,
+                    "Cannot mix value elements with type-schema elements in array literal");
+                free(val); continue;
+            }
+            value_elem_count++;
         }
         /* Merge element type for homogeneous numeric inference (Step 4). */
         if (!elem_type_set) {
@@ -226,6 +262,16 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
     node->array_dims = dims;
     node->array_elem_count = elem_count;
     node->array_elem_type = elem_type_set ? elem_type : TYPE_NULL;
+    node->array_allowed_types = schema_allowed_types;
+    if (schema_elem_count > 0 && value_elem_count == 0) {
+        /* pure type-schema: empty typed array, e.g. [int, string] */
+        if (node->array_elem_type == TYPE_NULL) {
+            /* if exactly one allowed type, set it as elem_type */
+            int _cnt = 0; VarType _st2 = TYPE_NULL;
+            for (int _ti = 0; _ti <= (int)TYPE_VOID; _ti++) { if (schema_allowed_types & (1 << _ti)) { _cnt++; _st2 = (VarType)_ti; } }
+            if (_cnt == 1) node->array_elem_type = _st2;
+        }
+    }
     { free(node->value); node->value = ltng_strdup(values); }
     free(values);
 
@@ -2716,6 +2762,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 symbol_table_add(table, _al_tmpm, TYPE_ARRAY);
                 symbol_table_set_array_dims(table, _al_tmpm, _al_arr->array_dim_count, _al_arr->array_dims);
                 symbol_table_set_array_elem_type(table, _al_tmpm, _al_arr->array_elem_type);
+                symbol_table_set_array_allowed_types(table, _al_tmpm, _al_arr->array_allowed_types);
                 const char *_al_cname = symbol_table_get_cname(table, _al_tmpm);
                 ASTNode *_al_letn = create_node(NODE_LET, _al_cname, _al_arr->value);
                 _al_letn->var_type = TYPE_ARRAY;
@@ -2724,6 +2771,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 for (int _d = 0; _d < _al_arr->array_dim_count; _d++) _al_letn->array_dims[_d] = _al_arr->array_dims[_d];
                 _al_letn->array_elem_count = _al_arr->array_elem_count;
                 _al_letn->array_elem_type = _al_arr->array_elem_type;
+                _al_letn->array_allowed_types = _al_arr->array_allowed_types;
                 _al_letn->is_expr = 0;
                 emit(_al_letn);
                 char *_al_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _al_cname, _al_cname, _al_cname);
@@ -2915,11 +2963,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                                             static int _al_cp2=0; _al_cp2++;
                                             char *_cpn2=_ltng_cfmt("__al_cp%d",_al_cp2); char *_cpm2=mangle_name_alloc(_cpn2); free(_cpn2);
-                                            symbol_table_add(table,_cpm2,TYPE_ARRAY); symbol_table_set_array_elem_type(table,_cpm2,_al_arr->array_elem_type);
+                                            symbol_table_add(table,_cpm2,TYPE_ARRAY); symbol_table_set_array_elem_type(table,_cpm2,_al_arr->array_elem_type); symbol_table_set_array_allowed_types(table,_cpm2,_al_arr->array_allowed_types);
                                             int *_d2=NULL; int _dc2=0; if(symbol_table_get_array_dims(table,_al_tmpm,&_d2,&_dc2)) symbol_table_set_array_dims(table,_cpm2,_dc2,_d2);
                                             ASTNode *_tn2=create_node(strcmp(_cm.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE,_cpm2,_al_tmpm);
                                             if(strcmp(_cm.value,"slice")==0){ char *_idx2=_ltng_cfmt("%s,%s",_se?_se:"0",_ee?_ee:"0"); free(_tn2->array_index); _tn2->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
-                                            _tn2->var_type=TYPE_ARRAY; _tn2->array_elem_type=_al_arr->array_elem_type; _tn2->array_elem_count=-1; _tn2->is_expr=1; emit(_tn2);
+                                            _tn2->var_type=TYPE_ARRAY; _tn2->array_elem_type=_al_arr->array_elem_type; _tn2->array_allowed_types=_al_arr->array_allowed_types; _tn2->array_elem_count=-1; _tn2->is_expr=1; emit(_tn2);
                                             free(_se); free(_ee);
                                             /* return ah pack of new temp */
                                             _AL_SET(&_final_expr,&_final_cap,"_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm2,_cpm2,_cpm2);
@@ -3713,7 +3761,6 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         { char *_t=_ltng_cfmt("_ltng_add_sn(%s, %s)", add_result, cpart); if(_t){free(step); step=_t;} }
                     }
                     { char *_t=ltng_strdup(step); if(_t){free(add_result); add_result=_t;} }
-                    add_result[2047] = 0;
                 }
             }
             { size_t _al=strlen(add_result); CE_GROW((int)_al); memcpy(out, add_result, _al+1); pos=(int)_al; }

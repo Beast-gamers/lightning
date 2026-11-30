@@ -1,0 +1,18 @@
+# Array type-schema declaration: [type, ...] constrains allowed element types
+let a = [int, string]
+a.push(1)
+a.push("hello")
+write(a[1])
+write(a[2])
+write(a.length)
+
+let b = [int]
+b.push(10)
+b.push(20)
+write(b[1])
+write(b[2])
+
+# dynamic array with declared values
+let c = [1, "hi", 3.5, true]
+write(c[2])
+write(c[4])

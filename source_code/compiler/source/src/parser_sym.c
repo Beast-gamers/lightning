@@ -334,6 +334,7 @@ ASTNode *create_node(NodeType type, const char *name, const char *value) {
     node->array_index = ltng_strdup("");
     node->var_type = TYPE_STRING;
     node->array_elem_type = TYPE_NULL;
+    node->array_allowed_types = 0;
     return node;
 }
 
@@ -583,6 +584,7 @@ void symbol_table_add_in_ex(SymbolTable *table, const char *name, VarType type, 
     ve->array_dim_count = 0;
     ve->array_dims = NULL;
     ve->array_elem_type = TYPE_NULL;
+    ve->array_allowed_types = 0;
     ve->is_func_ref = 0;
     { free(ve->func_ref_cname); ve->func_ref_cname = ltng_strdup(""); }
     ve->func_ref_param_count = -1;
@@ -830,7 +832,7 @@ int symbol_table_get_array_dims(SymbolTable *table, const char *name,
 void symbol_table_set_array_elem_type(SymbolTable *table, const char *name, VarType elem_type) {
     for (Scope *s = table; s; s = s->parent) {
         for (int i = 0; i < s->count; i++) {
-            if (strcmp(s->vars[i].name, name) == 0) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
                 s->vars[i].array_elem_type = elem_type;
                 return;
             }
@@ -841,12 +843,34 @@ void symbol_table_set_array_elem_type(SymbolTable *table, const char *name, VarT
 VarType symbol_table_get_array_elem_type(SymbolTable *table, const char *name) {
     for (Scope *s = table; s; s = s->parent) {
         for (int i = 0; i < s->count; i++) {
-            if (strcmp(s->vars[i].name, name) == 0) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
                 return s->vars[i].array_elem_type;
             }
         }
     }
     return TYPE_NULL;
+}
+
+void symbol_table_set_array_allowed_types(SymbolTable *table, const char *name, int allowed_types) {
+    for (Scope *s = table; s; s = s->parent) {
+        for (int i = 0; i < s->count; i++) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
+                s->vars[i].array_allowed_types = allowed_types;
+                return;
+            }
+        }
+    }
+}
+
+int symbol_table_get_array_allowed_types(SymbolTable *table, const char *name) {
+    for (Scope *s = table; s; s = s->parent) {
+        for (int i = 0; i < s->count; i++) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
+                return s->vars[i].array_allowed_types;
+            }
+        }
+    }
+    return 0;
 }
 
 void skip_to_newline(Lexer *lexer) {

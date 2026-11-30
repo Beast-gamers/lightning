@@ -204,6 +204,7 @@ typedef struct ASTNode {
     int array_elem_count;    /* total number of elements */
     char *array_index; /* for array element set: C index expression */
     VarType array_elem_type; /* inferred homogeneous element type for array literals/vars (TYPE_NULL = unknown/mixed) */
+    int array_allowed_types; /* bitmask (1<<VarType) of allowed element types, 0 = no restriction */
     struct ASTNode *index1;  /* first index expression */
     struct ASTNode *index2;  /* second index expression */
     struct ASTNode *index3;  /* third index expression */
@@ -220,6 +221,7 @@ typedef struct {
     int array_dim_count;  /* number of array dimensions (0 if not an array) */
     int *array_dims;      /* dynamically allocated size of each array dimension */
     VarType array_elem_type; /* inferred homogeneous element type (TYPE_NULL = unknown/mixed) */
+    int array_allowed_types; /* bitmask (1<<VarType) of allowed element types, 0 = no restriction */
     int is_func_ref;     /* variable holds a known function reference (cname) */
     char *func_ref_cname;
     int func_ref_param_count;
@@ -330,6 +332,8 @@ int symbol_table_get_array_dims(SymbolTable *table, const char *name,
                                 int **dims, int *dim_count);
 void symbol_table_set_array_elem_type(SymbolTable *table, const char *name, VarType elem_type);
 VarType symbol_table_get_array_elem_type(SymbolTable *table, const char *name);
+void symbol_table_set_array_allowed_types(SymbolTable *table, const char *name, int allowed_types);
+int symbol_table_get_array_allowed_types(SymbolTable *table, const char *name);
 
 void symbol_table_add_func(SymbolTable *table, const char *src, const char *cname, int param_count);
 char *resolve_func_name(SymbolTable *table, const char *src);
