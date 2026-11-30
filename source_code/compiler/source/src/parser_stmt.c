@@ -5562,6 +5562,7 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
 
     char *type_expr = (char*)malloc(65536); if(type_expr) type_expr[0]=0;
     char *msg_expr = (char*)malloc(65536); if(msg_expr) msg_expr[0]=0;
+    char *exc_obj_cname = NULL;
     SNPRINTF_FULL(type_expr, "\"Error\"");
     msg_expr[0] = '\0';
     VarType mtype = TYPE_STRING;
@@ -5663,7 +5664,8 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
                 SNPRINTF_FULL(type_expr, "%s", _tf);
                 SNPRINTF_FULL(msg_expr, "%s", _mf);
                 mtype = TYPE_STRING;
-                handled = 1;
+                handled = 2; /* exc rethrow */
+                exc_obj_cname = ltng_strdup(_ec);
                 free(_tf); free(_mf);
             }
         }
@@ -5686,6 +5688,11 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
     node->line = kw.line; node->col = kw.col;
     node->is_expr = 1;
     node->var_type = mtype;
+    if (handled == 2 && exc_obj_cname) {
+        node->is_exc_rethrow = 1;
+        { free(node->for_var); node->for_var = ltng_strdup(exc_obj_cname); }
+    }
+    free(exc_obj_cname);
     emit(node);
 }
 

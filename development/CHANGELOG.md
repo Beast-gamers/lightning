@@ -23,7 +23,7 @@
 ## 2026-11-30 (Tier 3 exception object model - partial)
 
 ### Changed
-- **Preserve exception type/message on `throw e`**: throwing a caught/exception-like object variable now preserves its `type` and `message` fields instead of degrading to `Error` with a stringified payload.
+- **Preserve exception fields on `throw e`**: throwing a caught/exception-like object variable now preserves type/message/line/column/function/trace instead of degrading to `Error` with a stringified payload.
 
 ### Added
 - **Regression coverage**: `development/tests/runtime/phase5_throw_exception_object.ltng`.

@@ -2066,6 +2066,25 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
         case NODE_THROW: {
             if (!node->is_expr) {
                 pad(out, indent); fprintf(out, "_ltng_rethrow();\n");
+            } else if (node->is_exc_rethrow && node->for_var[0]) {
+                const char *ec = node->for_var;
+                char *f_type = obj_resolve_field_alloc(ec, "type");
+                char *f_msg = obj_resolve_field_alloc(ec, "message");
+                char *f_line = obj_resolve_field_alloc(ec, "line");
+                char *f_col = obj_resolve_field_alloc(ec, "column");
+                char *f_func = obj_resolve_field_alloc(ec, "function");
+                char *f_trace = obj_resolve_field_alloc(ec, "trace");
+                pad(out, indent); fprintf(out, "{ _ltng_exc_ensure();\n");
+                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_type, _ltng_exc_s(%s));\n", f_type);
+                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_msg, _ltng_exc_s(%s));\n", f_msg);
+                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_value, _ltng_exc_s(%s));\n", f_msg);
+                pad(out, indent+1); fprintf(out, "_ltng_exc_line = atoi(_ltng_exc_s(%s));\n", f_line);
+                pad(out, indent+1); fprintf(out, "_ltng_exc_col = atoi(_ltng_exc_s(%s));\n", f_col);
+                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_func, _ltng_exc_s(%s));\n", f_func);
+                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, _ltng_exc_s(%s));\n", f_trace);
+                pad(out, indent+1); fprintf(out, "if (!_ltng_try_top) _ltng_uncaught();\n");
+                pad(out, indent+1); fprintf(out, "longjmp(_ltng_try_top->env, 1); }\n");
+                free(f_type); free(f_msg); free(f_line); free(f_col); free(f_func); free(f_trace);
             } else {
                 const char *type_expr = node->name[0] ? node->name : "\"Error\"";
                 const char *msg_expr = node->value[0] ? node->value : "\"\"";

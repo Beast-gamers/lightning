@@ -161,6 +161,7 @@ typedef struct ASTNode {
     VarType var_type;
     int is_variable;
     int is_expr;
+    int is_exc_rethrow; /* NODE_THROW: throw exception-like object, preserve fields */
     int is_default;
     int is_base_assign; /* UFCS call whose return value is assigned to receiver (base param) */
     int base_is_array;  /* NODE_FUNCTION: first 'base' param used as array */
