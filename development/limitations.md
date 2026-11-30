@@ -25,7 +25,7 @@ These limitations were identified in the initial audit and remain relevant acros
 
 ### Memory and ownership
 - **No comprehensive ownership strategy:** runtime arrays/strings/objects/closures do not yet share a complete, unified ownership/lifetime model.
-- **Compiler memory not fully audited:** dynamic allocations in compiler internals are not comprehensively audited/freed across all paths.
+- **Compiler memory not fully audited:** **Partially addressed.** Obvious compiler utility-path leaks were fixed; dynamic allocations in compiler internals are still not comprehensively audited/freed across all paths.
 - **Runtime cleanup not globally proven:** while specific Phase 3 array mutation/copy/slice cleanup paths were improved, generated programs do not implement a full automatic cleanup/GC model, and memory correctness is not comprehensively proven.
 
 ### Diagnostics and tooling

@@ -32,8 +32,9 @@ static int copy_file(const char *src, const char *dst) {
     char *buf = (char*)malloc(4096);
     size_t n;
     while ((n = fread(buf, 1, 4096, in)) > 0) {
-        if (fwrite(buf, 1, n, out) != n) { fclose(in); fclose(out); return -1; }
+        if (fwrite(buf, 1, n, out) != n) { free(buf); fclose(in); fclose(out); return -1; }
     }
+    free(buf);
     fclose(in);
     fclose(out);
     return 0;
@@ -86,6 +87,7 @@ static void run_cmd_capture(const char *cmd, const char *label) {
         fprintf(stderr, "%s", buf);
         any = 1;
     }
+    free(buf);
     int status = pclose(fp);
     if (status != 0) {
         fprintf(stderr, "[%s] exited with status %d\n", label, status);
@@ -101,6 +103,7 @@ static void log_stage(const char *stage, const char *msg) {
     char *ts = (char*)malloc(32);
     strftime(ts, 32, "%Y-%m-%d %H:%M:%S", &tm_now);
     fprintf(stderr, "[%s] [%s] %s\n", ts, stage, msg);
+    free(ts);
 }
 
 int main(int argc, char *argv[]) {
