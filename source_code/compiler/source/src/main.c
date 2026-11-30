@@ -213,7 +213,7 @@ int main(int argc, char *argv[]) {
         free(base);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
     }
 
@@ -228,7 +228,7 @@ int main(int argc, char *argv[]) {
         free(base);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
     }
     if (debug) log_stage("ir", "writing intermediate representation");
@@ -245,7 +245,7 @@ int main(int argc, char *argv[]) {
         free(base);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 0;
     }
 
@@ -260,7 +260,7 @@ int main(int argc, char *argv[]) {
         free(base);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
     }
 
@@ -280,7 +280,7 @@ int main(int argc, char *argv[]) {
         free(base);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
     }
 
@@ -336,7 +336,7 @@ int main(int argc, char *argv[]) {
         free(output_name);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 0;
     }
 
@@ -358,7 +358,7 @@ int main(int argc, char *argv[]) {
         free(output_name);
     if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
     if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
     }
 
@@ -426,14 +426,20 @@ int main(int argc, char *argv[]) {
 
     int rc = (compiler_exit == 0) ? 0 : 1;
 
+    if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
+    if (debug) log_stage("end", "debug session finished");
+    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
+
+    free(compiler_err);
+    free(cmd);
+    free(tmp_c);
+    free(ir_path);
+    free(debug_dir);
+    free(debug_log);
     free(src_copy);
     free(source);
     codegen_free(program);
     free(base);
     free(output_name);
-
-    if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
-    if (debug) log_stage("end", "debug session finished");
-    if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); fclose(lf);} } }
     return rc;
 }
