@@ -1,3 +1,8 @@
+## 2026-12-01 (Tier 3 memory audit - retval lifetime)
+
+### Changed
+- **Track/untrack function retval (item 16 progress)**: non-array function `_ltng_retval` is tracked for longjmp/restore cleanup and untracked before normal return to avoid double-free.
+
 ## 2026-12-01 (Tier 3 exception model - throw object literal)
 
 ### Changed
