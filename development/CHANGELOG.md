@@ -1,3 +1,8 @@
+## 2026-12-01 (Tier 3 memory audit - array locals tracking)
+
+### Changed
+- **Array locals frame tracking (item 16 progress)**: generated runtime tracks common array locals/params/variadic rest arrays in array frames; pop/restore frees elements and array storage.
+
 ## 2026-11-30 (Tier 3 memory audit - locals frame tracking)
 
 ### Changed
