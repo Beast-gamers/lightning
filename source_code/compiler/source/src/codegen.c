@@ -2185,6 +2185,10 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 else
                     pad(out, indent + 1), fprintf(out, "int _ltng_ec = (int)(long long)(%s);\n", ev);
                 emit_cleanup_unwind(out, table, indent + 1, 0);
+                pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
+                pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
+                pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
+                pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_arena_cleanup();\n");
                 pad(out, indent + 1); fprintf(out, "exit(_ltng_ec);\n");
                 pad(out, indent); fprintf(out, "}\n");
