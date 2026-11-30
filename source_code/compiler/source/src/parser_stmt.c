@@ -4948,11 +4948,16 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     free(tmpname);
                     symbol_table_add(table, tmpm, TYPE_ARRAY);
                     VarType et = TYPE_NULL;
+                    int et_allowed = 0;
                     char *cm = mangle_name_alloc(fname.value);
                     FuncInfo *fi = find_funcinfo_by_cname(cm);
-                    (void)fi;
+                    if (fi) {
+                        if (fi->return_array_elem_type != TYPE_NULL) et = fi->return_array_elem_type;
+                        et_allowed = fi->return_array_allowed_types;
+                    }
                     free(cm);
                     symbol_table_set_array_elem_type(table, tmpm, et);
+                    symbol_table_set_array_allowed_types(table, tmpm, et_allowed);
                     ASTNode *letn = create_node(NODE_LET, tmpm, cexpr);
                     letn->var_type = TYPE_ARRAY;
                     letn->is_expr = 1;
@@ -5013,7 +5018,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         }
         char *mangled = mangle_name_alloc(var_tok.value);
         VarType elem_vt = symbol_table_get_array_elem_type(table, am);
-        if (elem_vt == TYPE_NULL) elem_vt = TYPE_STRING;
+        /* Keep unknown elem type as dynamic (TYPE_NULL) so mixed + uses runtime add_sn. */
         Scope *loop_scope = (Scope *)malloc(sizeof(Scope));
         if (!loop_scope) {
             error_state_add(parser_errors, var_tok.line, var_tok.col, "Memory allocation failed");
@@ -6810,7 +6815,13 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     SNPRINTF_FULL(expr, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", cname, cname, cname);
                     if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                         FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
-                        if (efi) { efi->return_type = TYPE_ARRAY; efi->has_return_type = 1; }
+                        if (efi) {
+                            efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
+                            if (efi->return_array_elem_type == TYPE_NULL)
+                                efi->return_array_elem_type = symbol_table_get_array_elem_type(table, m);
+                            if (efi->return_array_allowed_types == 0)
+                                efi->return_array_allowed_types = symbol_table_get_array_allowed_types(table, m);
+                        }
                     }
                 } else if (vtype2 == TYPE_OBJECT) {
                     etype = TYPE_OBJECT;
@@ -6908,7 +6919,16 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 if (etype == TYPE_NULL || etype == TYPE_VOID) etype = TYPE_STRING;
                 if (etype == TYPE_ARRAY && (g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                     FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
-                    if (efi) { efi->return_type = TYPE_ARRAY; efi->has_return_type = 1; }
+                    if (efi) {
+                        efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
+                        if (sole_call_cname) {
+                            FuncInfo *_cfi = find_funcinfo_by_cname(sole_call_cname);
+                            if (_cfi) {
+                                if (efi->return_array_elem_type == TYPE_NULL) efi->return_array_elem_type = _cfi->return_array_elem_type;
+                                if (efi->return_array_allowed_types == 0) efi->return_array_allowed_types = _cfi->return_array_allowed_types;
+                            }
+                        }
+                    }
                 }
                 ASTNode *node = create_node(NODE_RETURN, "", expr);
                 node->var_type = etype;
@@ -6985,7 +7005,11 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             emit(node);
             if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                 FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
-                if (efi) { efi->return_type = TYPE_ARRAY; efi->has_return_type = 1; }
+                if (efi) {
+                    efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
+                    if (efi->return_array_elem_type == TYPE_NULL) efi->return_array_elem_type = arr->array_elem_type;
+                    if (efi->return_array_allowed_types == 0) efi->return_array_allowed_types = arr->array_allowed_types;
+                }
             }
             free(pack);
             free(temp_mangled);
@@ -7046,7 +7070,11 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     emit(node);
                     if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                         FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
-                        if (efi) { efi->return_type = TYPE_ARRAY; efi->has_return_type = 1; }
+                        if (efi) {
+                            efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
+                            if (efi->return_array_elem_type == TYPE_NULL) efi->return_array_elem_type = src_et;
+                            if (efi->return_array_allowed_types == 0) efi->return_array_allowed_types = symbol_table_get_array_allowed_types(table, rm_src);
+                        }
                     }
                     free(pack); free(start_expr); free(end_expr); free(rm_src);
                     return;

@@ -41,6 +41,8 @@ void funcinfo_init(FuncInfo *fi) {
     fi->src = ltng_strdup("");
     fi->return_obj_base = ltng_strdup("");
     fi->return_type = TYPE_STRING;
+    fi->return_array_elem_type = TYPE_NULL;
+    fi->return_array_allowed_types = 0;
 }
 void funcinfo_ensure_params(FuncInfo *fi, int n) {
     if (n <= fi->param_cap) return;

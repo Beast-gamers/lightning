@@ -1,6 +1,10 @@
-# Tier 3 limitation 12: string literals make + deterministic (concat)
+# Tier 3 limitation 12: string wins - + is deterministic
 write("5" + 5)
 write(5 + "5")
+let s = "5"
+let n = 5
+write(s + n)
+write(n + s)
 write("hello" + 1)
 write(2 + "world")
 write("a" + "b")

@@ -25,6 +25,8 @@ typedef struct {
     int is_variadic;
     int has_return_type;
     VarType return_type;
+    VarType return_array_elem_type;
+    int return_array_allowed_types;
     char *return_obj_base;
     int line, col;
     int defined;

@@ -1,3 +1,14 @@
+## 2026-11-30 (Tier 3 limitation 12+13 - addressed)
+
+### Changed
+- **Deterministic `+` (string wins)**: any definite string literal/helper or typed string/char operand makes `+` concatenate; all-plain typed string/char vars concatenate; dynamic/unknown cases fall back to `_ltng_add_sn`.
+- **Unknown for-in elem type stays dynamic**: prevents string-wins from breaking numeric accumulation over arrays with unknown element type.
+- **Return array elem type propagation**: FuncInfo now tracks return array elem/allowed types for better for-in inference.
+- **Stricter numeric-string heuristic**: `_ltng_is_num_str` rejects malformed multi-dot numeric strings.
+
+### Added
+- **Regression coverage**: updated `phase5_add_concat_deterministic` for typed-var determinism.
+
 ## 2026-11-30 (Tier 3 exception object model - stack alias)
 
 ### Added
