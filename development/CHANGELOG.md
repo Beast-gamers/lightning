@@ -1,3 +1,8 @@
+## 2026-11-30 (Tier 3 memory audit - locals frame tracking)
+
+### Changed
+- **Value-tracked locals cleanup (item 16 progress)**: generated runtime tracks common ds_new locals/params/for/catch/assign declarations in locals frames; ds_set/append/slot_set update tracked pointers on realloc; frames pop on function/main return and restore on try/longjmp.
+
 ## 2026-11-30 (Tier 3 exception/cleanup progress)
 
 ### Changed

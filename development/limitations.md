@@ -24,7 +24,7 @@ These limitations were identified in the initial audit and remain relevant acros
 - **Generated C safety/visibility:** normal compile paths suppress backend C warnings in some workflows; generated code and helper usage still need ongoing safety/overflow/truncation auditing.
 
 ### Memory and ownership
-- **No comprehensive ownership strategy:** runtime arrays/strings/objects/closures do not yet share a complete, unified ownership/lifetime model.
+- **Ownership/lifetime strategy:** **Partially addressed.** Generated runtime now uses frame-aware arena for temp strings and value-tracked locals frames (push/pop/restore, ds_set/append/slot_set update hooks) for common locals/params/for/catch/assign declarations; exit/uncaught paths clean up arena. A complete, unified ownership/lifetime model for all values/scopes (including all generated temps, array/object/closure ownership, and full leak-proof audits) remains.
 - **Compiler memory not fully audited:** **Partially addressed.** Obvious compiler utility-path leaks were fixed; dynamic allocations in compiler internals are still not comprehensively audited/freed across all paths.
 - **Runtime cleanup not globally proven:** while specific Phase 3 array mutation/copy/slice cleanup paths were improved, generated programs do not implement a full automatic cleanup/GC model, and memory correctness is not comprehensively proven.
 
@@ -128,7 +128,7 @@ These limitations were identified in the initial audit and remain relevant acros
 
 #### Aliasing, ownership, and memory
 - **No true shared-reference aliasing model for arrays:** assignment/copy/slice operations use copy semantics for safety in the current ownership model; shared mutable backing storage with robust multi-owner semantics is not implemented.
-- **No comprehensive automatic cleanup/GC:** runtime helpers allocate/free/replace elements on mutation/copy/slice/pop/remove paths, but generated programs do not provide a complete ownership/lifetime management framework for all values/scopes.
+- **No comprehensive automatic cleanup/GC:** **Partially addressed.** Runtime helpers allocate/free/replace elements on mutation/copy/slice/pop/remove paths; locals frames and arena frames reclaim many scoped temps/locals. Generated programs still lack a complete ownership/lifetime management framework for all values/scopes.
 - **Memory validation not fully proven:** UBSAN full-suite is clean in the validated environment; ASan is unusable in this proot/container environment and valgrind unavailable. Large-array stress/performance characterization not recorded.
 
 #### Behavior and edge-case notes (preserved/defined)

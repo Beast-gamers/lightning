@@ -1419,6 +1419,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
     pad(out, indent + 1);
     fprintf(out, "char *%s = _ltng_ds_new(\"0\");\n", var);
     pad(out, indent + 1);
+    fprintf(out, "_ltng_locals_track(%s);\n", var);
+    pad(out, indent + 1);
     fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)(%s));\n", var, start);
     pad(out, indent + 1);
     fprintf(out, "for (; _ltng_arena_reset(), ");
@@ -2820,12 +2822,14 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
             write_c_string(out, dv);
             fprintf(out, "\");\n");
+            fprintf(out, "    _ltng_locals_track(%s);\n", table->vars[i].name);
             if (sc) {
                 for (int fi = 0; fi < sc->count; fi++) {
                     char *fv = obj_resolve_field_alloc(table->vars[i].name, sc->fields[fi].name);
                     fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
                     write_c_string(out, sc->fields[fi].value);
                     fprintf(out, "\");\n");
+                    fprintf(out, "    _ltng_locals_track(%s);\n", fv);
                     free(fv);
                 }
             }
@@ -2833,6 +2837,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
             write_c_string(out, default_for(table->vars[i].type));
             fprintf(out, "\");\n");
+            fprintf(out, "    _ltng_locals_track(%s);\n", table->vars[i].name);
         }
     }
     if (table->count > 0) fprintf(out, "\n");
