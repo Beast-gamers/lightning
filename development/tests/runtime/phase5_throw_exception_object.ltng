@@ -1,4 +1,4 @@
-# Tier 3 limitation 15 (slice): throwing a caught exception object preserves type/message/line
+# Tier 3 limitation 15 (slice): throwing a caught exception object preserves type/message/line/value
 try {
     try {
         throw ValueError("bad")
@@ -9,4 +9,5 @@ try {
     write(e2.type)
     write(e2.message)
     write(e2.line)
+    write(e2.value)
 }

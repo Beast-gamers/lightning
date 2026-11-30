@@ -1,3 +1,13 @@
+## 2026-11-30 (Tier 3 exception/cleanup progress)
+
+### Changed
+- **`throw e` preserves `value`**: exception rethrow now preserves `value` in addition to type/message/line/column/function/trace.
+- **Runtime cleanup on exit/uncaught**: NODE_EXIT and uncaught exception paths call `_ltng_arena_cleanup()`.
+- **Locals frame plumbing (16 prep)**: generated runtime has locals frame push/pop/restore hooks and ds_set/append/slot_set update hooks for safe value-tracked cleanup; tracking emission is being rolled out incrementally.
+
+### Tests
+- Updated `development/tests/runtime/phase5_throw_exception_object.ltng` to assert preserved `value`.
+
 ## 2026-11-30 (Tier 3 rotating/static buffer aliasing - architectural progress)
 
 ### Changed
