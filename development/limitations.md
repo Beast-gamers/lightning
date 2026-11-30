@@ -156,7 +156,7 @@ These limitations were identified in the initial audit and remain relevant acros
 - **`exit` unwinds `finally`:** `exit` now evaluates its exit code, unwinds pending `finally` blocks, then exits. A `return`/`throw` inside `finally` can override the pending exit (consistent with existing finally override semantics).
 - **Inlined cleanup / code size:** `finally` bodies are inlined at each exit point (including exception unwinding), which can increase generated code size for deeply nested `try`/`finally` blocks.
 - **Saved-exception stack depth:** pending exceptions are preserved in stack-local `LtngExcSaved` values during exception-path `finally` execution; values are heap-backed/dynamic, but very deep exception-path `finally` nesting still consumes additional C stack.
-- **Exception object model:** **Partially addressed.** Catch values are object-like runtime values exposing type/message/trace/line/column/function/value; `throw e` for an exception-like object preserves type and message. They are not yet first-class exception instances with inheritance, custom fields, or user-defined exception classes.
+- **Exception object model:** **Partially addressed.** Catch values are object-like runtime values exposing type/message/trace/stack/line/column/function/value; `throw e` for an exception-like object preserves type and message. They are not yet first-class exception instances with inheritance, custom fields, or user-defined exception classes.
 - **Memory validation:** UBSAN full-suite runs are clean in the validated environment; ASan was unusable in this proot/container environment and valgrind unavailable, so memory-safety evidence is not comprehensive.
 
 ### Behavior notes (defined)

@@ -1,3 +1,9 @@
+## 2026-11-30 (Tier 3 exception object model - stack alias)
+
+### Added
+- **`e.stack` alias**: catch exception objects now expose `stack` as an alias for `trace`.
+- **Regression coverage**: `development/tests/runtime/phase5_exception_stack_alias.ltng`.
+
 ## 2026-11-30 (Tier 3 runtime buffer aliasing mitigation - partial)
 
 ### Changed

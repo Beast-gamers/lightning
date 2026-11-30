@@ -1,0 +1,7 @@
+# Tier 3 limitation 15: catch stack alias
+try {
+    throw Error("oops")
+} catch (e) {
+    write(e.stack == e.trace)
+    write(e.type)
+}

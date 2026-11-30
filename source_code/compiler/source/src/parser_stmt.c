@@ -5313,10 +5313,10 @@ void build_catch_schema(const char *cname) {
     schema.var = ltng_strdup("");
     schema.default_val = ltng_strdup("");
     static const char *field_names[] = {
-        "type", "message", "trace", "line", "column", "function", "value"
+        "type", "message", "trace", "stack", "line", "column", "function", "value"
     };
     static const VarType field_types[] = {
-        TYPE_STRING, TYPE_STRING, TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_STRING, TYPE_STRING
+        TYPE_STRING, TYPE_STRING, TYPE_STRING, TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_STRING, TYPE_STRING
     };
     int n = (int)(sizeof(field_names) / sizeof(field_names[0]));
     objschema_ensure(&schema, n);

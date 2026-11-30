@@ -1520,7 +1520,7 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
             fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_type);\n", fv);
         } else if (strcmp(fname, "message") == 0) {
             fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_msg);\n", fv);
-        } else if (strcmp(fname, "trace") == 0) {
+        } else if (strcmp(fname, "trace") == 0 || strcmp(fname, "stack") == 0) {
             fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_trace);\n", fv);
         } else if (strcmp(fname, "line") == 0) {
             fprintf(out, "_ltng_ds_setfmt(&%s, \"%%d\", _ltng_exc_line);\n", fv);
