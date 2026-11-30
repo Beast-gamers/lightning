@@ -1,3 +1,8 @@
+## 2026-11-30 (Tier 3 runtime buffer aliasing mitigation - partial)
+
+### Changed
+- **Increased rotating runtime buffer rings**: `_ltng_retbuf`, `_ltng_ad/_as/_from_*`, `_ltng_add_sn`, concat/repeat, array pop, ptr/array-handle helpers now use 64-slot rings (up from 32) to reduce aliasing/lifetime collision risk.
+
 ## 2026-11-30 (Tier 3 exception object model - partial)
 
 ### Changed

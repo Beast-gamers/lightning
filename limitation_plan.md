@@ -21,7 +21,7 @@
 14. **Arrays not fully first-class / expression-value limits** - **Done (practical Tier 3 scope) + Native array model Phase 5 complete.** Array literals/call-returned arrays/array-chain temps supported in practical expression/value contexts (args, write, let/const/set, return, for-in, postfix chains, string concat). Statically-known array params/returns now use native `_ltng_ah*` ABI; direct calls box/unbox at char* boundaries; indirect dispatcher adapts. Named mutable locals remain `data/len/cap` with boundary conversions. Dynamic/generic char* boundaries still use tagged boxed handles; unusual low-level shapes should be reported as bugs.
 15. **Exception object model depth** - **Partially addressed.** Catch vars already expose type/message/trace/line/column/function/value fields; `throw e` where `e` is an exception-like object now preserves type and message. First-class exception instances, custom fields/classes/inheritance remain.
 16. **Runtime/compile-time memory audit & ownership strategy** - Comprehensive ownership/lifetime model and leak/audit coverage across compiler+generated runtime.
-17. **Rotating/static return-buffer aliasing/lifetime constraints** - Fundamental to current runtime representation; safe redesign is invasive.
+17. **Rotating/static return-buffer aliasing/lifetime constraints** - **Mitigated (partial).** Runtime rotating return/temp buffer rings increased from 32 to 64 slots to reduce aliasing collisions; fundamental lifetime/aliasing constraint remains and a safe redesign is still invasive.
 
 ## Tier 4 — Very hard / architectural / env-limited
 18. **Arrays of objects / jagged dynamic arrays (first-class)** - Requires major runtime collection/value-model redesign.
