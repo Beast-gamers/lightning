@@ -1,2 +1,3 @@
 DivisionError: Division by zero
-  at main (phase1_div_zero_return.ltng:4:13)
+  at foo (phase1_div_zero_return.ltng:4:13)
+  at main (phase1_div_zero_return.ltng:6:7)

@@ -1,3 +1,14 @@
+## 2026-11-30 (Tier 3 rotating/static buffer aliasing - architectural progress)
+
+### Changed
+- **Frame-aware runtime arena (item 17, partial/architectural)**: generated runtime now uses `_ltng_arena_*` for temporary string allocations with function/main frame push/pop, statement resets, loop-condition resets, try/catch arena save/restore, and main-end cleanup.
+- **Migrated temp helpers to arena**: `concat/concat_dyn`, `repeat/repeat_dyn`, `add_sn`, `ad/as/from_int/from_double`, `strict_tochar`, `ptr_to_str`, `ah_box`, `arr_pop/arr_pop_index`, `retbuf/retbuf_fmt` no longer use rotating static rings.
+- **Return/exit arena safety**: function returns pop arena frame after computing return value; main returns clean up arena.
+
+### Fixed
+- **Callee/caller temp aliasing**: frame-aware arena prevents callee statement resets from freeing caller in-flight expression temps (fixes `phase1_step8_interaction` regression during redesign).
+- **Test expectation correction**: `development/tests/runtime/phase1_div_zero_return.stderr` updated to the correct fuller stack trace.
+
 ## 2026-11-30 (Tier 3 limitation 12+13 - addressed)
 
 ### Changed
