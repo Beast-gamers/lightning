@@ -1,0 +1,7 @@
+# Tier 3 limitation 12: string literals make + deterministic (concat)
+write("5" + 5)
+write(5 + "5")
+write("hello" + 1)
+write(2 + "world")
+write("a" + "b")
+write("price: " + 10)

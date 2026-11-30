@@ -1,3 +1,12 @@
+## 2026-11-30 (Tier 3 + add/concat ambiguity - partial)
+
+### Added
+- **Deterministic string-literal `+` concat**: mixed `+` expressions now prefer string concatenation when a definite string literal or string-producing helper is present (e.g. `"5" + 5` -> `"55"`, `1 + "hello"` -> `"1hello"`), reducing Tier 3 limitation 12 ambiguity.
+- **Regression coverage**: `development/tests/runtime/phase5_add_concat_deterministic.ltng`.
+
+### Known caveats
+- Typed string variables remain ambiguous in dynamic numeric-string contexts; runtime `_ltng_add_sn` still performs numeric-add when both operands are numeric strings to preserve existing accumulation patterns. Full typed-var asymmetry cleanup remains.
+
 ## Phase 5 — Named arguments, call validation, return-type checks, anonymous functions, closures, dynamic dispatch, variadics, and overloading (in progress)
 - **Named arguments:** function calls support `name = value` arguments; named arguments can be reordered and mixed with positional arguments (positional args bind left-to-right to parameters not supplied by name). Works with default parameters.
 - **Call argument validation:** compile-time errors for missing required arguments, too many arguments, unknown named parameters, and duplicate named arguments (safe placeholder emission prevents internal C compilation failures on bad calls).
