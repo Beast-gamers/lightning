@@ -1,3 +1,11 @@
+## 2026-11-30 (Tier 3 heuristic typing/coercion cleanup - partial)
+
+### Changed
+- **Stricter numeric-string heuristic**: runtime `_ltng_is_num_str` now rejects malformed numeric strings with multiple decimal points, preventing surprising numeric-add behavior in ambiguous `+` paths.
+
+### Added
+- **Regression coverage**: `development/tests/runtime/phase5_numstr_heuristic.ltng`.
+
 ## 2026-11-30 (Tier 3 + add/concat ambiguity - partial)
 
 ### Added

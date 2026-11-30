@@ -1,0 +1,8 @@
+# Tier 3 heuristic cleanup: malformed numeric strings are not numeric-add operands
+let a = "1.2.3"
+let b = "1"
+write(a + b)
+# valid numeric strings in typed string vars keep string-var concat semantics
+let c = "1.2"
+let d = "2.3"
+write(c + d)

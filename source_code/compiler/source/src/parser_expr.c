@@ -3699,20 +3699,45 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             } else {
             /* concatenate: build expression from parts */
 { char *_t=ltng_strdup(""); if(_t){free(add_result); add_result=_t;} }
-            /* Detect if any part is definitely a string literal or string-producing helper.
-               If so, prefer concat over runtime numeric-add to make mixed + deterministic
-               (Tier 3 limitation 12). TYPE_STRING vars are NOT treated as definite because
-               they may hold numeric strings (e.g. array elements, dynamic values). */
+            /* Detect definite string literal/helper for deterministic concat (Tier 3 lim 12).
+               Plain TYPE_STRING/CHAR vars concat with each other (legacy contract), but
+               mixed with numeric wraps/exprs fall back to _ltng_add_sn for dynamic behavior. */
             int any_definite_string = 0;
-            for (int _di = 0; _di < nparts && !any_definite_string; _di++) {
+            int all_plain_string_vars = (nparts > 0);
+            for (int _di = 0; _di < nparts; _di++) {
                 const char *_dp = parts[_di];
                 while (*_dp == ' ' || *_dp == '\t') _dp++;
-                if (*_dp == '"') { any_definite_string = 1; break; }
+                if (*_dp == '"') any_definite_string = 1;
                 if (strstr(_dp, "_ltng_concat") || strstr(_dp, "_ltng_repeat") ||
                     strstr(_dp, "_ltng_as(") || strstr(_dp, "_ltng_ds_new") ||
-                    strstr(_dp, "_ltng_ds_fmt")) { any_definite_string = 1; break; }
+                    strstr(_dp, "_ltng_ds_fmt")) any_definite_string = 1;
+                if (all_plain_string_vars) {
+                    if (strncmp(_dp, "atoi(", 5) == 0 || strncmp(_dp, "atof(", 5) == 0 || strncmp(_dp, "atoll(", 6) == 0 ||
+                        strstr(_dp, "(") || strstr(_dp, ")") || strstr(_dp, "+") || strstr(_dp, "*")) {
+                        all_plain_string_vars = 0;
+                    } else {
+                        const char *_ie = _dp;
+                        while (*_ie && (isalnum((unsigned char)*_ie) || *_ie == '_')) _ie++;
+                        while (*_ie == ' ' || *_ie == '\t') _ie++;
+                        if (*_ie != 0 || _ie == _dp) { all_plain_string_vars = 0; }
+                        else {
+                            char _idbuf[256]; int _il = (int)(_ie - _dp); if (_il > 255) _il = 255;
+                            memcpy(_idbuf, _dp, _il); _idbuf[_il] = 0;
+                            char *_idm = mangle_name_alloc(_idbuf);
+                            int _is_str = 0;
+                            if (table && _idm && symbol_table_has(table, _idm)) {
+                                VarType _vt = symbol_table_get(table, _idm);
+                                if (_vt == TYPE_STRING || _vt == TYPE_CHAR) _is_str = 1;
+                            } else if (table && symbol_table_has(table, _idbuf)) {
+                                VarType _vt = symbol_table_get(table, _idbuf);
+                                if (_vt == TYPE_STRING || _vt == TYPE_CHAR) _is_str = 1;
+                            }
+                            free(_idm);
+                            if (!_is_str) all_plain_string_vars = 0;
+                        }
+                    }
+                }
             }
-            int all_stringy = 1;
             for (int i = 0; i < nparts; i++) {
                 const char *part = parts[i];
                 { char *_t=ltng_strdup(""); if(_t){free(cpart); cpart=_t;} }
@@ -3744,10 +3769,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     if (any_definite_string) {
                         /* Unwrapped numeric var: raw buffer is fine for concat_dyn (it holds string repr). */
                         { char *_t=ltng_strdup(unwrapped); if(_t){free(cpart); cpart=_t;} }
-                        /* keep all_stringy as-is; numeric buffer can be concatenated */
                     } else {
                         { char *_t=ltng_strdup(unwrapped); if(_t){free(cpart); cpart=_t;} }
-                        all_stringy = 0; /* force _ltng_add_sn for runtime-correct behavior */
                     }
                 } else if (!part_is_stringy(part)) {
                     if (any_definite_string) {
@@ -3764,7 +3787,6 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                  part);
                           if(_t){free(cpart); cpart=_t;} }
                     } else {
-                        all_stringy = 0;
                         int is_float_expr = (strchr(part, '.') != NULL ||
                             strstr(part, "atof(") != NULL ||
                             strstr(part, "(double)") != NULL ||
@@ -3790,9 +3812,10 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 if (i == 0) {
                     { char *_t=ltng_strdup(cpart); if(_t){free(add_result); add_result=_t;} }
                 } else {
-                    if (all_stringy || any_definite_string) {
+                    if (any_definite_string || all_plain_string_vars) {
                         { char *_t=_ltng_cfmt("_ltng_concat_dyn(2, %s, %s)", add_result, cpart); if(_t){free(step); step=_t;} }
                     } else {
+                        /* No definite string literal/helper: keep runtime numeric-add/concat behavior. */
                         { char *_t=_ltng_cfmt("_ltng_add_sn(%s, %s)", add_result, cpart); if(_t){free(step); step=_t;} }
                     }
                     { char *_t=ltng_strdup(step); if(_t){free(add_result); add_result=_t;} }
