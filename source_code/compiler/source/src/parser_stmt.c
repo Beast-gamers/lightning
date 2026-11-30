@@ -5634,6 +5634,37 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
         handled = 1;
     }
 
+    /* throw e where e is a catch/exception object: preserve type and message. */
+    if (!handled && next.type == TOKEN_IDENT &&
+        lexer->current + 1 < lexer->count &&
+        (lexer->tokens[lexer->current + 1].type == TOKEN_NEWLINE ||
+         lexer->tokens[lexer->current + 1].type == TOKEN_EOF ||
+         lexer->tokens[lexer->current + 1].type == TOKEN_RBRACE)) {
+        char *_em = mangle_name_alloc(next.value);
+        if (symbol_table_has(table, _em) && symbol_table_get(table, _em) == TYPE_OBJECT) {
+            const char *_ec = symbol_table_get_cname(table, _em);
+            ObjSchema *_es = obj_lookup(_ec);
+            int _has_type = 0, _has_msg = 0;
+            if (_es) {
+                for (int _i = 0; _i < _es->count; _i++) {
+                    if (strcmp(_es->fields[_i].name, "type") == 0) _has_type = 1;
+                    if (strcmp(_es->fields[_i].name, "message") == 0) _has_msg = 1;
+                }
+            }
+            if (_has_type && _has_msg) {
+                lexer_next(lexer); /* consume ident */
+                char *_tf = obj_resolve_field_alloc(_ec, "type");
+                char *_mf = obj_resolve_field_alloc(_ec, "message");
+                SNPRINTF_FULL(type_expr, "%s", _tf);
+                SNPRINTF_FULL(msg_expr, "%s", _mf);
+                mtype = TYPE_STRING;
+                handled = 1;
+                free(_tf); free(_mf);
+            }
+        }
+        free(_em);
+    }
+
     if (!handled) {
         mtype = collect_expression(lexer, table, &msg_expr, &(int){65536}, 0, 0,
                                    NULL, NULL, NULL, NULL);
