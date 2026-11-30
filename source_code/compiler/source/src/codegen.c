@@ -2124,21 +2124,36 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 pad(out, indent); fprintf(out, "_ltng_rethrow();\n");
             } else if (node->is_exc_rethrow && node->for_var[0]) {
                 const char *ec = node->for_var;
+                ObjSchema *_es = obj_lookup(ec);
+                int _has_value=0,_has_line=0,_has_col=0,_has_func=0,_has_trace=0;
+                if (_es) for (int _i=0;_i<_es->count;_i++) {
+                    const char *_fn = _es->fields[_i].name;
+                    if (strcmp(_fn,"value")==0) _has_value=1;
+                    else if (strcmp(_fn,"line")==0) _has_line=1;
+                    else if (strcmp(_fn,"column")==0) _has_col=1;
+                    else if (strcmp(_fn,"function")==0) _has_func=1;
+                    else if (strcmp(_fn,"trace")==0 || strcmp(_fn,"stack")==0) _has_trace=1;
+                }
                 char *f_type = obj_resolve_field_alloc(ec, "type");
                 char *f_msg = obj_resolve_field_alloc(ec, "message");
-                char *f_value = obj_resolve_field_alloc(ec, "value");
-                char *f_line = obj_resolve_field_alloc(ec, "line");
-                char *f_col = obj_resolve_field_alloc(ec, "column");
-                char *f_func = obj_resolve_field_alloc(ec, "function");
-                char *f_trace = obj_resolve_field_alloc(ec, "trace");
+                char *f_value = _has_value ? obj_resolve_field_alloc(ec, "value") : NULL;
+                char *f_line = _has_line ? obj_resolve_field_alloc(ec, "line") : NULL;
+                char *f_col = _has_col ? obj_resolve_field_alloc(ec, "column") : NULL;
+                char *f_func = _has_func ? obj_resolve_field_alloc(ec, "function") : NULL;
+                char *f_trace = _has_trace ? obj_resolve_field_alloc(ec, "trace") : NULL;
                 pad(out, indent); fprintf(out, "{ _ltng_exc_ensure();\n");
                 pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_type, _ltng_exc_s(%s));\n", f_type);
                 pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_msg, _ltng_exc_s(%s));\n", f_msg);
-                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_value, _ltng_exc_s(%s));\n", f_value);
-                pad(out, indent+1); fprintf(out, "_ltng_exc_line = atoi(_ltng_exc_s(%s));\n", f_line);
-                pad(out, indent+1); fprintf(out, "_ltng_exc_col = atoi(_ltng_exc_s(%s));\n", f_col);
-                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_func, _ltng_exc_s(%s));\n", f_func);
-                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, _ltng_exc_s(%s));\n", f_trace);
+                if (_has_value) pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_value, _ltng_exc_s(%s));\n", f_value);
+                else pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_value, _ltng_exc_s(%s));\n", f_msg);
+                if (_has_line) pad(out, indent+1), fprintf(out, "_ltng_exc_line = atoi(_ltng_exc_s(%s));\n", f_line);
+                else pad(out, indent+1), fprintf(out, "_ltng_exc_line = %d;\n", node->line);
+                if (_has_col) pad(out, indent+1), fprintf(out, "_ltng_exc_col = atoi(_ltng_exc_s(%s));\n", f_col);
+                else pad(out, indent+1), fprintf(out, "_ltng_exc_col = %d;\n", node->col);
+                if (_has_func) pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_func, _ltng_exc_s(%s));\n", f_func);
+                else pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_func, \"\");\n");
+                if (_has_trace) pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, _ltng_exc_s(%s));\n", f_trace);
+                else pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, \"\");\n");
                 pad(out, indent+1); fprintf(out, "if (!_ltng_try_top) _ltng_uncaught();\n");
                 pad(out, indent+1); fprintf(out, "longjmp(_ltng_try_top->env, 1); }\n");
                 free(f_type); free(f_msg); free(f_value); free(f_line); free(f_col); free(f_func); free(f_trace);

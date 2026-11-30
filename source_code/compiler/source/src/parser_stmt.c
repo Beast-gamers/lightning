@@ -5672,6 +5672,40 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
         free(_em);
     }
 
+    /* throw { type: "...", message: "...", ... } object literal */
+    if (!handled && next.type == TOKEN_LBRACE) {
+        lexer_next(lexer); /* consume { */
+        static int _throw_obj_counter = 0;
+        char *temp_mangled = _ltng_cfmt("__throw_obj_%d", _throw_obj_counter++);
+        symbol_table_add(table, temp_mangled, TYPE_OBJECT);
+        parse_object_literal(lexer, table, temp_mangled, 0, 0);
+        ObjSchema *_ts = obj_lookup(temp_mangled);
+        int _has_type = 0, _has_msg = 0;
+        if (_ts) {
+            for (int _i = 0; _i < _ts->count; _i++) {
+                if (strcmp(_ts->fields[_i].name, "type") == 0) _has_type = 1;
+                if (strcmp(_ts->fields[_i].name, "message") == 0) _has_msg = 1;
+            }
+        }
+        if (_has_type && _has_msg) {
+            char *_tf = obj_resolve_field_alloc(temp_mangled, "type");
+            char *_mf = obj_resolve_field_alloc(temp_mangled, "message");
+            SNPRINTF_FULL(type_expr, "%s", _tf);
+            SNPRINTF_FULL(msg_expr, "%s", _mf);
+            mtype = TYPE_STRING;
+            handled = 2;
+            exc_obj_cname = ltng_strdup(temp_mangled);
+            free(_tf); free(_mf);
+        } else {
+            /* Object without type/message: throw as value with Error type */
+            SNPRINTF_FULL(type_expr, "\"Error\"");
+            SNPRINTF_FULL(msg_expr, "%s", temp_mangled);
+            mtype = TYPE_OBJECT;
+            handled = 1;
+        }
+        free(temp_mangled);
+    }
+
     if (!handled) {
         mtype = collect_expression(lexer, table, &msg_expr, &(int){65536}, 0, 0,
                                    NULL, NULL, NULL, NULL);

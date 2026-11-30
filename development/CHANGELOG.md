@@ -1,3 +1,11 @@
+## 2026-12-01 (Tier 3 exception model - throw object literal)
+
+### Changed
+- **Throw object literal (item 15 progress)**: `throw {type = "...", message = "...", ...}` is supported; when type/message are present, exception fields are preserved through the rethrow path with safe defaults for missing fields.
+
+### Tests
+- Added `development/tests/runtime/phase5_throw_object_literal.ltng`.
+
 ## 2026-12-01 (Tier 3 memory audit - array locals tracking)
 
 ### Changed
