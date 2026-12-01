@@ -2610,7 +2610,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static char *_ltng_ah_pack(char **d, int len, int cap){ return _ltng_ah_box(_ltng_ah_new_copy(d,len,cap)); }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unpack(const char *s){ return _ltng_ah_unbox(s); }\n");
     fprintf(out, "static void _ltng_ah_free(_ltng_ah *h){ if(!h) return; _ltng_arr_free(h->d,h->len); free(h); }\n");
-    fprintf(out, "static char *_ltng_ah_to_str(_ltng_ah *h){ char *r=_ltng_ds_new(\"\"); if(h){ for(int i=0;i<h->len;i++){ if(i) _ltng_ds_append(&r,\", \"); _ltng_ds_append(&r,h->d[i]?h->d[i]:\"\"); } } return r; }\n");
+    fprintf(out, "static char *_ltng_ah_to_str(_ltng_ah *h){ char *r=_ltng_ds_new(\"\"); if(h){ for(int i=0;i<h->len;i++){ if(i) _ltng_ds_append(&r,\", \"); _ltng_ds_append(&r,h->d[i]?h->d[i]:\"\"); } } return _ltng_arena_push(r); }\n");
     fprintf(out, "\n");
 
     /* Staging storage for object-returning functions */
