@@ -1,3 +1,13 @@
+## 2026-12-02 (Tier 3 16/17/20 - targeted valgrind proof)
+
+### Changed
+- **Capture box ownership (16)**: `_ltng_cap_mkbox` dedupes per local slot and copies the initial value; capture boxes are tracked in `_ltng_cap_all` and freed by `_ltng_cap_cleanup` (with locals null-out to avoid double-free). Captured locals/params are locals-tracked to prevent frame leaks.
+- **Runtime exc-save stack (16/17)**: pending `LtngExcSaved` records are runtime-pushed/popped and freed above target try-frame depth on throw/rethrow, fixing finally-override/throw-in-finally leaks. Try frames save/restore `exc_save_depth`.
+- **Valgrind/tooling evidence (20)**: valgrind 3.26.0 installed. Targeted valgrind clean (`--leak-check=full --show-leak-kinds=all --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=99 --track-origins=yes`) for representative runtime cases including closures, exception declaration/inheritance, throw object literal custom, typed/multi-typed catch, catch ordering/scope, custom errors, nested rethrow, propagation, exit/finally control, finally exit-exc, finally throws, try/catch/else, and array return chains.
+
+### Tests
+- Full suite: PASS=252 FAIL=0 SKIP=0
+
 ## 2026-12-01 (Tier 3 16/17 hardening - practical completion)
 
 ### Changed

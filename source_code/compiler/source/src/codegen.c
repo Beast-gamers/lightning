@@ -13,6 +13,13 @@ typedef struct {
 static CgCleanup *g_cleanups = NULL;
 static int g_cleanup_count = 0;
 static int g_cleanup_cap = 0;
+static char **g_exc_save_names = NULL;
+static int g_exc_save_count = 0;
+static int g_exc_save_cap = 0;
+static void _exc_save_push(const char *name){ if(!name) return; if(g_exc_save_count>=g_exc_save_cap){ int nc=g_exc_save_cap?g_exc_save_cap*2:8; char **n=(char**)realloc(g_exc_save_names,nc*sizeof(char*)); if(!n) return; g_exc_save_names=n; g_exc_save_cap=nc; } g_exc_save_names[g_exc_save_count++]=ltng_strdup(name); }
+static void _exc_save_pop(void){ if(g_exc_save_count>0){ g_exc_save_count--; free(g_exc_save_names[g_exc_save_count]); g_exc_save_names[g_exc_save_count]=NULL; } }
+static void pad(FILE *out, int n);
+static void emit_exc_save_free_all(FILE *out, int indent){ for(int i=g_exc_save_count-1;i>=0;i--){ pad(out,indent); fprintf(out, "_ltng_exc_save_rt_pop(&%s); _ltng_exc_saved_free(&%s);\n", g_exc_save_names[i], g_exc_save_names[i]); } }
 static int *g_loop_bases = NULL;
 static int g_loop_depth = 0;
 static int g_loop_cap = 0;
@@ -813,10 +820,8 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
-            if (!_is_captured) {
-                pad(out, indent);
-                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
-            }
+            pad(out, indent);
+            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
         }
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
         if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT ||
@@ -872,10 +877,8 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
-            if (!_is_captured) {
-                pad(out, indent);
-                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
-            }
+            pad(out, indent);
+            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
         }
         codegen_assign_interpolated(out, node->name, node->value, indent);
     } else if ((node->var_type == TYPE_CHAR || node->var_type == TYPE_STRING) &&
@@ -884,10 +887,8 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
-            if (!_is_captured) {
-                pad(out, indent);
-                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
-            }
+            pad(out, indent);
+            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
         }
         pad(out, indent);
         fprintf(out, "%s[0] = '\\0';\n", node->name);
@@ -896,10 +897,8 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
-            if (!_is_captured) {
-                pad(out, indent);
-                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
-            }
+            pad(out, indent);
+            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
         }
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
@@ -1589,8 +1588,11 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
     pad(out, indent + 1); fprintf(out, "%s.arena_fdepth = _ltng_arena_fdepth;\n", tf);
     pad(out, indent + 1); fprintf(out, "%s.locals_len = _ltng_locals_len;\n", tf);
     pad(out, indent + 1); fprintf(out, "%s.locals_fdepth = _ltng_locals_fdepth;\n", tf);
+    pad(out, indent + 1); fprintf(out, "%s.cap_len = _ltng_cap_len;\n", tf);
+    pad(out, indent + 1); fprintf(out, "%s.cap_fdepth = _ltng_cap_fdepth;\n", tf);
     pad(out, indent + 1); fprintf(out, "%s.at_len = _ltng_at_len;\n", tf);
     pad(out, indent + 1); fprintf(out, "%s.at_fdepth = _ltng_at_fdepth;\n", tf);
+    pad(out, indent + 1); fprintf(out, "%s.exc_save_depth = _ltng_exc_save_rt_len;\n", tf);
     pad(out, indent + 1); fprintf(out, "_ltng_try_top = &%s;\n", tf);
     pad(out, indent + 1); fprintf(out, "int %s = setjmp(%s.env);\n", tr, tf);
     pad(out, indent + 1); fprintf(out, "if (%s == 0) {\n", tr);
@@ -1622,8 +1624,11 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 3); fprintf(out, "%s.arena_fdepth = _ltng_arena_fdepth;\n", ef);
             pad(out, indent + 3); fprintf(out, "%s.locals_len = _ltng_locals_len;\n", ef);
             pad(out, indent + 3); fprintf(out, "%s.locals_fdepth = _ltng_locals_fdepth;\n", ef);
+            pad(out, indent + 3); fprintf(out, "%s.cap_len = _ltng_cap_len;\n", ef);
+            pad(out, indent + 3); fprintf(out, "%s.cap_fdepth = _ltng_cap_fdepth;\n", ef);
             pad(out, indent + 3); fprintf(out, "%s.at_len = _ltng_at_len;\n", ef);
             pad(out, indent + 3); fprintf(out, "%s.at_fdepth = _ltng_at_fdepth;\n", ef);
+            pad(out, indent + 3); fprintf(out, "%s.exc_save_depth = _ltng_exc_save_rt_len;\n", ef);
             pad(out, indent + 3); fprintf(out, "_ltng_try_top = &%s;\n", ef);
             pad(out, indent + 3); fprintf(out, "int %s = setjmp(%s.env);\n", er, ef);
             pad(out, indent + 3); fprintf(out, "if (%s == 0) {\n", er);
@@ -1640,17 +1645,21 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 4); fprintf(out, "_ltng_try_top = %s.prev;\n", ef);
             pad(out, indent + 4); fprintf(out, "_ltng_stack_depth = %s.stack_depth;\n", ef);
             pad(out, indent + 4); fprintf(out, "_ltng_arena_restore(%s.arena_len, %s.arena_fdepth);\n", ef, ef);
-            pad(out, indent + 4); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", ef, ef);
+            pad(out, indent + 4); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", ef, ef); pad(out, indent + 4); fprintf(out, "_ltng_cap_restore(%s.cap_len, %s.cap_fdepth);\n", ef, ef);
             pad(out, indent + 4); fprintf(out, "_ltng_at_restore(%s.at_len, %s.at_fdepth);\n", ef, ef);
             if (g_cleanup_count > base) g_cleanup_count--;
             pad(out, indent + 4); fprintf(out, "LtngExcSaved %s; _ltng_exc_saved_init(&%s);\n", ee, ee);
             pad(out, indent + 4); fprintf(out, "_ltng_exc_save_to(&%s);\n", ee);
+            pad(out, indent + 4); fprintf(out, "_ltng_exc_save_rt_push(&%s);\n", ee);
+            _exc_save_push(ee);
             {
                 int saved = g_cleanup_count;
                 g_cleanup_count = base;
                 emit_block(out, node->cases, table, indent + 4);
                 g_cleanup_count = saved;
             }
+            _exc_save_pop();
+            pad(out, indent + 4); fprintf(out, "_ltng_exc_save_rt_pop(&%s);\n", ee);
             pad(out, indent + 4); fprintf(out, "_ltng_exc_restore_from(&%s); _ltng_exc_saved_free(&%s);\n", ee, ee);
             pad(out, indent + 4); fprintf(out, "_ltng_rethrow();\n");
             pad(out, indent + 3); fprintf(out, "}\n");
@@ -1674,7 +1683,7 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
     pad(out, indent + 2); fprintf(out, "_ltng_try_top = %s.prev;\n", tf);
     pad(out, indent + 2); fprintf(out, "_ltng_stack_depth = %s.stack_depth;\n", tf);
     pad(out, indent + 2); fprintf(out, "_ltng_arena_restore(%s.arena_len, %s.arena_fdepth);\n", tf, tf);
-    pad(out, indent + 2); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", tf, tf);
+    pad(out, indent + 2); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", tf, tf); pad(out, indent + 2); fprintf(out, "_ltng_cap_restore(%s.cap_len, %s.cap_fdepth);\n", tf, tf);
     pad(out, indent + 2); fprintf(out, "_ltng_at_restore(%s.at_len, %s.at_fdepth);\n", tf, tf);
 
     if (node->has_catch) {
@@ -1726,8 +1735,11 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
                     pad(out, bi); fprintf(out, "%s.arena_fdepth = _ltng_arena_fdepth;\n", cfv);
                     pad(out, bi); fprintf(out, "%s.locals_len = _ltng_locals_len;\n", cfv);
                     pad(out, bi); fprintf(out, "%s.locals_fdepth = _ltng_locals_fdepth;\n", cfv);
+                    pad(out, bi); fprintf(out, "%s.cap_len = _ltng_cap_len;\n", cfv);
+                    pad(out, bi); fprintf(out, "%s.cap_fdepth = _ltng_cap_fdepth;\n", cfv);
                     pad(out, bi); fprintf(out, "%s.at_len = _ltng_at_len;\n", cfv);
                     pad(out, bi); fprintf(out, "%s.at_fdepth = _ltng_at_fdepth;\n", cfv);
+                    pad(out, bi); fprintf(out, "%s.exc_save_depth = _ltng_exc_save_rt_len;\n", cfv);
                     pad(out, bi); fprintf(out, "_ltng_try_top = &%s;\n", cfv);
                     pad(out, bi); fprintf(out, "int %s = setjmp(%s.env);\n", crv, cfv);
                     pad(out, bi); fprintf(out, "if (%s == 0) {\n", crv);
@@ -1751,16 +1763,20 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
                     pad(out, bi + 1); fprintf(out, "_ltng_try_top = %s.prev;\n", cfv);
                     pad(out, bi + 1); fprintf(out, "_ltng_stack_depth = %s.stack_depth;\n", cfv);
                     pad(out, bi + 1); fprintf(out, "_ltng_arena_restore(%s.arena_len, %s.arena_fdepth);\n", cfv, cfv);
-                    pad(out, bi + 1); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", cfv, cfv);
+                    pad(out, bi + 1); fprintf(out, "_ltng_locals_restore(%s.locals_len, %s.locals_fdepth);\n", cfv, cfv); pad(out, bi + 1); fprintf(out, "_ltng_cap_restore(%s.cap_len, %s.cap_fdepth);\n", cfv, cfv);
                     pad(out, bi + 1); fprintf(out, "_ltng_at_restore(%s.at_len, %s.at_fdepth);\n", cfv, cfv);
                     pad(out, bi + 1); fprintf(out, "LtngExcSaved %s; _ltng_exc_saved_init(&%s);\n", ecv, ecv);
                     pad(out, bi + 1); fprintf(out, "_ltng_exc_save_to(&%s);\n", ecv);
+                    pad(out, bi + 1); fprintf(out, "_ltng_exc_save_rt_push(&%s);\n", ecv);
+                    _exc_save_push(ecv);
                     {
                         int saved = g_cleanup_count;
                         g_cleanup_count = base;
                         if (node->cases) emit_block(out, node->cases, table, bi + 1);
                         g_cleanup_count = saved;
                     }
+                    _exc_save_pop();
+                    pad(out, bi + 1); fprintf(out, "_ltng_exc_save_rt_pop(&%s);\n", ecv);
                     pad(out, bi + 1); fprintf(out, "_ltng_exc_restore_from(&%s); _ltng_exc_saved_free(&%s);\n", ecv, ecv);
                     pad(out, bi + 1); fprintf(out, "_ltng_rethrow();\n");
                     pad(out, bi); fprintf(out, "}\n");
@@ -1779,12 +1795,16 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
         if (node->has_finally) {
             pad(out, indent + 2); fprintf(out, "LtngExcSaved _ltng_cm%d; _ltng_exc_saved_init(&_ltng_cm%d);\n", id, id);
             pad(out, indent + 2); fprintf(out, "_ltng_exc_save_to(&_ltng_cm%d);\n", id);
+            pad(out, indent + 2); fprintf(out, "_ltng_exc_save_rt_push(&_ltng_cm%d);\n", id);
+            { char _cmn[64]; snprintf(_cmn, sizeof(_cmn), "_ltng_cm%d", id); _exc_save_push(_cmn); }
             {
                 int saved = g_cleanup_count;
                 g_cleanup_count = base;
                 if (node->cases) emit_block(out, node->cases, table, indent + 2);
                 g_cleanup_count = saved;
             }
+            _exc_save_pop();
+            pad(out, indent + 2); fprintf(out, "_ltng_exc_save_rt_pop(&_ltng_cm%d);\n", id);
             pad(out, indent + 2); fprintf(out, "_ltng_exc_restore_from(&_ltng_cm%d); _ltng_exc_saved_free(&_ltng_cm%d);\n", id, id);
         }
         pad(out, indent + 2); fprintf(out, "_ltng_rethrow();\n");
@@ -1792,12 +1812,16 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
     } else {
         pad(out, indent + 2); fprintf(out, "LtngExcSaved %s; _ltng_exc_saved_init(&%s);\n", es, es);
         pad(out, indent + 2); fprintf(out, "_ltng_exc_save_to(&%s);\n", es);
+        pad(out, indent + 2); fprintf(out, "_ltng_exc_save_rt_push(&%s);\n", es);
+        _exc_save_push(es);
         {
             int saved = g_cleanup_count;
             g_cleanup_count = base;
             if (node->cases) emit_block(out, node->cases, table, indent + 2);
             g_cleanup_count = saved;
         }
+        _exc_save_pop();
+        pad(out, indent + 2); fprintf(out, "_ltng_exc_save_rt_pop(&%s);\n", es);
         pad(out, indent + 2); fprintf(out, "_ltng_exc_restore_from(&%s); _ltng_exc_saved_free(&%s);\n", es, es);
         pad(out, indent + 2); fprintf(out, "_ltng_rethrow();\n");
     }
@@ -2076,9 +2100,11 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             if (g_cleanup_count > base) {
                 pad(out, indent); fprintf(out, "{\n");
                 emit_cleanup_unwind(out, table, indent + 1, base);
+                emit_exc_save_free_all(out, indent + 1);
                 pad(out, indent + 1); fprintf(out, "break;\n");
                 pad(out, indent); fprintf(out, "}\n");
             } else {
+                emit_exc_save_free_all(out, indent);
                 pad(out, indent); fprintf(out, "break;\n");
             }
             break;
@@ -2088,9 +2114,11 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             if (g_cleanup_count > base) {
                 pad(out, indent); fprintf(out, "{\n");
                 emit_cleanup_unwind(out, table, indent + 1, base);
+                emit_exc_save_free_all(out, indent + 1);
                 pad(out, indent + 1); fprintf(out, "continue;\n");
                 pad(out, indent); fprintf(out, "}\n");
             } else {
+                emit_exc_save_free_all(out, indent);
                 pad(out, indent); fprintf(out, "continue;\n");
             }
             break;
@@ -2114,14 +2142,18 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 if (g_codegen_in_function) {
                     if (_ret_arr) {
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
+                        pad(out, indent + 1); fprintf(out, "_ltng_cap_pop_frame();\n");
+                        pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_retval = _ltng_rv; return _ltng_retval;\n");
                     } else {
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_rv);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_ds_set(&_ltng_retval, _ltng_rv); free(_ltng_rv);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_retval);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
+                        pad(out, indent + 1); fprintf(out, "_ltng_cap_pop_frame();\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
-                        pad(out, indent + 1); fprintf(out, "return _ltng_retval;\n");
+                        emit_exc_save_free_all(out, indent + 1);
+                        pad(out, indent + 1); fprintf(out, "return _ltng_arena_push(_ltng_retval);\n");
                     }
                 } else {
                     if (!_ret_arr) { pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_rv);\n"); pad(out, indent + 1); fprintf(out, "free(_ltng_rv);\n"); }
@@ -2138,8 +2170,13 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     pad(out, indent); fprintf(out, "_ltng_arena_pop_frame();\n");
                     if (!_ret_arr) { pad(out, indent); fprintf(out, "_ltng_locals_untrack(_ltng_retval);\n"); }
                     pad(out, indent); fprintf(out, "_ltng_locals_pop_frame();\n");
+                    pad(out, indent); fprintf(out, "_ltng_cap_pop_frame();\n");
                     pad(out, indent); fprintf(out, "_ltng_at_pop_frame();\n");
-                    pad(out, indent); fprintf(out, "return _ltng_retval;\n");
+                    emit_exc_save_free_all(out, indent);
+                    if (_ret_arr)
+                        pad(out, indent), fprintf(out, "return _ltng_retval;\n");
+                    else
+                        pad(out, indent), fprintf(out, "return _ltng_arena_push(_ltng_retval);\n");
                 } else {
                     pad(out, indent); fprintf(out, "_ltng_fn_pop();\n");
                     pad(out, indent); fprintf(out, "_ltng_arena_pop_frame();\n");
@@ -2232,8 +2269,8 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
-                pad(out, indent + 1); fprintf(out, "_ltng_locals_cleanup();\n");
-                pad(out, indent + 1); fprintf(out, "_ltng_at_cleanup();\n");
+                pad(out, indent + 1); fprintf(out, "_ltng_cap_cleanup();\n");
+                pad(out, indent + 1); fprintf(out, "_ltng_cap_cleanup();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_locals_cleanup();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_at_cleanup();\n");
                 pad(out, indent + 1); fprintf(out, "_ltng_arena_cleanup();\n");
@@ -2283,8 +2320,15 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             }
             /* call statement - invoke and discard result */
             pad(out, indent);
-            emit_call_expr(out, node);
-            fprintf(out, ";\n");
+            if (node->var_type == TYPE_ARRAY) {
+                /* Array-returning calls: unbox and free the ah; the boxed string is arena-managed. */
+                fprintf(out, "{ _ltng_ah *_dc = _ltng_ah_unbox(");
+                emit_call_expr(out, node);
+                fprintf(out, "); _ltng_ah_free(_dc); }\n");
+            } else {
+                emit_call_expr(out, node);
+                fprintf(out, ";\n");
+            }
             break;
         }
         default:
@@ -2449,6 +2493,17 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_locals_pop_frame(void){ int base=0; if(_ltng_locals_fdepth>0){ _ltng_locals_fdepth--; base=_ltng_locals_frames[_ltng_locals_fdepth]; } for(int i=base;i<_ltng_locals_len;i++) free(_ltng_locals[i]); _ltng_locals_len=base; }\n");
     fprintf(out, "static void _ltng_locals_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_locals_len) len=_ltng_locals_len; for(int i=len;i<_ltng_locals_len;i++) free(_ltng_locals[i]); _ltng_locals_len=len; _ltng_locals_fdepth=fdepth; }\n");
     fprintf(out, "static void _ltng_locals_cleanup(void){ for(int i=0;i<_ltng_locals_len;i++) free(_ltng_locals[i]); free(_ltng_locals); _ltng_locals=NULL; _ltng_locals_len=0; _ltng_locals_cap=0; _ltng_locals_fdepth=0; }\n");
+    /* Capture-box sync: captured mutable vars are shared via char** boxes. */
+    fprintf(out, "static char ***_ltng_cap_locals=NULL; static char ***_ltng_cap_boxes=NULL; static int _ltng_cap_len=0,_ltng_cap_cap=0; static int _ltng_cap_frames[256]; static int _ltng_cap_fdepth=0;\n");
+    fprintf(out, "static void _ltng_cap_push_frame(void){ if(_ltng_cap_fdepth<256) _ltng_cap_frames[_ltng_cap_fdepth++]=_ltng_cap_len; }\n");
+    fprintf(out, "static void _ltng_cap_track(char **local_slot, char **box){ if(!local_slot||!box) return; if(_ltng_cap_len>=_ltng_cap_cap){ int nc=_ltng_cap_cap?_ltng_cap_cap*2:32; char ***nl=(char***)realloc(_ltng_cap_locals,nc*sizeof(char**)); char ***nb=(char***)realloc(_ltng_cap_boxes,nc*sizeof(char**)); if(!nl||!nb) return; _ltng_cap_locals=nl; _ltng_cap_boxes=nb; _ltng_cap_cap=nc; } _ltng_cap_locals[_ltng_cap_len]=local_slot; _ltng_cap_boxes[_ltng_cap_len]=box; _ltng_cap_len++; }\n");
+    fprintf(out, "static void _ltng_cap_sync_slot(char **slot){ if(!slot) return; for(int i=0;i<_ltng_cap_len;i++){ if(_ltng_cap_locals[i]==slot && _ltng_cap_boxes[i]) *_ltng_cap_boxes[i]=*slot; } }\n");
+    fprintf(out, "static void _ltng_cap_pop_frame(void){ int base=0; if(_ltng_cap_fdepth>0){ _ltng_cap_fdepth--; base=_ltng_cap_frames[_ltng_cap_fdepth]; } _ltng_cap_len=base; }\n");
+    fprintf(out, "static void _ltng_cap_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_cap_len) len=_ltng_cap_len; _ltng_cap_len=len; _ltng_cap_fdepth=fdepth; }\n");
+    fprintf(out, "static char ***_ltng_cap_all=NULL; static int _ltng_cap_all_n=0,_ltng_cap_all_c=0;\n");
+    fprintf(out, "static void _ltng_cap_all_add(char **b){ if(!b) return; for(int i=0;i<_ltng_cap_all_n;i++) if(_ltng_cap_all[i]==b) return; if(_ltng_cap_all_n>=_ltng_cap_all_c){ int nc=_ltng_cap_all_c?_ltng_cap_all_c*2:32; char ***nb=(char***)realloc(_ltng_cap_all,nc*sizeof(char**)); if(!nb) return; _ltng_cap_all=nb; _ltng_cap_all_c=nc; } _ltng_cap_all[_ltng_cap_all_n++]=b; }\n");
+    fprintf(out, "static void _ltng_cap_cleanup(void){ for(int i=0;i<_ltng_cap_all_n;i++){ char **b=_ltng_cap_all[i]; if(!b) continue; if(*b){ for(int j=0;j<_ltng_locals_len;j++){ if(_ltng_locals[j]==*b) _ltng_locals[j]=NULL; } free(*b); *b=NULL; } free(b); } free(_ltng_cap_all); _ltng_cap_all=NULL; _ltng_cap_all_n=0; _ltng_cap_all_c=0; free(_ltng_cap_locals); free(_ltng_cap_boxes); _ltng_cap_locals=NULL; _ltng_cap_boxes=NULL; _ltng_cap_len=0; _ltng_cap_cap=0; _ltng_cap_fdepth=0; }\n");
+    fprintf(out, "static char **_ltng_cap_mkbox(char **local){ if(local){ for(int i=_ltng_cap_len-1;i>=0;i--){ if(_ltng_cap_locals[i]==local && _ltng_cap_boxes[i]) return _ltng_cap_boxes[i]; } } char **b=(char**)malloc(sizeof(char*)); if(!b) return NULL; *b=local?(*local?_ltng_ds_new(*local):_ltng_ds_new(\"\")): _ltng_ds_new(\"\"); _ltng_cap_track(local,b); _ltng_cap_all_add(b); return b; }\n");
     fprintf(out, "typedef struct { char ***d; int *len; int *cap; } _LtngArrTrack;\n");
     fprintf(out, "static _LtngArrTrack *_ltng_at=NULL; static int _ltng_at_len=0,_ltng_at_cap=0; static int _ltng_at_frames[256]; static int _ltng_at_fdepth=0;\n");
     fprintf(out, "static void _ltng_at_push_frame(void){ if(_ltng_at_fdepth<256) _ltng_at_frames[_ltng_at_fdepth++]=_ltng_at_len; }\n");
@@ -2457,10 +2512,10 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_at_pop_frame(void){ int base=0; if(_ltng_at_fdepth>0){ _ltng_at_fdepth--; base=_ltng_at_frames[_ltng_at_fdepth]; } for(int i=base;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); _ltng_at_len=base; }\n");
     fprintf(out, "static void _ltng_at_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_at_len) len=_ltng_at_len; for(int i=len;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); _ltng_at_len=len; _ltng_at_fdepth=fdepth; }\n");
     fprintf(out, "static void _ltng_at_cleanup(void){ for(int i=0;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); free(_ltng_at); _ltng_at=NULL; _ltng_at_len=0; _ltng_at_cap=0; _ltng_at_fdepth=0; }\n");
-    fprintf(out, "static void _ltng_ds_set(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t n=strlen(s)+1; char *old=*dst; char *p=(char*)realloc(*dst,n); if(!p){ p=(char*)malloc(n); if(!p) return; } memcpy(p,s,n); *dst=p; if(p!=old) _ltng_locals_update(old,p); }\n");
-    fprintf(out, "static void _ltng_ds_append(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t a = (*dst)?strlen(*dst):0; size_t b = strlen(s); char *old=*dst; char *p=(char*)realloc(*dst,a+b+1); if(!p){ p=(char*)malloc(a+b+1); if(!p) return; if(*dst){ memcpy(p,*dst,a); } } memcpy(p+a,s,b+1); *dst=p; if(p!=old) _ltng_locals_update(old,p); }\n");
+    fprintf(out, "static void _ltng_ds_set(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t n=strlen(s)+1; char *old=*dst; char *p=(char*)realloc(*dst,n); if(!p){ p=(char*)malloc(n); if(!p) return; } memcpy(p,s,n); *dst=p; if(p!=old) _ltng_locals_update(old,p); _ltng_cap_sync_slot(dst); }\n");
+    fprintf(out, "static void _ltng_ds_append(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t a = (*dst)?strlen(*dst):0; size_t b = strlen(s); char *old=*dst; char *p=(char*)realloc(*dst,a+b+1); if(!p){ p=(char*)malloc(a+b+1); if(!p) return; if(*dst){ memcpy(p,*dst,a); } } memcpy(p+a,s,b+1); *dst=p; if(p!=old) _ltng_locals_update(old,p); _ltng_cap_sync_slot(dst); }\n");
     fprintf(out, "static char *_ltng_ds_take(char *s){ return s ? s : _ltng_ds_new(\"\"); }\n");
-    fprintf(out, "static char *_ltng_ds_slot_set(char **slot, char *s){ if(!slot) { if(s) free(s); return \"\"; } char *oldp=*slot; if(oldp) free(oldp); if(!s) s=_ltng_ds_new(\"\"); *slot=s; if(s!=oldp) _ltng_locals_update(oldp,s); return *slot; }\n");
+    fprintf(out, "static char *_ltng_ds_slot_set(char **slot, char *s){ if(!slot) { if(s) free(s); return \"\"; } char *oldp=*slot; if(oldp) free(oldp); if(!s) s=_ltng_ds_new(\"\"); *slot=s; if(s!=oldp) _ltng_locals_update(oldp,s); _ltng_cap_sync_slot(slot); return *slot; }\n");
     fprintf(out, "static char *_ltng_ds_slot_set_cstr(char **slot, const char *s){ if(!slot) return \"\"; char *n=_ltng_ds_new(s); return _ltng_ds_slot_set(slot,n); }\n");
     fprintf(out, "static char *_ltng_ds_vfmt(const char *fmt, va_list ap){ va_list ap2; va_copy(ap2,ap); int n=vsnprintf(NULL,0,fmt,ap); va_end(ap); if(n<0){ va_end(ap2); return _ltng_ds_new(\"\"); } char *p=(char*)malloc((size_t)n+1); if(!p){ va_end(ap2); return _ltng_ds_new(\"\"); } vsnprintf(p,(size_t)n+1,fmt,ap2); va_end(ap2); return p; }\n");
     fprintf(out, "static char *_ltng_ds_fmt(const char *fmt, ...){ va_list ap; va_start(ap,fmt); char *p=_ltng_ds_vfmt(fmt,ap); va_end(ap); return p; }\n");
@@ -2488,8 +2543,11 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    int arena_fdepth;\n"
         "    int locals_len;\n"
         "    int locals_fdepth;\n"
+        "    int cap_len;\n"
+        "    int cap_fdepth;\n"
         "    int at_len;\n"
         "    int at_fdepth;\n"
+        "    int exc_save_depth;\n"
         "} LtngTryFrame;\n"
         "static LtngTryFrame *_ltng_try_top = NULL;\n"
         "static const char **_ltng_fn_name = NULL;\n"
@@ -2550,6 +2608,10 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "} LtngExcSaved;\n"
         "static void _ltng_exc_saved_init(LtngExcSaved *s){ if(!s) return; s->type=_ltng_ds_new(\"\"); s->msg=_ltng_ds_new(\"\"); s->value=_ltng_ds_new(\"\"); s->trace=_ltng_ds_new(\"\"); s->func=_ltng_ds_new(\"\"); s->line=0; s->col=0; s->extra_k=NULL; s->extra_v=NULL; s->extra_n=0; }\n"
         "static void _ltng_exc_saved_free(LtngExcSaved *s){ if(!s) return; if(s->type) free(s->type); if(s->msg) free(s->msg); if(s->value) free(s->value); if(s->trace) free(s->trace); if(s->func) free(s->func); for(int i=0;i<s->extra_n;i++){ free(s->extra_k[i]); free(s->extra_v[i]); } free(s->extra_k); free(s->extra_v); s->type=s->msg=s->value=s->trace=s->func=NULL; s->extra_k=NULL; s->extra_v=NULL; s->extra_n=0; }\n"
+        "static LtngExcSaved **_ltng_exc_save_rt=NULL; static int _ltng_exc_save_rt_len=0,_ltng_exc_save_rt_cap=0;\n"
+        "static void _ltng_exc_save_rt_push(LtngExcSaved *s){ if(!s) return; if(_ltng_exc_save_rt_len>=_ltng_exc_save_rt_cap){ int nc=_ltng_exc_save_rt_cap?_ltng_exc_save_rt_cap*2:16; LtngExcSaved **na=(LtngExcSaved**)realloc(_ltng_exc_save_rt,nc*sizeof(LtngExcSaved*)); if(!na) return; _ltng_exc_save_rt=na; _ltng_exc_save_rt_cap=nc; } _ltng_exc_save_rt[_ltng_exc_save_rt_len++]=s; }\n"
+        "static void _ltng_exc_save_rt_pop(LtngExcSaved *s){ if(_ltng_exc_save_rt_len>0 && _ltng_exc_save_rt[_ltng_exc_save_rt_len-1]==s){ _ltng_exc_save_rt_len--; return; } for(int i=_ltng_exc_save_rt_len-1;i>=0;i--){ if(_ltng_exc_save_rt[i]==s){ for(int j=i;j<_ltng_exc_save_rt_len-1;j++) _ltng_exc_save_rt[j]=_ltng_exc_save_rt[j+1]; _ltng_exc_save_rt_len--; return; } } }\n"
+        "static void _ltng_exc_saves_free_above(int depth){ if(depth<0) depth=0; while(_ltng_exc_save_rt_len>depth){ _ltng_exc_save_rt_len--; _ltng_exc_saved_free(_ltng_exc_save_rt[_ltng_exc_save_rt_len]); } }\n"
         "static void _ltng_fn_push(const char *name, int line, int col) {\n"
         "    if (_ltng_stack_depth >= _ltng_stack_cap) {\n"
         "        int nc = _ltng_stack_cap ? _ltng_stack_cap * 2 : 16;\n"
@@ -2613,6 +2675,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    else fprintf(stderr, \"%s\\n\", _ltng_exc_type[0] ? _ltng_exc_type : \"Error\");\n"
         "    if (_ltng_exc_trace[0]) fputs(_ltng_exc_trace, stderr);\n"
         "    fflush(stderr);\n"
+        "    _ltng_cap_cleanup();\n"
         "    _ltng_locals_cleanup();\n"
         "    _ltng_at_cleanup();\n"
         "    _ltng_arena_cleanup();\n"
@@ -2626,10 +2689,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    _ltng_ds_set(&_ltng_exc_value, msg ? msg : \"\");\n"
         "    _ltng_capture_trace(line, col);\n"
         "    if (!_ltng_try_top) _ltng_uncaught();\n"
+        "    _ltng_exc_saves_free_above(_ltng_try_top->exc_save_depth);\n"
         "    longjmp(_ltng_try_top->env, 1);\n"
         "}\n"
         "static void _ltng_rethrow(void) {\n"
         "    if (!_ltng_try_top) _ltng_uncaught();\n"
+        "    _ltng_exc_saves_free_above(_ltng_try_top->exc_save_depth);\n"
         "    longjmp(_ltng_try_top->env, 1);\n"
         "}\n",
         out);
@@ -2766,21 +2831,27 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             if (fn->is_variadic)
                 fprintf(out, ", int _ltng_restc, const char **_ltng_restv");
             fprintf(out, ") {\n");
-            if (_ret_arr)
-                fprintf(out, "    (void)_ret; _ltng_ah *_ltng_retval = NULL;\n");
-            else
-                fprintf(out, "    (void)_ret; char *_ltng_retval = _ltng_ds_new(\"\");\n");
+            fprintf(out, "    (void)_ret;\n");
             fprintf(out, "    _ltng_fn_push(\"");
             write_c_string_raw(out, fn->for_var[0] ? fn->for_var : fn->name);
             fprintf(out, "\", _ltng_cl, _ltng_cc);\n");
             fprintf(out, "    _ltng_arena_push_frame();\n");
             fprintf(out, "    _ltng_locals_push_frame();\n");
+            fprintf(out, "    _ltng_cap_push_frame();\n");
             fprintf(out, "    _ltng_at_push_frame();\n");
-            /* bind captured variables (shared/mutable - decode pointer to shared storage) */
+            if (_ret_arr)
+                fprintf(out, "    _ltng_ah *_ltng_retval = NULL;\n");
+            else {
+                fprintf(out, "    char *_ltng_retval = _ltng_ds_new(\"\");\n");
+                fprintf(out, "    _ltng_locals_track(_ltng_retval);\n");
+            }
+            /* bind captured variables (shared/mutable - decode box pointer) */
             for (int ci = 0; ci < fn->capture_count; ci++) {
-                fprintf(out, "    char *%s = (char*)_ltng_str_to_ptr(_cap_%d);\n", fn->captures[ci], ci);
-                fprintf(out, "    if(!%s) %s = _ltng_ds_new(\"\");\n",
-                    fn->captures[ci], fn->captures[ci]);
+                fprintf(out, "    char **__box_%s = (char**)_ltng_str_to_ptr(_cap_%d);\n", fn->captures[ci], ci);
+                fprintf(out, "    char *%s = (__box_%s && *__box_%s) ? *__box_%s : _ltng_ds_new(\"\");\n",
+                    fn->captures[ci], fn->captures[ci], fn->captures[ci], fn->captures[ci]);
+                fprintf(out, "    if(__box_%s){ if(!*__box_%s) *__box_%s = %s; _ltng_cap_track(&%s, __box_%s); }\n",
+                    fn->captures[ci], fn->captures[ci], fn->captures[ci], fn->captures[ci], fn->captures[ci], fn->captures[ci]);
             }
             for (ASTNode *p = fn->params; p; p = p->next) {
                 if (p->var_type == TYPE_ARRAY) {
@@ -2788,17 +2859,19 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "    int %s_len = 0;\n", p->name);
                     fprintf(out, "    int %s_cap = 0;\n", p->name);
                     fprintf(out, "    char **%s = NULL;\n", arrname);
-                    fprintf(out, "    if (_a_%s) { _ltng_arr_copy(_a_%s->d, &%s, &%s_len, &%s_cap, _a_%s->len); }\n",
-                        p->name, p->name, arrname, p->name, p->name, p->name);
+                    fprintf(out, "    if (_a_%s) { _ltng_arr_copy(_a_%s->d, &%s, &%s_len, &%s_cap, _a_%s->len); _ltng_ah_free(_a_%s); }\n",
+                        p->name, p->name, arrname, p->name, p->name, p->name, p->name);
                     fprintf(out, "    _ltng_at_track(&%s, &%s_len, &%s_cap);\n", arrname, p->name, p->name);
                     free(arrname);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
                     fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
+                    fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
                 } else {
                     fprintf(out, "    char *%s = _ltng_ds_new(_a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
+                    fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
                 }
             }
             /* Build the variadic rest parameter as a dynamic array. */
@@ -2809,6 +2882,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 fprintf(out, "    char **%s_data = _ltng_arr_new(_ltng_restc > 0 ? _ltng_restc : 1);\n", rest_cname);
                 fprintf(out, "    for (int __ri = 0; __ri < _ltng_restc; __ri++) _ltng_arr_push(&%s_data, &%s_len, &%s_cap, _ltng_restv ? _ltng_restv[__ri] : \"\");\n",
                     rest_cname, rest_cname, rest_cname);
+                fprintf(out, "    _ltng_at_track(&%s_data, &%s_len, &%s_cap);\n", rest_cname, rest_cname, rest_cname);
                 free(rest_cname);
             }
             /* declare object field variables for object-typed parameters */
@@ -2825,6 +2899,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                         fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
                         { const char *v=combined.fields[fi].value; for(;*v;v++){ if(*v=='\\'||*v=='\"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
                         fprintf(out, "\");\n");
+                        fprintf(out, "    _ltng_locals_track(%s);\n", fv);
                         free(fv);
                     }
                 }
@@ -2854,11 +2929,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    _ltng_arena_pop_frame();\n");
             if (!_ret_arr) fprintf(out, "    _ltng_locals_untrack(_ltng_retval);\n");
             fprintf(out, "    _ltng_locals_pop_frame();\n");
+            fprintf(out, "    _ltng_cap_pop_frame();\n");
             fprintf(out, "    _ltng_at_pop_frame();\n");
             if (_ret_arr)
                 fprintf(out, "    return _ltng_retval ? _ltng_retval : _ltng_ah_new_copy(NULL, 0, 0);\n");
             else
-                fprintf(out, "    return _ltng_retval;\n");
+                fprintf(out, "    return _ltng_arena_push(_ltng_retval);\n");
             fprintf(out, "}\n\n");
         }
         g_codegen_current_fn = NULL;
@@ -2946,6 +3022,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "    _ltng_fn_push(\"main\", 1, 1);\n");
     fprintf(out, "    _ltng_arena_push_frame();\n");
     fprintf(out, "    _ltng_locals_push_frame();\n");
+    fprintf(out, "    _ltng_cap_push_frame();\n");
     fprintf(out, "    _ltng_at_push_frame();\n");
     g_cleanup_count = 0;
     g_loop_depth = 0;
@@ -2988,7 +3065,9 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "    _ltng_fn_pop();\n");
     fprintf(out, "    _ltng_arena_pop_frame();\n");
     fprintf(out, "    _ltng_locals_pop_frame();\n");
+    fprintf(out, "    _ltng_cap_pop_frame();\n");
     fprintf(out, "    _ltng_at_pop_frame();\n");
+    fprintf(out, "    _ltng_cap_cleanup();\n");
     fprintf(out, "    _ltng_locals_cleanup();\n");
     fprintf(out, "    _ltng_at_cleanup();\n");
     fprintf(out, "    _ltng_arena_cleanup();\n");
