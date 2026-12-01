@@ -2085,6 +2085,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_retval = _ltng_rv; return _ltng_retval;\n");
                     } else {
+                        pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_rv);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_ds_set(&_ltng_retval, _ltng_rv); free(_ltng_rv);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_retval);\n");
                         pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
@@ -2092,7 +2093,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                         pad(out, indent + 1); fprintf(out, "return _ltng_retval;\n");
                     }
                 } else {
-                    if (!_ret_arr) pad(out, indent + 1), fprintf(out, "free(_ltng_rv);\n");
+                    if (!_ret_arr) { pad(out, indent + 1); fprintf(out, "_ltng_locals_untrack(_ltng_rv);\n"); pad(out, indent + 1); fprintf(out, "free(_ltng_rv);\n"); }
                     pad(out, indent + 1); fprintf(out, "_ltng_locals_pop_frame();\n");
                     pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame();\n");
                     pad(out, indent + 1), fprintf(out, "return 0;\n");
