@@ -1,3 +1,14 @@
+## 2026-12-01 (Tier 3 15/16 hardening - catch/locals/longjmp)
+
+### Changed
+- **Catch-bound locals tracking (16)**: catch var and catch field locals are tracked for longjmp/restore safety.
+- **Longjmp leak fixes (16)**: throw int/float codegen uses stack buffers; strict_toint/tofloat/tochar avoid leaked ds_fmt before throw.
+- **Assign/for-each locals tracking (16)**: track declare_here non-captured ds_new locals in codegen_assign and for-each; guard captured/declare_here to avoid closure UAF.
+- **Dynamic catch-field fallback (15)**: unknown field access on catch-like schemas falls back to `_ltng_exc_extra_get`.
+
+### Tests
+- Full suite: PASS=251 FAIL=0 SKIP=0
+
 ## 2026-12-01 (Tier 3 exception model - custom fields)
 
 ### Changed
