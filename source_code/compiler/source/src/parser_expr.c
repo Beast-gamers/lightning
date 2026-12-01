@@ -1840,12 +1840,26 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         VarType ftype = TYPE_STRING;
                         ObjSchema *osc = obj_lookup(field_base);
                         if (!osc) osc = obj_lookup(mangled);
+                        int _f_found = 0;
                         if (osc) {
                             for (int oi = 0; oi < osc->count; oi++) {
-                                if (strcmp(osc->fields[oi].name, mname.value) == 0) { ftype = osc->fields[oi].type; break; }
+                                if (strcmp(osc->fields[oi].name, mname.value) == 0) { ftype = osc->fields[oi].type; _f_found = 1; break; }
                             }
                         }
-                        if (ftype == TYPE_BOOL) {
+                        int _is_catch_like = 0;
+                        if (osc) {
+                            int _ht=0,_hm=0,_hf=0;
+                            for (int oi=0; oi<osc->count; oi++) {
+                                if (strcmp(osc->fields[oi].name,"type")==0) _ht=1;
+                                if (strcmp(osc->fields[oi].name,"message")==0) _hm=1;
+                                if (strcmp(osc->fields[oi].name,"function")==0) _hf=1;
+                            }
+                            _is_catch_like = _ht && _hm && _hf;
+                        }
+                        if (!_f_found && _is_catch_like) {
+                            CE_SNPRINTF_ADD( "_ltng_exc_extra_get(\"%s\")", mname.value);
+                            if (!type_locked) result_type = TYPE_STRING;
+                        } else if (ftype == TYPE_BOOL) {
                             CE_SNPRINTF_ADD( "(%s[0]=='t'?1:0)", fv);
                             if (!type_locked) result_type = TYPE_BOOL;
                         } else if (ftype == TYPE_STRING) {

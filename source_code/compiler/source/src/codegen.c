@@ -696,6 +696,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         if (declare_here) {
             pad(out, indent);
             fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
+            if (declare_here) {
+                pad(out, indent);
+                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            }
         }
         ObjSchema *sc = obj_lookup(node->name);
         if (sc) {
@@ -708,6 +712,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                 if (declare_here) {
                     pad(out, indent);
                     fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
+                    if (declare_here) {
+    pad(out, indent);
+    fprintf(out, "_ltng_locals_track(%s);\n", fv);
+}
                 }
                 pad(out, indent);
                 fprintf(out, "_ltng_ds_set(&%s, \"", fv);
@@ -805,6 +813,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
+            if (!_is_captured) {
+                pad(out, indent);
+                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            }
         }
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
         if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT ||
@@ -860,6 +872,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
+            if (!_is_captured) {
+                pad(out, indent);
+                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            }
         }
         codegen_assign_interpolated(out, node->name, node->value, indent);
     } else if ((node->var_type == TYPE_CHAR || node->var_type == TYPE_STRING) &&
@@ -868,6 +884,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
+            if (!_is_captured) {
+                pad(out, indent);
+                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            }
         }
         pad(out, indent);
         fprintf(out, "%s[0] = '\\0';\n", node->name);
@@ -876,6 +896,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
+            if (!_is_captured) {
+                pad(out, indent);
+                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            }
         }
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
@@ -1407,6 +1431,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         int id = fe_id++;
         pad(out, indent + 1);
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", var);
+        pad(out, indent + 1);
+        fprintf(out, "_ltng_locals_track(%s);\n", var);
         pad(out, indent + 1);
         fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s_len; __fe_i%d++) {\n", id, id, start, id);
         pad(out, indent + 2);
