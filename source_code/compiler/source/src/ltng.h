@@ -340,10 +340,16 @@ void symbol_table_add_func(SymbolTable *table, const char *src, const char *cnam
 char *resolve_func_name(SymbolTable *table, const char *src);
 int is_function_name_scoped(SymbolTable *table, const char *src);
 
+void objschema_ensure(ObjSchema *s, int n);
 void obj_register(const char *mangled_var, ObjSchema *schema);
 ObjSchema *obj_lookup(const char *mangled_var);
 const char *obj_resolve_field(const char *mangled_var, const char *field, char *out, int out_size);
 char *obj_resolve_field_alloc(const char *mangled_var, const char *field);
+void ltng_exc_extra_register(const char *name, VarType type);
+int ltng_exc_extra_count_get(void);
+const char *ltng_exc_extra_name_get(int i);
+VarType ltng_exc_extra_type_get(int i);
+void ltng_exc_merge_extras_into_schema(ObjSchema *s);
 
 void ir_write(Program *program, FILE *out);
 

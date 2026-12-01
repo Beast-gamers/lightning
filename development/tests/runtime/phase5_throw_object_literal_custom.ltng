@@ -1,0 +1,8 @@
+try {
+    throw {type = "AppError", message = "bad", code = "E42", detail = "more"}
+} catch (e) {
+    write(e.type)
+    write(e.message)
+    write(e.code)
+    write(e.detail)
+}

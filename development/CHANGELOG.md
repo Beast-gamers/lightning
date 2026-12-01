@@ -1,3 +1,11 @@
+## 2026-12-01 (Tier 3 exception model - custom fields)
+
+### Changed
+- **Custom exception fields (item 15 progress)**: thrown object literals and rethrown exception objects now preserve non-standard fields through runtime exception extra storage (`_ltng_exc_extra_*`). Catch schemas merge known custom throw fields, and catch binding reads custom fields from exception extras. `throw e` / bare rethrow preserve custom fields.
+
+### Tests
+- Added `development/tests/runtime/phase5_throw_object_literal_custom.ltng`.
+
 ## 2026-12-01 (Tier 3 memory audit - retval lifetime)
 
 ### Changed

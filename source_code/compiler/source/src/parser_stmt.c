@@ -5332,6 +5332,7 @@ void build_catch_schema(const char *cname) {
     }
     schema.count = n;
     free(schema.var); schema.var = ltng_strdup(cname);
+    ltng_exc_merge_extras_into_schema(&schema);
     obj_build_all(&schema);
     obj_register(cname, &schema);
 }
@@ -5725,6 +5726,16 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
     if (handled == 2 && exc_obj_cname) {
         node->is_exc_rethrow = 1;
         { free(node->for_var); node->for_var = ltng_strdup(exc_obj_cname); }
+        ObjSchema *_tes = obj_lookup(exc_obj_cname);
+        if (_tes) {
+            for (int _ti = 0; _ti < _tes->count; _ti++) {
+                const char *_tn = _tes->fields[_ti].name;
+                if (strcmp(_tn,"type")==0||strcmp(_tn,"message")==0||strcmp(_tn,"value")==0||
+                    strcmp(_tn,"trace")==0||strcmp(_tn,"stack")==0||strcmp(_tn,"line")==0||
+                    strcmp(_tn,"column")==0||strcmp(_tn,"function")==0) continue;
+                ltng_exc_extra_register(_tn, _tes->fields[_ti].type);
+            }
+        }
     }
     free(exc_obj_cname);
     emit(node);

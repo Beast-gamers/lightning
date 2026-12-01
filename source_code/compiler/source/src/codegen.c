@@ -1539,7 +1539,7 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
         } else if (strcmp(fname, "obj") == 0) {
             fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, cname);
         } else {
-            fprintf(out, "_ltng_ds_set(&%s, \"\" );\n", fv);
+            fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_extra_get(\"%s\"));\n", fv, fname);
         }
         free(fv);
     }
@@ -2144,7 +2144,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 char *f_col = _has_col ? obj_resolve_field_alloc(ec, "column") : NULL;
                 char *f_func = _has_func ? obj_resolve_field_alloc(ec, "function") : NULL;
                 char *f_trace = _has_trace ? obj_resolve_field_alloc(ec, "trace") : NULL;
-                pad(out, indent); fprintf(out, "{ _ltng_exc_ensure();\n");
+                pad(out, indent); fprintf(out, "{ _ltng_exc_ensure(); _ltng_exc_extra_clear();\n");
                 pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_type, _ltng_exc_s(%s));\n", f_type);
                 pad(out, indent+1); fprintf(out, "_ltng_ds_set(&_ltng_exc_msg, _ltng_exc_s(%s));\n", f_msg);
                 if (_has_value) pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_value, _ltng_exc_s(%s));\n", f_value);
@@ -2157,6 +2157,15 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 else pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_func, \"\");\n");
                 if (_has_trace) pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, _ltng_exc_s(%s));\n", f_trace);
                 else pad(out, indent+1), fprintf(out, "_ltng_ds_set(&_ltng_exc_trace, \"\");\n");
+                if (_es) for (int _i=0;_i<_es->count;_i++) {
+                    const char *_fn = _es->fields[_i].name;
+                    if (strcmp(_fn,"type")==0||strcmp(_fn,"message")==0||strcmp(_fn,"value")==0||
+                        strcmp(_fn,"line")==0||strcmp(_fn,"column")==0||strcmp(_fn,"function")==0||
+                        strcmp(_fn,"trace")==0||strcmp(_fn,"stack")==0) continue;
+                    char *_fv = obj_resolve_field_alloc(ec, _fn);
+                    pad(out, indent+1); fprintf(out, "_ltng_exc_extra_set(\"%s\", _ltng_exc_s(%s));\n", _fn, _fv);
+                    free(_fv);
+                }
                 pad(out, indent+1); fprintf(out, "if (!_ltng_try_top) _ltng_uncaught();\n");
                 pad(out, indent+1); fprintf(out, "longjmp(_ltng_try_top->env, 1); }\n");
                 free(f_type); free(f_msg); free(f_value); free(f_line); free(f_col); free(f_func); free(f_trace);
@@ -2456,6 +2465,10 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "static int _ltng_exc_line = 0;\n"
         "static int _ltng_exc_col = 0;\n"
         "static char *_ltng_exc_func = NULL;\n"
+        "static char **_ltng_exc_extra_k=NULL; static char **_ltng_exc_extra_v=NULL; static int _ltng_exc_extra_n=0,_ltng_exc_extra_cap=0;\n"
+        "static void _ltng_exc_extra_clear(void){ for(int i=0;i<_ltng_exc_extra_n;i++){ free(_ltng_exc_extra_k[i]); free(_ltng_exc_extra_v[i]); } _ltng_exc_extra_n=0; }\n"
+        "static void _ltng_exc_extra_set(const char *k, const char *v){ if(!k||!*k) return; for(int i=0;i<_ltng_exc_extra_n;i++){ if(strcmp(_ltng_exc_extra_k[i],k)==0){ _ltng_ds_set(&_ltng_exc_extra_v[i], v?v:\"\"); return; } } if(_ltng_exc_extra_n>=_ltng_exc_extra_cap){ int nc=_ltng_exc_extra_cap?_ltng_exc_extra_cap*2:8; char **nk=(char**)realloc(_ltng_exc_extra_k,nc*sizeof(char*)); char **nv=(char**)realloc(_ltng_exc_extra_v,nc*sizeof(char*)); if(!nk||!nv) return; _ltng_exc_extra_k=nk; _ltng_exc_extra_v=nv; _ltng_exc_extra_cap=nc; } _ltng_exc_extra_k[_ltng_exc_extra_n]=_ltng_ds_new(k); _ltng_exc_extra_v[_ltng_exc_extra_n]=_ltng_ds_new(v?v:\"\"); _ltng_exc_extra_n++; }\n"
+        "static const char *_ltng_exc_extra_get(const char *k){ if(!k) return \"\"; for(int i=0;i<_ltng_exc_extra_n;i++){ if(strcmp(_ltng_exc_extra_k[i],k)==0) return _ltng_exc_extra_v[i]?_ltng_exc_extra_v[i]:\"\"; } return \"\"; }\n"
         "static const char *_ltng_exc_s(const char *s){ return s ? s : \"\"; }\n"
         "static void _ltng_exc_ensure(void){ if(!_ltng_exc_type) _ltng_exc_type=_ltng_ds_new(\"\"); if(!_ltng_exc_msg) _ltng_exc_msg=_ltng_ds_new(\"\"); if(!_ltng_exc_value) _ltng_exc_value=_ltng_ds_new(\"\"); if(!_ltng_exc_trace) _ltng_exc_trace=_ltng_ds_new(\"\"); if(!_ltng_exc_func) _ltng_exc_func=_ltng_ds_new(\"\"); }\n"
         "typedef struct {\n"
@@ -2466,9 +2479,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    int line;\n"
         "    int col;\n"
         "    char *func;\n"
+        "    char **extra_k;\n"
+        "    char **extra_v;\n"
+        "    int extra_n;\n"
         "} LtngExcSaved;\n"
-        "static void _ltng_exc_saved_init(LtngExcSaved *s){ if(!s) return; s->type=_ltng_ds_new(\"\"); s->msg=_ltng_ds_new(\"\"); s->value=_ltng_ds_new(\"\"); s->trace=_ltng_ds_new(\"\"); s->func=_ltng_ds_new(\"\"); s->line=0; s->col=0; }\n"
-        "static void _ltng_exc_saved_free(LtngExcSaved *s){ if(!s) return; if(s->type) free(s->type); if(s->msg) free(s->msg); if(s->value) free(s->value); if(s->trace) free(s->trace); if(s->func) free(s->func); s->type=s->msg=s->value=s->trace=s->func=NULL; }\n"
+        "static void _ltng_exc_saved_init(LtngExcSaved *s){ if(!s) return; s->type=_ltng_ds_new(\"\"); s->msg=_ltng_ds_new(\"\"); s->value=_ltng_ds_new(\"\"); s->trace=_ltng_ds_new(\"\"); s->func=_ltng_ds_new(\"\"); s->line=0; s->col=0; s->extra_k=NULL; s->extra_v=NULL; s->extra_n=0; }\n"
+        "static void _ltng_exc_saved_free(LtngExcSaved *s){ if(!s) return; if(s->type) free(s->type); if(s->msg) free(s->msg); if(s->value) free(s->value); if(s->trace) free(s->trace); if(s->func) free(s->func); for(int i=0;i<s->extra_n;i++){ free(s->extra_k[i]); free(s->extra_v[i]); } free(s->extra_k); free(s->extra_v); s->type=s->msg=s->value=s->trace=s->func=NULL; s->extra_k=NULL; s->extra_v=NULL; s->extra_n=0; }\n"
         "static void _ltng_fn_push(const char *name, int line, int col) {\n"
         "    if (_ltng_stack_depth >= _ltng_stack_cap) {\n"
         "        int nc = _ltng_stack_cap ? _ltng_stack_cap * 2 : 16;\n"
@@ -2513,6 +2529,8 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    _ltng_ds_set(&s->trace, _ltng_exc_trace);\n"
         "    s->line = _ltng_exc_line; s->col = _ltng_exc_col;\n"
         "    _ltng_ds_set(&s->func, _ltng_exc_func);\n"
+        "    for(int i=0;i<s->extra_n;i++){ free(s->extra_k[i]); free(s->extra_v[i]); } free(s->extra_k); free(s->extra_v); s->extra_k=NULL; s->extra_v=NULL; s->extra_n=_ltng_exc_extra_n;\n"
+        "    if(s->extra_n>0){ s->extra_k=(char**)malloc(sizeof(char*)*s->extra_n); s->extra_v=(char**)malloc(sizeof(char*)*s->extra_n); for(int i=0;i<s->extra_n;i++){ s->extra_k[i]=_ltng_ds_new(_ltng_exc_extra_k[i]); s->extra_v[i]=_ltng_ds_new(_ltng_exc_extra_v[i]); } }\n"
         "}\n"
         "static void _ltng_exc_restore_from(const LtngExcSaved *s) {\n"
         "    _ltng_exc_ensure();\n"
@@ -2522,6 +2540,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "    _ltng_ds_set(&_ltng_exc_trace, _ltng_exc_s(s->trace));\n"
         "    _ltng_exc_line = s->line; _ltng_exc_col = s->col;\n"
         "    _ltng_ds_set(&_ltng_exc_func, _ltng_exc_s(s->func));\n"
+        "    _ltng_exc_extra_clear(); for(int i=0;i<s->extra_n;i++) _ltng_exc_extra_set(s->extra_k[i], s->extra_v[i]);\n"
         "}\n"
         "static void _ltng_uncaught(void) {\n"
         "    _ltng_exc_ensure();\n"
@@ -2534,6 +2553,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "}\n"
         "static void _ltng_throw_value(const char *type, const char *msg, int line, int col) {\n"
         "    _ltng_exc_ensure();\n"
+        "    _ltng_exc_extra_clear();\n"
         "    _ltng_ds_set(&_ltng_exc_type, (type && type[0]) ? type : \"Error\");\n"
         "    _ltng_ds_set(&_ltng_exc_msg, msg ? msg : \"\");\n"
         "    _ltng_ds_set(&_ltng_exc_value, msg ? msg : \"\");\n"

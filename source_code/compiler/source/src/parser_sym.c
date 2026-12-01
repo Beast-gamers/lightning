@@ -68,6 +68,68 @@ ObjSchema *g_objs = NULL;
 int g_obj_count = 0;
 int g_obj_cap = 0;
 
+static char **g_exc_extra_names = NULL;
+static VarType *g_exc_extra_types = NULL;
+static int g_exc_extra_count = 0;
+static int g_exc_extra_cap = 0;
+
+static int ltng_is_catch_schema(ObjSchema *s) {
+    if (!s) return 0;
+    int has_type=0, has_msg=0, has_func=0;
+    for (int i=0;i<s->count;i++) {
+        if (strcmp(s->fields[i].name,"type")==0) has_type=1;
+        if (strcmp(s->fields[i].name,"message")==0) has_msg=1;
+        if (strcmp(s->fields[i].name,"function")==0) has_func=1;
+    }
+    return has_type && has_msg && has_func;
+}
+
+void ltng_exc_extra_register(const char *name, VarType type) {
+    if (!name || !*name) return;
+    if (strcmp(name,"type")==0||strcmp(name,"message")==0||strcmp(name,"value")==0||
+        strcmp(name,"trace")==0||strcmp(name,"stack")==0||strcmp(name,"line")==0||
+        strcmp(name,"column")==0||strcmp(name,"function")==0) return;
+    for (int i = 0; i < g_exc_extra_count; i++) {
+        if (strcmp(g_exc_extra_names[i], name) == 0) {
+            if (g_exc_extra_types[i] == TYPE_NULL) g_exc_extra_types[i] = type;
+            return;
+        }
+    }
+    if (g_exc_extra_count >= g_exc_extra_cap) {
+        int nc = g_exc_extra_cap ? g_exc_extra_cap * 2 : 8;
+        char **nn = (char**)realloc(g_exc_extra_names, nc * sizeof(char*));
+        VarType *nt = (VarType*)realloc(g_exc_extra_types, nc * sizeof(VarType));
+        if (!nn || !nt) return;
+        g_exc_extra_names = nn; g_exc_extra_types = nt; g_exc_extra_cap = nc;
+    }
+    g_exc_extra_names[g_exc_extra_count] = ltng_strdup(name);
+    g_exc_extra_types[g_exc_extra_count] = type;
+    g_exc_extra_count++;
+    for (int i = 0; i < g_obj_count; i++) {
+        if (ltng_is_catch_schema(&g_objs[i])) ltng_exc_merge_extras_into_schema(&g_objs[i]);
+    }
+}
+
+int ltng_exc_extra_count_get(void) { return g_exc_extra_count; }
+const char *ltng_exc_extra_name_get(int i) { return (i>=0&&i<g_exc_extra_count)?g_exc_extra_names[i]:NULL; }
+VarType ltng_exc_extra_type_get(int i) { return (i>=0&&i<g_exc_extra_count)?g_exc_extra_types[i]:TYPE_STRING; }
+
+void ltng_exc_merge_extras_into_schema(ObjSchema *s) {
+    if (!s) return;
+    for (int i = 0; i < g_exc_extra_count; i++) {
+        int found = 0;
+        for (int j = 0; j < s->count; j++) {
+            if (strcmp(s->fields[j].name, g_exc_extra_names[i]) == 0) { found = 1; break; }
+        }
+        if (found) continue;
+        objschema_ensure(s, s->count + 1);
+        free(s->fields[s->count].name); s->fields[s->count].name = ltng_strdup(g_exc_extra_names[i]);
+        s->fields[s->count].type = g_exc_extra_types[i] ? g_exc_extra_types[i] : TYPE_STRING;
+        free(s->fields[s->count].value); s->fields[s->count].value = ltng_strdup("");
+        s->count++;
+    }
+}
+
 static void ensure_obj_cap(void) {
     if (g_obj_count < g_obj_cap) return;
     int nc = g_obj_cap ? g_obj_cap * 2 : 64;
