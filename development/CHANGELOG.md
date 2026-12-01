@@ -1,3 +1,12 @@
+## 2026-12-01 (Tier 3 16/17 hardening - practical completion)
+
+### Changed
+- **Ownership/lifetime hardening (16/17)**: restored cleanup-return rv tracking; array emit temps use `_ltng_arena_dsfmt` to remove longjmp leak windows; continued frame-aware arena/locals/array tracking coverage.
+- **Docs**: limitation plan/status updated to reflect practical-scope completion of 16/17 with env-limited memory proof caveat.
+
+### Tests
+- Full suite: PASS=252 FAIL=0 SKIP=0
+
 ## 2026-12-01 (Tier 3 exception model - item 15 complete)
 
 ### Changed
