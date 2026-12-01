@@ -5298,6 +5298,66 @@ ASTNode *parse_block(Lexer *lexer, SymbolTable *table, int is_control) {
 
 /* -------- Phase 4: structured exception handling -------- */
 
+static void parse_exception_decl(Lexer *lexer) {
+    Token kw = lexer_next(lexer); /* exception */
+    (void)kw;
+    Token name = lexer_next(lexer);
+    if (name.type != TOKEN_IDENT && !token_is_name(name)) {
+        error_state_add(parser_errors, name.line, name.col, "Expected exception name");
+        skip_to_newline(lexer);
+        return;
+    }
+    char *ename = ltng_strdup(name.value);
+    char *parent = ltng_strdup("Error");
+    char **fields = NULL; int fcount = 0; int fcap = 0;
+
+    Token t = lexer_peek(lexer);
+    if (t.type == TOKEN_EXTENDS) {
+        lexer_next(lexer);
+        Token p = lexer_next(lexer);
+        if (p.type == TOKEN_IDENT && !token_is_name(p)) {
+            /* unlikely */
+        }
+        if (p.type == TOKEN_IDENT || token_is_name(p)) {
+            free(parent); parent = ltng_strdup(p.value);
+        } else {
+            error_state_add(parser_errors, p.line, p.col, "Expected parent exception name after extends");
+        }
+        t = lexer_peek(lexer);
+    }
+    if (t.type == TOKEN_LBRACE) {
+        lexer_next(lexer); /* { */
+        skip_newlines(lexer);
+        while (lexer_peek(lexer).type != TOKEN_RBRACE && lexer_peek(lexer).type != TOKEN_EOF) {
+            skip_newlines(lexer);
+            Token f = lexer_peek(lexer);
+            if (f.type == TOKEN_RBRACE) break;
+            if (f.type == TOKEN_IDENT || token_is_name(f)) {
+                f = lexer_next(lexer);
+                if (fcount >= fcap) { int nc = fcap?fcap*2:8; char **nf=(char**)realloc(fields,nc*sizeof(char*)); if(!nf) break; fields=nf; fcap=nc; }
+                fields[fcount++] = ltng_strdup(f.value);
+                /* optional comma or newline */
+                if (lexer_peek(lexer).type == TOKEN_COMMA) lexer_next(lexer);
+                skip_newlines(lexer);
+                continue;
+            }
+            error_state_add(parser_errors, f.line, f.col, "Expected field name in exception declaration");
+            lexer_next(lexer);
+        }
+        if (lexer_peek(lexer).type == TOKEN_RBRACE) lexer_next(lexer);
+    }
+
+    ltng_exc_type_register(ename, parent, fields, fcount);
+    /* also register custom fields as known exc extras */
+    for (int i=0;i<fcount;i++) ltng_exc_extra_register(fields[i], TYPE_STRING);
+
+    for (int i=0;i<fcount;i++) free(fields[i]);
+    free(fields);
+    free(ename);
+    free(parent);
+    skip_to_newline(lexer);
+}
+
 void skip_newlines(Lexer *lexer) {
     while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
 }
@@ -5576,8 +5636,10 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
                           !is_function_name_scoped(table, next.value);
         int is_custom = ltng_ident_ends_with(next.value, "Error") &&
                         !is_function_name_scoped(table, next.value);
+        int is_declared_exc = (ltng_exc_type_lookup(next.value) != NULL) &&
+                              !is_function_name_scoped(table, next.value);
 
-        if (is_error_fn || is_custom) {
+        if (is_error_fn || is_custom || is_declared_exc) {
             lexer_next(lexer); /* name */
             lexer_next(lexer); /* ( */
 
@@ -8176,6 +8238,9 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
             if (fn && g_program_ref) { fn->next = g_program_ref->functions; g_program_ref->functions = fn; }
         }
         return;
+    } else if (token.type == TOKEN_EXCEPTION) {
+        parse_exception_decl(lexer);
+        return;
     } else if (token.type == TOKEN_IF) {
         emit(parse_if_core(lexer, table));
     } else if (token.type == TOKEN_WHILE) {
@@ -8400,6 +8465,10 @@ Program *parse(Lexer *lexer, ErrorState *errors) {
                 fn->next = program->functions;
                 program->functions = fn;
             }
+            continue;
+        }
+        if (token.type == TOKEN_EXCEPTION) {
+            parse_exception_decl(lexer);
             continue;
         }
 

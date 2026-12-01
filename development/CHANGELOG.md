@@ -1,3 +1,13 @@
+## 2026-12-01 (Tier 3 exception model - item 15 complete)
+
+### Changed
+- **Exception declarations/inheritance (item 15 done)**: added `exception Name extends Parent { fields... }` declarations, compile-time exception type registry, and inheritance-aware typed catch matching (`_ltng_exc_type_is_a`).
+- **Declared exception throws**: `throw Name("msg")` works for declared exception types (and existing *Error/custom forms).
+- **Custom fields**: exception-declared fields registered as exc extras and merged into catch schemas; standard+custom fields preserved through throw/rethrow/object-literal paths.
+
+### Tests
+- Added `development/tests/runtime/phase5_exception_declare_inherit.ltng`.
+
 ## 2026-12-01 (Tier 3 15/16 hardening - catch/locals/longjmp)
 
 ### Changed

@@ -130,6 +130,72 @@ void ltng_exc_merge_extras_into_schema(ObjSchema *s) {
     }
 }
 
+static ExcTypeDef *g_exc_types = NULL;
+static int g_exc_type_count = 0;
+static int g_exc_type_cap = 0;
+
+void ltng_exc_type_register(const char *name, const char *parent, char **fields, int field_count) {
+    if (!name || !*name) return;
+    for (int i = 0; i < g_exc_type_count; i++) {
+        if (strcmp(g_exc_types[i].name, name) == 0) {
+            /* update existing */
+            free(g_exc_types[i].parent);
+            g_exc_types[i].parent = ltng_strdup(parent ? parent : "Error");
+            for (int j=0;j<g_exc_types[i].field_count;j++) free(g_exc_types[i].fields[j]);
+            free(g_exc_types[i].fields);
+            g_exc_types[i].fields = NULL; g_exc_types[i].field_count = 0;
+            if (field_count > 0 && fields) {
+                g_exc_types[i].fields = (char**)malloc(sizeof(char*)*field_count);
+                for (int j=0;j<field_count;j++) g_exc_types[i].fields[j] = ltng_strdup(fields[j]?fields[j]:"");
+                g_exc_types[i].field_count = field_count;
+            }
+            return;
+        }
+    }
+    if (g_exc_type_count >= g_exc_type_cap) {
+        int nc = g_exc_type_cap ? g_exc_type_cap*2 : 16;
+        ExcTypeDef *n = (ExcTypeDef*)realloc(g_exc_types, nc*sizeof(ExcTypeDef));
+        if (!n) return;
+        g_exc_types = n; g_exc_type_cap = nc;
+    }
+    ExcTypeDef *e = &g_exc_types[g_exc_type_count++];
+    e->name = ltng_strdup(name);
+    e->parent = ltng_strdup(parent ? parent : "Error");
+    e->fields = NULL; e->field_count = 0;
+    if (field_count > 0 && fields) {
+        e->fields = (char**)malloc(sizeof(char*)*field_count);
+        for (int j=0;j<field_count;j++) e->fields[j] = ltng_strdup(fields[j]?fields[j]:"");
+        e->field_count = field_count;
+    }
+}
+
+ExcTypeDef *ltng_exc_type_lookup(const char *name) {
+    if (!name) return NULL;
+    for (int i=0;i<g_exc_type_count;i++) if (strcmp(g_exc_types[i].name,name)==0) return &g_exc_types[i];
+    return NULL;
+}
+
+int ltng_exc_type_is_a(const char *type, const char *target) {
+    if (!type || !target) return 0;
+    if (strcmp(type, target) == 0) return 1;
+    /* walk up parents */
+    const char *cur = type;
+    for (int depth=0; depth<32 && cur && *cur; depth++) {
+        if (strcmp(cur, target) == 0) return 1;
+        ExcTypeDef *e = ltng_exc_type_lookup(cur);
+        if (!e || !e->parent || !e->parent[0]) break;
+        if (strcmp(e->parent, cur) == 0) break;
+        cur = e->parent;
+    }
+    if (cur && strcmp(cur, target) == 0) return 1;
+    /* Also allow catching "Error" as base of everything */
+    if (strcmp(target, "Error") == 0) return 1;
+    return 0;
+}
+
+int ltng_exc_type_count(void) { return g_exc_type_count; }
+ExcTypeDef *ltng_exc_type_get(int i) { return (i>=0&&i<g_exc_type_count)?&g_exc_types[i]:NULL; }
+
 static void ensure_obj_cap(void) {
     if (g_obj_count < g_obj_cap) return;
     int nc = g_obj_cap ? g_obj_cap * 2 : 64;

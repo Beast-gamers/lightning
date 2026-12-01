@@ -192,6 +192,10 @@ static void lexer_read_identifier(Lexer *lexer, Token *token) {
         token->type = TOKEN_FINALLY;
     } else if (strcmp(token->value, "throw") == 0) {
         token->type = TOKEN_THROW;
+    } else if (strcmp(token->value, "exception") == 0) {
+        token->type = TOKEN_EXCEPTION;
+    } else if (strcmp(token->value, "extends") == 0) {
+        token->type = TOKEN_EXTENDS;
     } else if (strcmp(token->value, "and") == 0) {
         token->type = TOKEN_AMP_AMP;
     } else if (strcmp(token->value, "or") == 0) {

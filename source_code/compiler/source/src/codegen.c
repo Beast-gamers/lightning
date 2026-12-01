@@ -1701,7 +1701,7 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
                         const char *bar = strchr(p, '|');
                         int len = bar ? (int)(bar - p) : (int)strlen(p);
                         if (!first_t) fprintf(out, " || ");
-                        fprintf(out, "strcmp(_ltng_exc_s(_ltng_exc_type), \"%.*s\") == 0", len, p);
+                        fprintf(out, "_ltng_exc_type_is_a(_ltng_exc_s(_ltng_exc_type), \"%.*s\")", len, p);
                         first_t = 0;
                         if (!bar) break;
                         p = bar + 1;
@@ -2500,7 +2500,33 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         "static void _ltng_exc_extra_set(const char *k, const char *v){ if(!k||!*k) return; for(int i=0;i<_ltng_exc_extra_n;i++){ if(strcmp(_ltng_exc_extra_k[i],k)==0){ _ltng_ds_set(&_ltng_exc_extra_v[i], v?v:\"\"); return; } } if(_ltng_exc_extra_n>=_ltng_exc_extra_cap){ int nc=_ltng_exc_extra_cap?_ltng_exc_extra_cap*2:8; char **nk=(char**)realloc(_ltng_exc_extra_k,nc*sizeof(char*)); char **nv=(char**)realloc(_ltng_exc_extra_v,nc*sizeof(char*)); if(!nk||!nv) return; _ltng_exc_extra_k=nk; _ltng_exc_extra_v=nv; _ltng_exc_extra_cap=nc; } _ltng_exc_extra_k[_ltng_exc_extra_n]=_ltng_ds_new(k); _ltng_exc_extra_v[_ltng_exc_extra_n]=_ltng_ds_new(v?v:\"\"); _ltng_exc_extra_n++; }\n"
         "static const char *_ltng_exc_extra_get(const char *k){ if(!k) return \"\"; for(int i=0;i<_ltng_exc_extra_n;i++){ if(strcmp(_ltng_exc_extra_k[i],k)==0) return _ltng_exc_extra_v[i]?_ltng_exc_extra_v[i]:\"\"; } return \"\"; }\n"
         "static const char *_ltng_exc_s(const char *s){ return s ? s : \"\"; }\n"
-        "static void _ltng_exc_ensure(void){ if(!_ltng_exc_type) _ltng_exc_type=_ltng_ds_new(\"\"); if(!_ltng_exc_msg) _ltng_exc_msg=_ltng_ds_new(\"\"); if(!_ltng_exc_value) _ltng_exc_value=_ltng_ds_new(\"\"); if(!_ltng_exc_trace) _ltng_exc_trace=_ltng_ds_new(\"\"); if(!_ltng_exc_func) _ltng_exc_func=_ltng_ds_new(\"\"); }\n"
+        "static void _ltng_exc_ensure(void){ if(!_ltng_exc_type) _ltng_exc_type=_ltng_ds_new(\"\"); if(!_ltng_exc_msg) _ltng_exc_msg=_ltng_ds_new(\"\"); if(!_ltng_exc_value) _ltng_exc_value=_ltng_ds_new(\"\"); if(!_ltng_exc_trace) _ltng_exc_trace=_ltng_ds_new(\"\"); if(!_ltng_exc_func) _ltng_exc_func=_ltng_ds_new(\"\"); }\n",
+        out);
+    /* Exception type inheritance helper */
+    fprintf(out, "static int _ltng_exc_type_is_a(const char *type, const char *target){\n");
+    fprintf(out, "    if(!type) type=\"\"; if(!target) target=\"\";\n");
+    fprintf(out, "    if(strcmp(type,target)==0) return 1;\n");
+    fprintf(out, "    if(strcmp(target,\"Error\")==0 && type[0]) return 1;\n");
+    {
+        int n = ltng_exc_type_count();
+        for (int i=0;i<n;i++) {
+            ExcTypeDef *e = ltng_exc_type_get(i);
+            if (!e || !e->name) continue;
+            fprintf(out, "    if(strcmp(type,\"%s\")==0){", e->name);
+            const char *cur = e->name;
+            int depth = 0;
+            while (cur && *cur && depth < 32) {
+                fprintf(out, " if(strcmp(target,\"%s\")==0) return 1;", cur);
+                ExcTypeDef *ce = ltng_exc_type_lookup(cur);
+                if (!ce || !ce->parent || !ce->parent[0] || strcmp(ce->parent,cur)==0) break;
+                cur = ce->parent; depth++;
+            }
+            if (cur && strcmp(cur,"Error")!=0) fprintf(out, " if(strcmp(target,\"%s\")==0) return 1;", cur);
+            fprintf(out, " return strcmp(target,\"Error\")==0; }\n");
+        }
+    }
+    fprintf(out, "    return 0;\n}\n");
+    fputs(
         "typedef struct {\n"
         "    char *type;\n"
         "    char *msg;\n"

@@ -69,6 +69,8 @@ typedef enum {
     TOKEN_CATCH,
     TOKEN_FINALLY,
     TOKEN_THROW,
+    TOKEN_EXCEPTION,
+    TOKEN_EXTENDS,
     TOKEN_COMMA,
     TOKEN_DOT,
     TOKEN_COLON,
@@ -241,6 +243,13 @@ typedef struct {
     int cap;
     char *default_val;
 } ObjSchema;
+
+typedef struct {
+    char *name;
+    char *parent;
+    char **fields;
+    int field_count;
+} ExcTypeDef;
 #define ARRAY_PUSH_RESERVE 16
 typedef struct {
     char *src;   /* source name as written */
@@ -350,6 +359,11 @@ int ltng_exc_extra_count_get(void);
 const char *ltng_exc_extra_name_get(int i);
 VarType ltng_exc_extra_type_get(int i);
 void ltng_exc_merge_extras_into_schema(ObjSchema *s);
+void ltng_exc_type_register(const char *name, const char *parent, char **fields, int field_count);
+ExcTypeDef *ltng_exc_type_lookup(const char *name);
+int ltng_exc_type_is_a(const char *type, const char *target);
+int ltng_exc_type_count(void);
+ExcTypeDef *ltng_exc_type_get(int i);
 
 void ir_write(Program *program, FILE *out);
 
