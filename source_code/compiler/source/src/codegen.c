@@ -1512,6 +1512,8 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
     pad(out, indent);
     fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", cname);
     pad(out, indent);
+    pad(out, indent);
+    fprintf(out, "_ltng_locals_track(%s);\n", cname);
     fprintf(out, "_ltng_exc_ensure(); _ltng_ds_setfmt(&%s, \"%%s: %%s\", _ltng_exc_s(_ltng_exc_type), _ltng_exc_s(_ltng_exc_msg));\n",
         cname);
 
@@ -1522,6 +1524,8 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
         pad(out, indent);
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
         pad(out, indent);
+        pad(out, indent);
+        fprintf(out, "_ltng_locals_track(%s);\n", fv);
         if (strcmp(fname, "type") == 0) {
             fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_type);\n", fv);
         } else if (strcmp(fname, "message") == 0) {
