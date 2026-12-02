@@ -1914,6 +1914,8 @@ int part_is_stringy(const char *part) {
                 strcmp(callee, "_ltng_repeat") == 0 || strcmp(callee, "_ltng_as") == 0 ||
                 strcmp(callee, "_ltng_ad") == 0 || strcmp(callee, "_ltng_retbuf") == 0 ||
                 strcmp(callee, "_ltng_ah_pack") == 0 ||
+                strcmp(callee, "_ltng_objh_field") == 0 ||
+                strcmp(callee, "_ltng_str") == 0 ||
                 strcmp(callee, "__ltng_call_indirect") == 0) {
                 free(callee);
                 return 1;

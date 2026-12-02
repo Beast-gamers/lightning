@@ -109,6 +109,7 @@ static const char *node_type_name_cg(NodeType t) {
         case NODE_ARRAY_PUSH: return "ARRAY_PUSH";
         case NODE_ARRAY_POP: return "ARRAY_POP";
         case NODE_ARRAY_SET: return "ARRAY_SET";
+        case NODE_ARRAY_FIELD_SET: return "ARRAY_FIELD_SET";
         case NODE_ARRAY_INSERT: return "ARRAY_INSERT";
         case NODE_ARRAY_REMOVE: return "ARRAY_REMOVE";
         case NODE_ARRAY_COPY: return "ARRAY_COPY";
@@ -796,8 +797,24 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             if (vlen > 0 && val[0] == '\x01') {
                 /* Variable/C-expression element - push its value directly */
-                fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, %.*s);\n",
-                    arrname, node->name, node->name, vlen - 1, val + 1);
+                {
+                    char _en[256]; int _enl = vlen - 1; if (_enl > 255) _enl = 255;
+                    memcpy(_en, val + 1, _enl); _en[_enl] = 0;
+                    ObjSchema *_eosc = obj_lookup(_en);
+                    if (_eosc) {
+                        fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
+                        for (int _oi = 0; _oi < _eosc->count; _oi++) {
+                            char *_fv = obj_resolve_field_alloc(_en, _eosc->fields[_oi].name);
+                            fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv, _fv);
+                            free(_fv);
+                        }
+                        fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                            arrname, node->name, node->name);
+                    } else {
+                        fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, %.*s);\n",
+                            arrname, node->name, node->name, vlen - 1, val + 1);
+                    }
+                }
             } else {
                 fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, \"",
                     arrname, node->name, node->name);
@@ -1936,22 +1953,33 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             codegen_write(out, node, table, indent);
             break;
         case NODE_ARRAY_PUSH: {
-            /* Push a formatted value onto the dynamic array. */
-            const char *fmt;
-            const char *cast;
-            if (node->var_type == TYPE_INT) { fmt = "%lld"; cast = "(long long)("; }
-            else if (node->var_type == TYPE_FLOAT) { fmt = "%g"; cast = "(double)("; }
-            else if (node->var_type == TYPE_BOOL) { fmt = "%s"; cast = "("; }
-            else { fmt = "%s"; cast = ""; }
             char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
             pad(out, indent);
-            if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
-                    fmt, node->value, arrname, node->name, node->name);
+            {
+                ObjSchema *_osc = NULL;
+                if (node->value && node->value[0]) _osc = obj_lookup(node->value);
+                if (_osc && (node->var_type == TYPE_OBJECT || node->var_type == TYPE_STRING)) {
+                    fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _osc->count);
+                    for (int _oi = 0; _oi < _osc->count; _oi++) {
+                        char *_fv = obj_resolve_field_alloc(node->value, _osc->fields[_oi].name);
+                        fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _osc->fields[_oi].name, _fv, _fv);
+                        free(_fv);
+                    }
+                    fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                        arrname, node->name, node->name);
+                } else if (node->var_type == TYPE_BOOL) {
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                    node->value, arrname, node->name, node->name);
+            } else if (node->var_type == TYPE_INT) {
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                    node->value, arrname, node->name, node->name);
+            } else if (node->var_type == TYPE_FLOAT) {
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                    node->value, arrname, node->name, node->name);
             } else {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%s\", %s%s%s); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
-                    fmt, cast, node->value, cast[0] ? ")" : "",
-                    arrname, node->name, node->name);
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", %s); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                    node->value, arrname, node->name, node->name);
+            }
             }
             free(arrname);
             break;
@@ -1984,12 +2012,44 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
                 } else {
-                    fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, %s); }\n",
-                        node->array_index, arrname, node->name, node->name, node->value);
+                    ObjSchema *_osc = (node->value && node->value[0]) ? obj_lookup(node->value) : NULL;
+                    if (_osc && (node->var_type == TYPE_OBJECT || node->var_type == TYPE_STRING)) {
+                        fprintf(out, "{ int __aidx = %s; _ltng_objh *__oh = _ltng_objh_new(%d); ", node->array_index, _osc->count);
+                        for (int _oi = 0; _oi < _osc->count; _oi++) {
+                            char *_fv = obj_resolve_field_alloc(node->value, _osc->fields[_oi].name);
+                            fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _osc->fields[_oi].name, _fv, _fv);
+                            free(_fv);
+                        }
+                        fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __apv); }\n",
+                            arrname, node->name, node->name);
+                    } else {
+                        fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, %s); }\n",
+                            node->array_index, arrname, node->name, node->name, node->value);
+                    }
                 }
             } else {
                 fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, \"%s\"); }\n",
                     node->array_index, arrname, node->name, node->name, node->value);
+            }
+            free(arrname);
+            break;
+        }
+        case NODE_ARRAY_FIELD_SET: {
+            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            pad(out, indent);
+            const char *_rhs = node->for_start ? node->for_start : "\"\"";
+            if (node->var_type == TYPE_INT) {
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                    node->array_index, arrname, node->name, _rhs, node->value);
+            } else if (node->var_type == TYPE_FLOAT) {
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                    node->array_index, arrname, node->name, _rhs, node->value);
+            } else if (node->var_type == TYPE_BOOL) {
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                    node->array_index, arrname, node->name, _rhs, node->value);
+            } else {
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { _ltng_objh_set(__oh, \"%s\", %s); } }\n",
+                    node->array_index, arrname, node->name, node->value, _rhs);
             }
             free(arrname);
             break;
@@ -2763,6 +2823,17 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static _ltng_ah *_ltng_ah_unpack(const char *s){ return _ltng_ah_unbox(s); }\n");
     fprintf(out, "static void _ltng_ah_free(_ltng_ah *h){ if(!h) return; _ltng_arr_free(h->d,h->len); free(h); }\n");
     fprintf(out, "static char *_ltng_ah_to_str(_ltng_ah *h){ char *r=_ltng_ds_new(\"\"); if(h){ for(int i=0;i<h->len;i++){ if(i) _ltng_ds_append(&r,\", \"); _ltng_ds_append(&r,h->d[i]?h->d[i]:\"\"); } } return _ltng_arena_push(r); }\n");
+    fprintf(out, "typedef struct { int n,cap; char **k; char **v; } _ltng_objh;\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_new(int cap){ if(cap<4) cap=4; _ltng_objh *o=(_ltng_objh*)malloc(sizeof(_ltng_objh)); if(!o) return NULL; o->n=0; o->cap=cap; o->k=(char**)malloc(sizeof(char*)*cap); o->v=(char**)malloc(sizeof(char*)*cap); return o; }\n");
+    fprintf(out, "static void _ltng_objh_free(_ltng_objh *o){ if(!o) return; for(int i=0;i<o->n;i++){ free(o->k[i]); free(o->v[i]); } free(o->k); free(o->v); free(o); }\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_objh:\",12)==0) return (_ltng_objh*)(uintptr_t)strtoull(s+12,NULL,10); return NULL; }\n");
+    fprintf(out, "static char *_ltng_objh_box(_ltng_objh *o){ char *_r=_ltng_ds_fmt(\"__ltng_objh:%%llu\",(unsigned long long)(uintptr_t)o); return _ltng_arena_push(_r); }\n");
+    fprintf(out, "static void _ltng_objh_set(_ltng_objh *o, const char *k, const char *v){ if(!o||!k) return; for(int i=0;i<o->n;i++){ if(strcmp(o->k[i],k)==0){ free(o->v[i]); o->v[i]=_ltng_ds_new(v?v:\"\"); return; } } if(o->n>=o->cap){ int nc=o->cap*2; char **nk=(char**)realloc(o->k,sizeof(char*)*nc); char **nv=(char**)realloc(o->v,sizeof(char*)*nc); if(!nk||!nv) return; o->k=nk; o->v=nv; o->cap=nc; } o->k[o->n]=_ltng_ds_new(k); o->v[o->n]=_ltng_ds_new(v?v:\"\"); o->n++; }\n");
+    fprintf(out, "static const char *_ltng_objh_get(_ltng_objh *o, const char *k){ if(!o||!k) return \"\"; for(int i=0;i<o->n;i++){ if(strcmp(o->k[i],k)==0) return o->v[i]?o->v[i]:\"\"; } return \"\"; }\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_copy(_ltng_objh *o){ if(!o) return NULL; _ltng_objh *n=_ltng_objh_new(o->n); if(!n) return NULL; for(int i=0;i<o->n;i++){ _ltng_objh_set(n,o->k[i],o->v[i]); } return n; }\n");
+    fprintf(out, "static char *_ltng_objh_get_str(const char *s, const char *k){ _ltng_objh *o=_ltng_objh_unbox(s); if(!o) return \"\"; return (char*)_ltng_objh_get(o,k); }\n");
+    fprintf(out, "static char *_ltng_objh_field(const char *s, const char *k){ _ltng_objh *o=_ltng_objh_unbox(s); char *r=_ltng_ds_new(\"\"); if(o){ _ltng_ds_set(&r, _ltng_objh_get(o,k)); } return _ltng_arena_push(r); }\n");
+    fprintf(out, "static char *_ltng_str(const char *s){ char *r=_ltng_ds_new(s?s:\"\"); return _ltng_arena_push(r); }\n");
     fprintf(out, "\n");
 
     /* Staging storage for object-returning functions */

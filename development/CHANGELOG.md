@@ -1,3 +1,16 @@
+## 2026-12-02 (Tier 4 item 18 - arrays of objects / jagged dynamic arrays, practical)
+
+### Changed
+- **Object-handle runtime (item 18)**: added `_ltng_objh` runtime helpers and `_ltng_objh_field/_ltng_str` to box object field maps for array boundaries while keeping existing flattened object semantics.
+- **Array/object boxing at store boundaries**: array literal `\x01` elements, push/set paths box known object vars to objh; inline object literals supported in array literals, push, and array set RHS.
+- **Field access on array elements**: `a[i].x` read and `set a[i].x = .../to ...` write supported via objh unbox; ident-dot objh fallback for for-in element field reads.
+- **Jagged arrays**: chained indexing on 1D arrays (`a[i][j]...`) with ah-unbox traversal and optional objh field access; existing rectangular multidim behavior preserved.
+- **Dynamic semantics**: objh field reads treated as dynamic (TYPE_NULL, `array_access_used`) so `_ltng_add_sn` handles numeric/string `+`; `part_is_stringy` recognizes `_ltng_objh_field/_ltng_str`.
+
+### Tests
+- Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
+- Full suite: PASS=253 FAIL=0 SKIP=0
+
 ## 2026-12-02 (Tier 3 16/17/20 - targeted valgrind proof)
 
 ### Changed

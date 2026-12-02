@@ -111,8 +111,8 @@ These limitations were identified in the initial audit and remain relevant acros
 ### Remaining limitations
 
 #### Collection/value model
-- **Arrays of objects not supported as first-class dynamic array collections:** object values/field semantics are not represented as array element collections in the Phase 3 runtime model.
-- **Jagged/nested dynamic arrays (arrays-of-arrays as values) not supported:** general nested/variable-shape array collections are not supported; **rectangular multidimensional arrays remain supported**.
+- **Arrays of objects (practical support, item 18):** Object values can be boxed into runtime object handles (`_ltng_objh`) when crossing array boundaries. Supported: inline object literals in array literals, pushing/inserting/setting object vars and inline object literals, array-element field read (`a[i].x`) and set (`set a[i].x = ...` / `to`), for-in element field access via objh fallback, and dynamic objh field reads in numeric/string `+` contexts. Remaining gaps: objh method calls, full schema/type inference for object elements, deep copy/ownership semantics, and some non-identifier/complex object expression forms.
+- **Jagged/nested dynamic arrays (practical support, item 18):** 1D jagged arrays of array handles are supported for common cases: pushing array literals/elements, chained indexing (`a[i][j]...`), and field access after chained index when element is objh. **Rectangular multidimensional arrays remain supported.** Remaining gaps: treating a jagged element as a first-class array variable in all contexts (e.g. `let b = a[i]` then full array ops on `b`) requires broader array-handle typing/ownership integration.
 - **Arrays are auto-locked (dtype-immutable) after declaration:** preserved behavior; dynamic dtype/homogeneity evolution is not provided by Phase 3.
 
 #### API and expression-context limitations
@@ -173,7 +173,7 @@ These limitations were identified in the initial audit and remain relevant acros
 - **Phase 1 hardening caveats remain:** Phase 1 is verified complete for current scope, but conversion/runtime-invalid edge permutations, provable-check limits, and environment-limited memory-check evidence remain (see Phase 1 section).
 - **Phase 0 harness is foundational, not exhaustive:** category-specific and adversarial/fuzz/memory automation suites need continued expansion.
 - **Memory/tooling evidence is environment-limited:** where sanitizers/leak tools are unavailable or incompatible, results cannot be claimed beyond executed native tests and targeted valgrind runs.
-- **Some limitations are architectural:** arrays-of-objects/jagged collections, first-class array expressions, full typed semantics, and robust shared ownership/cleanup are likely to require broader runtime/design changes in later phases.
+- **Some limitations are architectural:** full typed semantics and robust shared ownership/cleanup are likely to require broader runtime/design changes in later phases. Arrays-of-objects/jagged collections now have practical first-class support (item 18) but retain gaps (see Phase 3).
 
 ---
 

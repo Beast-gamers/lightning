@@ -92,12 +92,59 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
         }
 
         /* Element value: scalar expression or simple literal/identifier. */
+        Token t1 = lexer_peek(lexer);
+        Token t2 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : t1;
+        if (t1.type == TOKEN_LBRACE) {
+            static int _obj_lit_arr_ctr = 0;
+            char _tmpn[64];
+            snprintf(_tmpn, sizeof(_tmpn), "__arr_obj_%d", ++_obj_lit_arr_ctr);
+            char *_tmpm = mangle_name_alloc(_tmpn);
+            lexer_next(lexer); /* consume { */
+            parse_object_literal(lexer, table, _tmpm, 0, 0);
+            const char *_ocname = symbol_table_get_cname(table, _tmpm);
+            char *val = (char*)malloc(65536);
+            if (!val) { free(_tmpm); continue; }
+            SNPRINTF_FULL(val, "%c%s", '\x01', _ocname);
+            VarType this_elem_type = TYPE_OBJECT;
+            free(_tmpm);
+            /* fall through to append logic below by jumping past simple/expression parsing */
+            {
+                if (schema_elem_count > 0) {
+                    error_state_add(parser_errors, t1.line, t1.col,
+                        "Cannot mix value elements with type-schema elements in array literal");
+                    free(val); continue;
+                }
+                value_elem_count++;
+                /* append element */
+                int vlen_elem = (int)strlen(val);
+                if (vpos + vlen_elem + 2 >= vcap) {
+                    int nc = vcap * 2 + vlen_elem + 2;
+                    char *nv = (char*)realloc(values, nc);
+                    if (!nv) { free(val); break; }
+                    values = nv; vcap = nc;
+                }
+                if (vpos > 0) values[vpos++] = '|';
+                memcpy(values + vpos, val, vlen_elem);
+                vpos += vlen_elem;
+                values[vpos] = 0;
+                free(val);
+                elem_counts[depth]++;
+                elem_count++;
+                /* elem type inference */
+                if (!elem_type_set) { elem_type = this_elem_type; elem_type_set = 1; }
+                else if (elem_type != this_elem_type) {
+                    if ((elem_type == TYPE_INT && this_elem_type == TYPE_FLOAT) ||
+                        (elem_type == TYPE_FLOAT && this_elem_type == TYPE_INT)) elem_type = TYPE_FLOAT;
+                    else if (elem_type == TYPE_STRING || this_elem_type == TYPE_STRING || elem_type == TYPE_CHAR || this_elem_type == TYPE_CHAR || elem_type == TYPE_OBJECT || this_elem_type == TYPE_OBJECT || elem_type == TYPE_ARRAY || this_elem_type == TYPE_ARRAY) elem_type = TYPE_NULL;
+                    else elem_type = TYPE_NULL;
+                }
+            }
+            continue;
+        }
         char *val = (char*)malloc(65536);
         if (!val) { error_state_add(parser_errors, t.line, t.col, "Out of memory"); continue; }
         val[0] = 0;
         VarType this_elem_type = TYPE_NULL;
-        Token t1 = lexer_peek(lexer);
-        Token t2 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : t1;
         int is_schema_elem = 0;
         int simple_single = 0;
         if ((t1.type == TOKEN_STRING || t1.type == TOKEN_CHAR || t1.type == TOKEN_INT_LIT || t1.type == TOKEN_FLOAT_LIT) &&
@@ -142,16 +189,19 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
             } else if (t1.type == TOKEN_IDENT) {
                 char *m = mangle_name_alloc(t1.value);
                 if (symbol_table_has(table, m) || symbol_table_has(table, t1.value)) {
-                    const char *cname = symbol_table_has(table, m) ? symbol_table_get_cname(table, m) : symbol_table_get_cname(table, t1.value);
+                    const char *symn = symbol_table_has(table, m) ? m : t1.value;
+                    const char *cname = symbol_table_get_cname(table, symn);
+                    VarType _vt = symbol_table_get(table, symn);
                     SNPRINTF_FULL(val, "%c%s", '\x01', cname);
+                    if (_vt == TYPE_OBJECT) this_elem_type = TYPE_OBJECT;
+                    else if (_vt == TYPE_ARRAY) this_elem_type = TYPE_ARRAY;
+                    else this_elem_type = TYPE_NULL;
                 } else {
                     error_state_add(parser_errors, t1.line, t1.col,
                         "Undeclared identifier in array literal; use a declared variable, or quote strings with \"...\" and chars with '...'");
                     free(m); free(val); continue;
                 }
                 free(m);
-                /* variable reference element: runtime type unknown */
-                this_elem_type = TYPE_NULL;
             } else {
                 SNPRINTF_FULL(val, "%s", t1.value);
                 this_elem_type = TYPE_NULL;
@@ -1859,6 +1909,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (!_f_found && _is_catch_like) {
                             CE_SNPRINTF_ADD( "_ltng_exc_extra_get(\"%s\")", mname.value);
                             if (!type_locked) result_type = TYPE_STRING;
+                        } else if (!osc) {
+                            /* Could be an objh handle at runtime (e.g. array of objects element) */
+                            CE_SNPRINTF_ADD("_ltng_objh_field(%s, \"%s\")", field_base, mname.value);
+                            if (!type_locked) result_type = TYPE_NULL;
+                            array_access_used = 1;
                         } else if (ftype == TYPE_BOOL) {
                             CE_SNPRINTF_ADD( "(%s[0]=='t'?1:0)", fv);
                             if (!type_locked) result_type = TYPE_BOOL;
@@ -2661,22 +2716,14 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     dims[0] = 0;
                                 }
 
-                                if (index_count != dim_count) {
-                                    char *errmsg = _ltng_cfmt("Array '%s' has %d dimension(s) but %d index(es) were given", tok.value, dim_count, index_count);
-                                    error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");
-                                    free(errmsg);
-                                    CE_SNPRINTF_ADD( "0");
-                                } else {
+                                if (index_count == dim_count) {
                                     char *arrname = _ltng_cfmt("%s_data", mangled);
                                     char *lenname = _ltng_cfmt("%s_len", mangled);
-
+                                    Token _dot_after = lexer_peek(lexer);
+                                    int _is_obj_field = (_dot_after.type == TOKEN_DOT);
                                     CE_SNPRINTF_ADD( "({ ");
                                     for (int d = 0; d < index_count; d++) {
-                                        /* For 1-D arrays use the live length so negative indices see
-                                           pushes/pops. Static dimensions remain the shape for N-D. */
                                         if (dim_count == 1) {
-                                            /* Live length plus a non-negative OOB sentinel avoids
-                                               double-adjustment in the runtime getter. */
                                             CE_SNPRINTF_ADD(
                                                 "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
                                                 d, index_exprs[d], d, d, d, d, lenname, d, d, lenname, d, lenname);
@@ -2686,52 +2733,67 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                 d, index_exprs[d], d, d, d, d, dims[d]);
                                         }
                                     }
-                                    /* Compute linear index: __idx = __i0; __idx = __idx * d1 + __i1; ... */
                                     CE_SNPRINTF_ADD( "int __idx = __i0");
                                     for (int d = 1; d < index_count; d++) {
-                                        CE_SNPRINTF_ADD(
-                                            "; __idx = __idx * %d + __i%d", dims[d], d);
+                                        CE_SNPRINTF_ADD("; __idx = __idx * %d + __i%d", dims[d], d);
                                     }
                                     VarType _aet = symbol_table_get_array_elem_type(table, mangled);
-                                    /* If we're already in a string-building context, keep string form.
-                                       Otherwise, emit typed access for known homogeneous element types
-                                       to support numeric/bool semantics, typeof, and comparisons. */
                                     int _in_str_ctx = (result_type == TYPE_STRING && !type_locked);
-                                    if (!_in_str_ctx && _aet == TYPE_INT) {
-                                        CE_SNPRINTF_ADD(
-                                            "; const char *__av = _ltng_arr_get(%s, %s, __idx); atoll(__av ? __av : \"\"); })",
-                                            arrname, lenname);
+                                    if (_is_obj_field) {
+                                        lexer_next(lexer); /* consume . */
+                                        Token _fld = lexer_peek(lexer);
+                                        char _fldname[128] = "";
+                                        if (_fld.type == TOKEN_IDENT) { strncpy(_fldname, _fld.value, 127); _fldname[127]=0; lexer_next(lexer); }
+                                        CE_SNPRINTF_ADD("; const char *__av = _ltng_arr_get(%s, %s, __idx); char *__r = _ltng_objh_unbox(__av) ? _ltng_objh_field(__av,\"%s\") : _ltng_str(__av?__av:\"\"); __r; })", arrname, lenname, _fldname);
+                                        result_type = TYPE_STRING;
+                                        array_access_used = 1;
+                                    } else if (!_in_str_ctx && _aet == TYPE_INT) {
+                                        CE_SNPRINTF_ADD("; const char *__av = _ltng_arr_get(%s, %s, __idx); atoll(__av ? __av : \"\"); })", arrname, lenname);
                                         if (!type_locked) result_type = TYPE_INT;
                                     } else if (!_in_str_ctx && _aet == TYPE_FLOAT) {
-                                        CE_SNPRINTF_ADD(
-                                            "; const char *__av = _ltng_arr_get(%s, %s, __idx); atof(__av ? __av : \"\"); })",
-                                            arrname, lenname);
-                                        if (!type_locked) {
-                                            if (result_type == TYPE_INT) result_type = TYPE_FLOAT;
-                                            else result_type = TYPE_FLOAT;
-                                        }
+                                        CE_SNPRINTF_ADD("; const char *__av = _ltng_arr_get(%s, %s, __idx); atof(__av ? __av : \"\"); })", arrname, lenname);
+                                        if (!type_locked) result_type = TYPE_FLOAT;
                                     } else if (!_in_str_ctx && _aet == TYPE_BOOL) {
-                                        CE_SNPRINTF_ADD(
-                                            "; const char *__av = _ltng_arr_get(%s, %s, __idx); (__av && (__av[0]=='t' || __av[0]=='1')) ? 1 : 0; })",
-                                            arrname, lenname);
+                                        CE_SNPRINTF_ADD("; const char *__av = _ltng_arr_get(%s, %s, __idx); (__av && (__av[0]=='t' || __av[0]=='1')) ? 1 : 0; })", arrname, lenname);
                                         if (!type_locked) result_type = TYPE_BOOL;
                                     } else {
-                                        CE_SNPRINTF_ADD(
-                                            "; _ltng_arr_get(%s, %s, __idx); })",
-                                            arrname, lenname);
-                                        if (_aet == TYPE_STRING || _aet == TYPE_CHAR) {
-                                            result_type = TYPE_STRING;
-                                            array_access_used = 1;
-                                        } else if (_aet == TYPE_INT || _aet == TYPE_FLOAT || _aet == TYPE_BOOL) {
-                                            /* In string context, treat as string value (OOB-safe). */
-                                            result_type = TYPE_STRING;
-                                            array_access_used = 1;
-                                        } else {
-                                            result_type = TYPE_STRING;
-                                            array_access_used = 1;
-                                        }
+                                        CE_SNPRINTF_ADD("; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
+                                        if (_aet == TYPE_STRING || _aet == TYPE_CHAR) { result_type = TYPE_STRING; array_access_used = 1; }
+                                        else { result_type = TYPE_STRING; array_access_used = 1; }
                                     }
                                     free(arrname); free(lenname);
+                                } else if (dim_count == 1 && index_count > 1) {
+                                    /* Jagged/nested array: index into array elements (ah handles) at runtime. */
+                                    char *arrname = _ltng_cfmt("%s_data", mangled);
+                                    char *lenname = _ltng_cfmt("%s_len", mangled);
+                                    CE_SNPRINTF_ADD("({ ");
+                                    CE_SNPRINTF_ADD("int __i0 = (int)(%s); __i0 = __i0 > 0 ? __i0 - 1 : __i0 + (%s); if (__i0 < 0 || __i0 >= %s) __i0 = %s; ", index_exprs[0], lenname, lenname, lenname);
+                                    CE_SNPRINTF_ADD("const char *__av0 = _ltng_arr_get(%s, %s, __i0); ", arrname, lenname);
+                                    CE_SNPRINTF_ADD("char *__cur = _ltng_ds_new(__av0 ? __av0 : \"\"); ");
+                                    for (int d = 1; d < index_count; d++) {
+                                        CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); ", d);
+                                        CE_SNPRINTF_ADD("if (__ah%d) { int __ii = (int)(%s); __ii = __ii > 0 ? __ii - 1 : __ii + (__ah%d->len); if (__ii < 0 || __ii >= __ah%d->len) __ii = -1; ", d, index_exprs[d], d, d);
+                                        CE_SNPRINTF_ADD("if (__ii >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii)); ", d, d);
+                                        CE_SNPRINTF_ADD("_ltng_ah_free(__ah%d); } ", d);
+                                    }
+                                    Token _dot_after2 = lexer_peek(lexer);
+                                    if (_dot_after2.type == TOKEN_DOT) {
+                                        lexer_next(lexer);
+                                        Token _fld2 = lexer_peek(lexer);
+                                        char _fldname2[128] = "";
+                                        if (_fld2.type == TOKEN_IDENT) { strncpy(_fldname2, _fld2.value, 127); _fldname2[127]=0; lexer_next(lexer); }
+                                        CE_SNPRINTF_ADD("char *__r = _ltng_objh_unbox(__cur) ? _ltng_objh_field(__cur,\"%s\") : _ltng_str(__cur?__cur:\"\"); free(__cur); __r; })", _fldname2);
+                                    } else {
+                                        CE_SNPRINTF_ADD("_ltng_arena_push(__cur); })");
+                                    }
+                                    result_type = TYPE_STRING;
+                                    array_access_used = 1;
+                                    free(arrname); free(lenname);
+                                } else {
+                                    char *errmsg = _ltng_cfmt("Array '%s' has %d dimension(s) but %d index(es) were given", tok.value, dim_count, index_count);
+                                    error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");
+                                    free(errmsg);
+                                    CE_SNPRINTF_ADD( "0");
                                 }
                                 if (!have_dims) free(dims);
                                 for(int _ie=0;_ie<index_count;_ie++) free(index_exprs[_ie]);

@@ -1778,7 +1778,20 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
             lexer_next(lexer); /* consume ( */
             if (strcmp(mname.value, "push") == 0) {
                 char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                VarType arg_type = TYPE_NULL;
+                if (lexer_peek(lexer).type == TOKEN_LBRACE) {
+                    static int _push_obj_ctr = 0;
+                    char _tn[64]; snprintf(_tn, sizeof(_tn), "__push_obj_%d", ++_push_obj_ctr);
+                    char *_tm = mangle_name_alloc(_tn);
+                    lexer_next(lexer); /* consume { */
+                    parse_object_literal(lexer, table, _tm, 0, 0);
+                    const char *_cn = symbol_table_get_cname(table, _tm);
+                    SNPRINTF_FULL(arg_expr, "%s", _cn);
+                    arg_type = TYPE_OBJECT;
+                    free(_tm);
+                } else {
+                    arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                }
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after push argument");
                     skip_to_newline(lexer); return;
@@ -3352,9 +3365,17 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
             break;
         }
-        /* Expect '=' or a compound assignment operator */
+        /* Expect '=' or a compound assignment operator, or .field for object element */
         Token eq = lexer_next(lexer);
         char compound_op = 0;
+        char _field_set_name[128] = "";
+        int _is_field_set = 0;
+        if (eq.type == TOKEN_DOT) {
+            Token fn_tok = lexer_next(lexer);
+            if (token_is_name(fn_tok)) { strncpy(_field_set_name, fn_tok.value, 127); _field_set_name[127]=0; }
+            _is_field_set = 1;
+            eq = lexer_next(lexer);
+        }
         if (eq.type == TOKEN_PLUS_EQUALS || eq.type == TOKEN_MINUS_EQUALS ||
             eq.type == TOKEN_STAR_EQUALS || eq.type == TOKEN_SLASH_EQUALS ||
             eq.type == TOKEN_PERCENT_EQUALS) {
@@ -3362,7 +3383,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                           eq.type == TOKEN_MINUS_EQUALS ? '-' :
                           eq.type == TOKEN_STAR_EQUALS ? '*' :
                           eq.type == TOKEN_SLASH_EQUALS ? '/' : '%';
-        } else if (eq.type != TOKEN_EQUALS) {
+        } else if (eq.type != TOKEN_EQUALS && eq.type != TOKEN_TO) {
             error_state_add(parser_errors, eq.line, eq.col,
                 "Expected '=' or compound operator after array index in set statement");
             skip_to_newline(lexer);
@@ -3372,8 +3393,63 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         }
         /* Parse RHS expression */
         char *rhs_expr = (char*)malloc(65536); if(rhs_expr) rhs_expr[0]=0;
-        VarType rhs_type = collect_expression(lexer, table, &rhs_expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        VarType rhs_type = TYPE_NULL;
+        if (lexer_peek(lexer).type == TOKEN_LBRACE) {
+            static int _aset_obj_ctr = 0;
+            char _tn[64]; snprintf(_tn, sizeof(_tn), "__aset_obj_%d", ++_aset_obj_ctr);
+            char *_tm = mangle_name_alloc(_tn);
+            lexer_next(lexer);
+            parse_object_literal(lexer, table, _tm, 0, 0);
+            const char *_cn = symbol_table_get_cname(table, _tm);
+            SNPRINTF_FULL(rhs_expr, "%s", _cn);
+            rhs_type = TYPE_OBJECT;
+            free(_tm);
+        } else {
+            rhs_type = collect_expression(lexer, table, &rhs_expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        }
         VarType assign_type = rhs_type;
+        if (_is_field_set) {
+            int dim_count = 0; int *dims = NULL;
+            int have_dims = symbol_table_get_array_dims(table, mangled, &dims, &dim_count);
+            char *lenname = _ltng_cfmt("%s_len", mangled);
+            if (!have_dims || dim_count <= 0) { dim_count = 1; dims = malloc(sizeof(int)); if(dims) dims[0]=0; have_dims=0; }
+            if (index_count != dim_count) {
+                char *errmsg = _ltng_cfmt("Array '%s' has %d dimension(s) but %d index(es) were given", name.value, dim_count, index_count);
+                error_state_add(parser_errors, name.line, name.col, errmsg ? errmsg : "");
+                free(errmsg);
+                if (!have_dims) free(dims);
+                for(int _ie=0;_ie<index_count;_ie++) free(index_exprs[_ie]);
+                free(index_exprs); free(rhs_expr); free(lenname);
+                return;
+            }
+            char *idx_code = (char*)malloc(65536); if(idx_code) idx_code[0]=0; int idx_code_cap = 65536; int ipos = 0;
+            STMT_APPEND(idx_code, idx_code_cap, ipos, "({ ");
+            for (int d = 0; d < index_count; d++) {
+                if (dim_count == 1) {
+                    STMT_APPEND(idx_code, idx_code_cap, ipos,
+                        "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
+                        d, index_exprs[d], d, d, d, d, lenname, d, d, lenname, d, lenname);
+                } else {
+                    STMT_APPEND(idx_code, idx_code_cap, ipos,
+                        "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                        d, index_exprs[d], d, d, d, d, dims[d]);
+                }
+            }
+            STMT_APPEND(idx_code, idx_code_cap, ipos, "int __idx = __i0");
+            for (int d = 1; d < index_count; d++) STMT_APPEND(idx_code, idx_code_cap, ipos, "; __idx = __idx * %d + __i%d", dims[d], d);
+            STMT_APPEND(idx_code, idx_code_cap, ipos, "; __idx; })");
+            if (!have_dims) free(dims);
+            free(lenname);
+            ASTNode *node = create_node(NODE_ARRAY_FIELD_SET, cname, _field_set_name);
+            { free(node->array_index); node->array_index = ltng_strdup(idx_code); }
+            node->for_start = ltng_strdup(rhs_expr); /* RHS c expr */
+            node->var_type = rhs_type;
+            node->is_expr = 1;
+            emit(node);
+            for(int _ie=0;_ie<index_count;_ie++) free(index_exprs[_ie]);
+            free(index_exprs); free(rhs_expr);
+            return;
+        }
         if (compound_op) {
             /* Expand `set arr[i] += rhs` into a normal element assignment using
                the current typed element value. */
@@ -7940,7 +8016,20 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                         if (strcmp(mname.value, "push") == 0) {
                             /* push(value) */
                             char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                            VarType arg_type = TYPE_NULL;
+                            if (lexer_peek(lexer).type == TOKEN_LBRACE) {
+                                static int _push_obj_ctr2 = 0;
+                                char _tn[64]; snprintf(_tn, sizeof(_tn), "__push_obj_%d", ++_push_obj_ctr2);
+                                char *_tm = mangle_name_alloc(_tn);
+                                lexer_next(lexer);
+                                parse_object_literal(lexer, table, _tm, 0, 0);
+                                const char *_cn = symbol_table_get_cname(table, _tm);
+                                SNPRINTF_FULL(arg_expr, "%s", _cn);
+                                arg_type = TYPE_OBJECT;
+                                free(_tm);
+                            } else {
+                                arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                            }
                             if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                                 error_state_add(parser_errors, lexer_peek(lexer).line,
                                     lexer_peek(lexer).col, "Expected ')' after push argument");
