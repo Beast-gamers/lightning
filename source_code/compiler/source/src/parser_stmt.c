@@ -4436,7 +4436,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         }
                         if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
                             error_state_add(parser_errors, set_tok.line, set_tok.col,
-                                "Cannot change non-array variable to array via set; declare a new array variable instead");
+                                "Cannot change non-array scalar variable to array via set; use a dynamic var (let b = \"\" or let b = []) or declare a new array variable");
                             skip_to_newline(lexer);
                             return;
                         }
@@ -4467,7 +4467,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 }
                 if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
                     error_state_add(parser_errors, set_tok.line, set_tok.col,
-                        "Cannot change non-array variable to array via set; declare a new array variable instead");
+                        "Cannot change non-array scalar variable to array via set; use a dynamic var (let b = \"\" or let b = []) or declare a new array variable");
                     skip_to_newline(lexer);
                     return;
                 }
