@@ -2721,6 +2721,55 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     char *lenname = _ltng_cfmt("%s_len", mangled);
                                     Token _dot_after = lexer_peek(lexer);
                                     int _is_obj_field = (_dot_after.type == TOKEN_DOT);
+                                    /* Check for UDM method call on array element: arr[i].method(...) */
+                                    int _is_obj_method = 0; char _omname[128] = "";
+                                    if (_is_obj_field && lexer->current + 2 < lexer->count) {
+                                        Token _mt = lexer->tokens[lexer->current + 1];
+                                        Token _mp = lexer->tokens[lexer->current + 2];
+                                        if ((_mt.type == TOKEN_IDENT || token_is_name(_mt)) && _mp.type == TOKEN_LPAREN &&
+                                            is_function_name_scoped(table, _mt.value)) {
+                                            _is_obj_method = 1;
+                                            strncpy(_omname, _mt.value, 127); _omname[127]=0;
+                                        }
+                                    }
+                                    if (_is_obj_method) {
+                                        /* consume . method ( */
+                                        lexer_next(lexer); /* . */
+                                        Token _mn_tok = lexer_next(lexer); /* method name */
+                                        lexer_next(lexer); /* ( */
+                                        /* Build element expression */
+                                        char *_elem_expr = (char*)malloc(65536); if(!_elem_expr) _elem_expr = ltng_strdup("\"\"");
+                                        int _ep = 0;
+                                        _ep += snprintf(_elem_expr+_ep, 65536-_ep, "({ ");
+                                        for (int d = 0; d < index_count; d++) {
+                                            if (dim_count == 1) {
+                                                _ep += snprintf(_elem_expr+_ep, 65536-_ep,
+                                                    "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
+                                                    d, index_exprs[d], d, d, d, d, lenname, d, d, lenname, d, lenname);
+                                            } else {
+                                                _ep += snprintf(_elem_expr+_ep, 65536-_ep,
+                                                    "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                                                    d, index_exprs[d], d, d, d, d, dims[d]);
+                                            }
+                                        }
+                                        _ep += snprintf(_elem_expr+_ep, 65536-_ep, "int __idx = __i0");
+                                        for (int d = 1; d < index_count; d++) _ep += snprintf(_elem_expr+_ep, 65536-_ep, "; __idx = __idx * %d + __i%d", dims[d], d);
+                                        _ep += snprintf(_elem_expr+_ep, 65536-_ep, "; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
+                                        ASTNode *recv = create_node(NODE_PARAM, "", _elem_expr);
+                                        recv->is_expr = 1; recv->var_type = TYPE_STRING;
+                                        ASTNode *call = parse_call_node(lexer, table, _mn_tok.value, _mn_tok.line, _mn_tok.col, recv);
+                                        if (call->is_base_assign) call->is_base_assign = 0;
+                                        char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0;
+                                        build_call_cexpr(call, &cexpr, &(int){65536});
+                                        VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &(int){65536}, &_chain_rt);
+                                        VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
+                                        CE_SNPRINTF_ADD("%s", cexpr);
+                                        if (!type_locked) result_type = crt;
+                                        array_access_used = 1;
+                                        free(arrname); free(lenname); free(cexpr); free(_elem_expr);
+                                        for(int _ie=0;_ie<index_count;_ie++) free(index_exprs[_ie]); free(index_exprs); free(dims);
+                                        goto _arr_method_result_done;
+                                    }
                                     CE_SNPRINTF_ADD( "({ ");
                                     for (int d = 0; d < index_count; d++) {
                                         if (dim_count == 1) {
@@ -2830,10 +2879,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 nxt2 = lexer_peek(lexer);
                             }
                             if (!index_error && index_count >= 1) {
+                                pos = saved_pos;
                                 char *cname2 = (char*)symbol_table_get_cname(table, mangled);
-                                CE_SNPRINTF_ADD("({ char *__cur = _ltng_ds_new(%s ? %s : \"\"\"); ", cname2, cname2);
+                                CE_SNPRINTF_ADD("({ char *__cur = _ltng_ds_new(%s ? %s : \"\"); ", cname2, cname2);
                                 for (int d = 0; d < index_count; d++) {
-                                    CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"\"); ", d);
+                                    CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); ", d);
                                     CE_SNPRINTF_ADD("if (__ah%d) { int __ii = (int)(%s); __ii = __ii > 0 ? __ii - 1 : __ii + (__ah%d->len); if (__ii < 0 || __ii >= __ah%d->len) __ii = -1; ", d, index_exprs[d], d, d);
                                     CE_SNPRINTF_ADD("if (__ii >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii)); ", d, d);
                                     CE_SNPRINTF_ADD("_ltng_ah_free(__ah%d); } ", d);
@@ -2844,14 +2894,30 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     Token _fld2 = lexer_peek(lexer);
                                     char _fldname2[128] = "";
                                     if (_fld2.type == TOKEN_IDENT) { strncpy(_fldname2, _fld2.value, 127); _fldname2[127]=0; lexer_next(lexer); }
-                                    CE_SNPRINTF_ADD("char *__r = _ltng_objh_unbox(__cur) ? _ltng_objh_field(__cur,\"%s\") : _ltng_str(__cur?__cur:\"\"\"); free(__cur); _ltng_arena_push(__r); })", _fldname2);
-                                    if (!type_locked) result_type = TYPE_NULL;
+                                    if (lexer_peek(lexer).type == TOKEN_LPAREN && is_function_name_scoped(table, _fldname2)) {
+                                        /* UDM method call on dynamic objh element */
+                                        lexer_next(lexer); /* ( */
+                                        ASTNode *recv = create_node(NODE_PARAM, "", "_ltng_ds_new(__cur?__cur:\"\")");
+                                        recv->is_expr = 1; recv->var_type = TYPE_STRING;
+                                        ASTNode *call = parse_call_node(lexer, table, _fld2.value, _fld2.line, _fld2.col, recv);
+                                        if (call->is_base_assign) call->is_base_assign = 0;
+                                        char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0;
+                                        build_call_cexpr(call, &cexpr, &(int){65536});
+                                        VarType crt = infer_call_result_type(call);
+                                        CE_SNPRINTF_ADD("char *__r = %s; free(__cur); _ltng_arena_push(__r); })", cexpr);
+                                        if (!type_locked) result_type = crt;
+                                        free(cexpr);
+                                    } else {
+                                        CE_SNPRINTF_ADD("char *__r = _ltng_objh_unbox(__cur) ? _ltng_objh_field(__cur,\"%s\") : _ltng_str(__cur?__cur:\"\"); free(__cur); _ltng_arena_push(__r); })", _fldname2);
+                                        if (!type_locked) result_type = TYPE_NULL;
+                                    }
                                 } else {
                                     CE_SNPRINTF_ADD("_ltng_arena_push(__cur); })");
                                     if (!type_locked) result_type = TYPE_NULL;
                                 }
                                 array_access_used = 1;
                             } else {
+                                pos = saved_pos;
                                 CE_SNPRINTF_ADD("0");
                             }
                             for (int _ie=0; _ie<index_count; _ie++) free(index_exprs[_ie]);

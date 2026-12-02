@@ -30,3 +30,12 @@ for (n in nums) {
     set sum = sum + n.v
 }
 write(sum)
+
+# UDM method call on array element (objh)
+function greet(base) { return "hi " + base.name }
+let ppl = []
+ppl.push({name="Ann"})
+ppl.push({name="Bob"})
+write(ppl[1].greet())
+write(ppl[2].greet())
+for (p in ppl) { write(p.greet()) }
