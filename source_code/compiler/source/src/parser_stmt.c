@@ -1806,10 +1806,11 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                     }
                     VarType cur_et = cur_et0;
                     VarType new_et = arg_type;
-                    if (new_et == TYPE_CHAR || new_et == TYPE_OBJECT || new_et == TYPE_ARRAY ||
-                        new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
+                    if (new_et == TYPE_CHAR || new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
                         new_et = TYPE_NULL;
-                    if (cur_et == TYPE_NULL || new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                    /* Keep TYPE_ARRAY/TYPE_OBJECT as trackable elem types for item 18 */
+                    if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                    else if (cur_et == TYPE_NULL) cur_et = new_et;
                     else if (cur_et == new_et) { }
                     else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
                     else cur_et = TYPE_NULL;
@@ -1841,10 +1842,11 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                     }
                     VarType cur_et = cur_et0;
                     VarType new_et = arg_type;
-                    if (new_et == TYPE_CHAR || new_et == TYPE_OBJECT || new_et == TYPE_ARRAY ||
-                        new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
+                    if (new_et == TYPE_CHAR || new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
                         new_et = TYPE_NULL;
-                    if (cur_et == TYPE_NULL || new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                    /* Keep TYPE_ARRAY/TYPE_OBJECT as trackable elem types for item 18 */
+                    if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                    else if (cur_et == TYPE_NULL) cur_et = new_et;
                     else if (cur_et == new_et) { }
                     else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
                     else cur_et = TYPE_NULL;
@@ -2525,6 +2527,18 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
         symbol_table_add(table, mangled, expr_type);
         const char *cname = symbol_table_get_cname(table, mangled);
+        if (expr_type == TYPE_ARRAY) {
+            symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
+            symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+            ASTNode *node = create_node(NODE_LET, cname, expr);
+            node->var_type = TYPE_ARRAY;
+            node->is_expr = 1;
+            node->array_elem_count = 0;
+            node->array_dim_count = 1;
+            node->array_dims = malloc(sizeof(int)); if(node->array_dims) node->array_dims[0] = 0;
+            emit(node);
+            return;
+        }
         ASTNode *node = create_node(NODE_LET, cname, expr);
         node->var_type = expr_type;
         node->is_expr = 1;
@@ -2600,6 +2614,19 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     }
                     symbol_table_add(table, mangled, store_type);
                     const char *cname = symbol_table_get_cname(table, mangled);
+                    if (store_type == TYPE_ARRAY) {
+                        symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
+                        symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                        ASTNode *node = create_node(NODE_LET, cname, expr);
+                        node->var_type = TYPE_ARRAY;
+                        node->is_expr = 1;
+                        node->is_default = 1;
+                        node->array_elem_count = 0;
+                        node->array_dim_count = 1;
+                        node->array_dims = malloc(sizeof(int)); if(node->array_dims) node->array_dims[0]=0;
+                        emit(node);
+                        return;
+                    }
                     ASTNode *node = create_node(NODE_LET, cname, expr);
                     node->var_type = store_type;
                     node->is_expr = 1;
@@ -2611,6 +2638,18 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
             symbol_table_add(table, mangled, expr_type);
             const char *cname = symbol_table_get_cname(table, mangled);
+            if (expr_type == TYPE_ARRAY) {
+                symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
+                symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                ASTNode *node = create_node(NODE_LET, cname, expr);
+                node->var_type = TYPE_ARRAY;
+                node->is_expr = 1;
+                node->array_elem_count = 0;
+                node->array_dim_count = 1;
+                node->array_dims = malloc(sizeof(int)); if(node->array_dims) node->array_dims[0] = 0;
+                emit(node);
+                return;
+            }
             ASTNode *node = create_node(NODE_LET, cname, expr);
             node->var_type = expr_type;
             node->is_expr = 1;
@@ -3101,6 +3140,19 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     }
                     symbol_table_add_locked(table, mangled, store_type);
                     symbol_table_set_const(table, mangled, 1);
+                    if (store_type == TYPE_ARRAY) {
+                        symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
+                        symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                        ASTNode *node = create_node(NODE_CONST, mangled, expr);
+                        node->var_type = TYPE_ARRAY;
+                        node->is_expr = 1;
+                        node->is_default = 1;
+                        node->array_elem_count = 0;
+                        node->array_dim_count = 1;
+                        node->array_dims = malloc(sizeof(int)); if(node->array_dims) node->array_dims[0]=0;
+                        emit(node);
+                        return;
+                    }
                     ASTNode *node = create_node(NODE_CONST, mangled, expr);
                     node->var_type = store_type;
                     node->is_expr = 1;
@@ -3112,6 +3164,18 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
             symbol_table_add_locked(table, mangled, expr_type);
             symbol_table_set_const(table, mangled, 1);
+            if (expr_type == TYPE_ARRAY) {
+                symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
+                symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                ASTNode *node = create_node(NODE_CONST, mangled, expr);
+                node->var_type = TYPE_ARRAY;
+                node->is_expr = 1;
+                node->array_elem_count = 0;
+                node->array_dim_count = 1;
+                node->array_dims = malloc(sizeof(int)); if(node->array_dims) node->array_dims[0] = 0;
+                emit(node);
+                return;
+            }
             ASTNode *node = create_node(NODE_CONST, mangled, expr);
             node->var_type = expr_type;
             node->is_expr = 1;
@@ -5094,22 +5158,24 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         }
         char *mangled = mangle_name_alloc(var_tok.value);
         VarType elem_vt = symbol_table_get_array_elem_type(table, am);
-        /* Keep unknown elem type as dynamic (TYPE_NULL) so mixed + uses runtime add_sn. */
+        /* Keep unknown/complex elem types as dynamic so handle strings (ah/objh) work safely. */
         Scope *loop_scope = (Scope *)malloc(sizeof(Scope));
         if (!loop_scope) {
             error_state_add(parser_errors, var_tok.line, var_tok.col, "Memory allocation failed");
             return NULL;
         }
         scope_init(loop_scope, table, 0);
-        if (elem_vt != TYPE_STRING && elem_vt != TYPE_NULL)
-            symbol_table_add(loop_scope, mangled, elem_vt);
+        VarType loop_vt = elem_vt;
+        if (loop_vt == TYPE_ARRAY || loop_vt == TYPE_OBJECT) loop_vt = TYPE_NULL;
+        if (loop_vt != TYPE_STRING && loop_vt != TYPE_NULL)
+            symbol_table_add(loop_scope, mangled, loop_vt);
         else
-            symbol_table_add_local(loop_scope, mangled, elem_vt);
+            symbol_table_add_local(loop_scope, mangled, loop_vt);
         const char *cname = symbol_table_get_cname(loop_scope, mangled);
         const char *acname = symbol_table_get_cname(table, am);
         ASTNode *node = create_node(NODE_FOR, cname, "");
     node->line = kw.line; node->col = kw.col;
-        node->var_type = elem_vt;
+        node->var_type = loop_vt;
         { free(node->for_var); node->for_var = ltng_strdup(var_tok.value); }
         { free(node->for_start); node->for_start = ltng_strdup(acname); }
         node->for_step_op = 'E';
@@ -8047,10 +8113,11 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 }
                                 VarType cur_et = cur_et0;
                                 VarType new_et = arg_type;
-                                if (new_et == TYPE_CHAR || new_et == TYPE_OBJECT || new_et == TYPE_ARRAY ||
-                                    new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
+                                if (new_et == TYPE_CHAR || new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
                                     new_et = TYPE_NULL;
-                                if (cur_et == TYPE_NULL || new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                                /* Keep TYPE_ARRAY/TYPE_OBJECT as trackable elem types for item 18 */
+                                if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                                else if (cur_et == TYPE_NULL) cur_et = new_et;
                                 else if (cur_et == new_et) { /* same */ }
                                 else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
                                 else cur_et = TYPE_NULL;
@@ -8090,10 +8157,11 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 }
                                 VarType cur_et = cur_et0;
                                 VarType new_et = arg_type;
-                                if (new_et == TYPE_CHAR || new_et == TYPE_OBJECT || new_et == TYPE_ARRAY ||
-                                    new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
+                                if (new_et == TYPE_CHAR || new_et == TYPE_NULL || new_et == TYPE_VOID || new_et == TYPE_STRING)
                                     new_et = TYPE_NULL;
-                                if (cur_et == TYPE_NULL || new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                                /* Keep TYPE_ARRAY/TYPE_OBJECT as trackable elem types for item 18 */
+                                if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
+                                else if (cur_et == TYPE_NULL) cur_et = new_et;
                                 else if (cur_et == new_et) { /* same */ }
                                 else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
                                 else cur_et = TYPE_NULL;

@@ -6,10 +6,11 @@
 - **Field access on array elements**: `a[i].x` read and `set a[i].x = .../to ...` write supported via objh unbox; ident-dot objh fallback for for-in element field reads.
 - **Jagged arrays**: chained indexing on 1D arrays (`a[i][j]...`) with ah-unbox traversal and optional objh field access; existing rectangular multidim behavior preserved.
 - **Dynamic semantics**: objh field reads treated as dynamic (TYPE_NULL, `array_access_used`) so `_ltng_add_sn` handles numeric/string `+`; `part_is_stringy` recognizes `_ltng_objh_field/_ltng_str`.
+- **Array element ownership**: added `_ltng_elem_release/_ltng_elem_deepcopy`; arr set/insert/copy/slice deep-copy objh/ah handles and overwrite/remove/free release underlying handles to reduce leaks/UAF.
 
 ### Tests
 - Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
-- Full suite: PASS=253 FAIL=0 SKIP=0
+- Full suite: PASS=253 FAIL=0 SKIP=0 (after ownership fixes: deepcopy-on-store and handle release in array runtime)
 
 ## 2026-12-02 (Tier 3 16/17/20 - targeted valgrind proof)
 
