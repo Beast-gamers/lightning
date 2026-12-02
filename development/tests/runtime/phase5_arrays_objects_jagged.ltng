@@ -39,3 +39,19 @@ ppl.push({name="Bob"})
 write(ppl[1].greet())
 write(ppl[2].greet())
 for (p in ppl) { write(p.greet()) }
+
+# for-in over jagged array: mutate element
+let jj = []
+jj.push([1,2])
+jj.push([3,4])
+for (row in jj) { row.push(9) }
+write(jj[1][3])
+write(jj[2][3])
+
+# copy on jagged array element
+let cc = []
+cc.push([5,6,7])
+let c2 = cc[1].copy()
+c2.push(8)
+write(cc[1].length)
+write(c2.length)

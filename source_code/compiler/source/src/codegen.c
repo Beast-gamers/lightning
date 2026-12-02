@@ -1445,6 +1445,36 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         /* for-each: iterate over array elements (0-based internal order) */
         static int fe_id = 0;
         int id = fe_id++;
+        if (node->var_type == TYPE_ARRAY || node->array_elem_type == TYPE_ARRAY) {
+            /* Jagged: unbox ah handle into data/len/cap, rebox after body */
+            pad(out, indent + 1);
+            fprintf(out, "_ltng_at_push_frame();\n");
+            pad(out, indent + 1);
+            fprintf(out, "int %s_len = 0;\n", var);
+            pad(out, indent + 1);
+            fprintf(out, "int %s_cap = 0;\n", var);
+            pad(out, indent + 1);
+            fprintf(out, "char **%s_data = _ltng_arr_new(1);\n", var);
+            pad(out, indent + 1);
+            fprintf(out, "_ltng_at_track(&%s_data, &%s_len, &%s_cap);\n", var, var, var);
+            pad(out, indent + 1);
+            fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s_len; __fe_i%d++) {\n", id, id, start, id);
+            pad(out, indent + 2);
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s_data[__fe_i%d]); %s_len=0; if (__ah) { _ltng_arr_copy(__ah->d, &%s_data, &%s_len, &%s_cap, __ah->len); } else { /* not ah: clear */ for(int _k=0;_k<%s_cap;_k++){ if(%s_data[_k]){ _ltng_elem_release(%s_data[_k]); free(%s_data[_k]); %s_data[_k]=NULL; } } %s_len=0; } }\n",
+                start, id, var, var, var, var, var, var, var, var, var, var);
+            if (node->body) emit_block(out, node->body, table, indent + 2);
+            pad(out, indent + 2);
+            fprintf(out, "{ _ltng_ah *__nah = _ltng_ah_new_copy(%s_data, %s_len, %s_cap); char *__nb = _ltng_ds_fmt(\"__ltng_ah:%%llu\", (unsigned long long)(uintptr_t)__nah); char *__old = %s_data[__fe_i%d]; if(__old){ _ltng_elem_release(__old); free(__old); } %s_data[__fe_i%d] = __nb; }\n",
+                var, var, var, start, id, start, id);
+            pad(out, indent + 1);
+            fprintf(out, "}\n");
+            pad(out, indent + 1);
+            fprintf(out, "_ltng_at_pop_frame();\n");
+            pad(out, indent);
+            fprintf(out, "}\n");
+            if (g_loop_depth > 0) g_loop_depth--;
+            return;
+        }
         pad(out, indent + 1);
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", var);
         pad(out, indent + 1);

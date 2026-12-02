@@ -5166,8 +5166,13 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         }
         scope_init(loop_scope, table, 0);
         VarType loop_vt = elem_vt;
-        if (loop_vt == TYPE_ARRAY || loop_vt == TYPE_OBJECT) loop_vt = TYPE_NULL;
-        if (loop_vt != TYPE_STRING && loop_vt != TYPE_NULL)
+        if (loop_vt == TYPE_OBJECT) loop_vt = TYPE_NULL;
+        /* ARRAY elem: keep as TYPE_ARRAY so array ops work; codegen unboxes/reboxes ah handles */
+        if (loop_vt == TYPE_ARRAY) {
+            symbol_table_add(loop_scope, mangled, TYPE_ARRAY);
+            symbol_table_set_array_dims(loop_scope, mangled, 1, (int[]){0});
+            symbol_table_set_array_elem_type(loop_scope, mangled, TYPE_NULL);
+        } else if (loop_vt != TYPE_STRING && loop_vt != TYPE_NULL)
             symbol_table_add(loop_scope, mangled, loop_vt);
         else
             symbol_table_add_local(loop_scope, mangled, loop_vt);
@@ -5176,6 +5181,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         ASTNode *node = create_node(NODE_FOR, cname, "");
     node->line = kw.line; node->col = kw.col;
         node->var_type = loop_vt;
+        node->array_elem_type = elem_vt; /* preserve source elem type for codegen (jagged ah unbox) */
         { free(node->for_var); node->for_var = ltng_strdup(var_tok.value); }
         { free(node->for_start); node->for_start = ltng_strdup(acname); }
         node->for_step_op = 'E';
