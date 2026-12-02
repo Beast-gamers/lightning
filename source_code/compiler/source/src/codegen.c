@@ -752,7 +752,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             fprintf(out, "char **%s = NULL;\n", arrname);
             pad(out, indent);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); _ltng_ah_free(__ah); } }\n",
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); } }\n",
                 node->value, arrname, node->name, node->name);
             pad(out, indent);
             fprintf(out, "_ltng_at_track(&%s, &%s_len, &%s_cap);\n", arrname, node->name, node->name);
@@ -1088,7 +1088,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             fprintf(out, "%s_len = 0;\n", node->name);
             pad(out, indent);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); _ltng_ah_free(__ah); } }\n",
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); } }\n",
                 node->value, arrname, node->name, node->name);
             free(arrname);
             return;
@@ -2397,7 +2397,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     pad(out, indent);
                     fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(");
                     emit_call_expr(out, node);
-                    fprintf(out, "); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s_len,&%s_cap,__ah->len); _ltng_ah_free(__ah); } }\n",
+                    fprintf(out, "); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s_len,&%s_cap,__ah->len); } }\n",
                         arrname, node->args->value, node->args->value);
                     free(arrname);
                 } else {

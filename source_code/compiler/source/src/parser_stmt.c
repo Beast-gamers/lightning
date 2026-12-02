@@ -8374,6 +8374,23 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
         }
         lexer->current = saved;
     }
+    if (token.type == TOKEN_IDENT) {
+        int saved2 = lexer->current;
+        Token t = lexer_next(lexer);
+        Token t2 = lexer_peek(lexer);
+        if (t2.type == TOKEN_LBRACKET) {
+            /* Parse indexed expression like a[1].push(3) as statement */
+            lexer->current = saved2;
+            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+            VarType et = collect_expression(lexer, table, &expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+            ASTNode *node = create_node(NODE_CALL, "", expr);
+            node->is_expr = 1;
+            node->var_type = et;
+            emit(node);
+            return;
+        }
+        lexer->current = saved2;
+    }
     if (token.type == TOKEN_WRITE) {
         parse_write(lexer, table);
     } else if (token.type == TOKEN_READ) {

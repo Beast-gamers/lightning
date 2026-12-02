@@ -9,7 +9,8 @@
 - **Array element ownership**: added `_ltng_elem_release/_ltng_elem_deepcopy`; arr set/insert/copy/slice deep-copy objh/ah handles and overwrite/remove/free release underlying handles to reduce leaks/UAF. `objh_free/objh_set/objh_copy` recursively release/deep-copy nested handle values; set paths copy-before-release to avoid self-assignment UAF.
 - **UDM dispatch on array/object handles**: `arr[i].method(...)` dispatches to known base-param UDMs for 1D array-element objh and dynamic fallback paths; for-in objh elements can call UDMs.
 - **Jagged for-in element as array var**: for-in over arrays with ARRAY elem type now unboxes/reboxes ah handles into real array data/len/cap so element array ops (push/copy/slice/length/indexing) work and mutations write back.
-- **Array methods on array elements**: `arr[i].copy()/slice()/length` supported on 1D indexed ah/objh elements (no accidental free of source ah).
+- **Array methods on array elements**: `arr[i].copy()/slice()/length` and mutating methods (`push/pop/insert/remove/sort/reverse/contains/index_of`) supported on 1D indexed ah elements with write-back; statement-form `a[i].push(...)` supported.
+- **Ah unbox read safety**: removed live-handle frees from read-only ah unbox paths in parser/codegen to prevent corruption of stored array/object handles; `let b = a[1]` copies jagged element safely.
 
 ### Tests
 - Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
