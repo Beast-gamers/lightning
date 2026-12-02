@@ -2890,25 +2890,112 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     CE_SNPRINTF_ADD("int __i0 = (int)(%s); __i0 = __i0 > 0 ? __i0 - 1 : __i0 + (%s); if (__i0 < 0 || __i0 >= %s) __i0 = %s; ", index_exprs[0], lenname, lenname, lenname);
                                     CE_SNPRINTF_ADD("const char *__av0 = _ltng_arr_get(%s, %s, __i0); ", arrname, lenname);
                                     CE_SNPRINTF_ADD("char *__cur = _ltng_ds_new(__av0 ? __av0 : \"\"); ");
+                                    /* save last-level ah/index for write-back */
                                     for (int d = 1; d < index_count; d++) {
-                                        CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); ", d);
-                                        CE_SNPRINTF_ADD("if (__ah%d) { int __ii = (int)(%s); __ii = __ii > 0 ? __ii - 1 : __ii + (__ah%d->len); if (__ii < 0 || __ii >= __ah%d->len) __ii = -1; ", d, index_exprs[d], d, d);
-                                        CE_SNPRINTF_ADD("if (__ii >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii)); ", d, d);
-                                        CE_SNPRINTF_ADD("} ");
+                                        CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); int __ii%d = -1; ", d, d);
+                                        CE_SNPRINTF_ADD("if (__ah%d) { __ii%d = (int)(%s); __ii%d = __ii%d > 0 ? __ii%d - 1 : __ii%d + (__ah%d->len); if (__ii%d < 0 || __ii%d >= __ah%d->len) __ii%d = -1; ", d, d, index_exprs[d], d, d, d, d, d, d, d, d, d);
+                                        CE_SNPRINTF_ADD("if (__ii%d >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii%d)); } ", d, d, d, d);
                                     }
                                     Token _dot_after2 = lexer_peek(lexer);
-                                    if (_dot_after2.type == TOKEN_DOT) {
+                                    int _mut_method = 0; char _mmname[128] = "";
+                                    if (_dot_after2.type == TOKEN_DOT && lexer->current+1 < lexer->count) {
+                                        Token _mt2 = lexer->tokens[lexer->current+1];
+                                        Token _mp2 = (lexer->current+2 < lexer->count) ? lexer->tokens[lexer->current+2] : _mt2;
+                                        if (_mt2.type==TOKEN_IDENT||token_is_name(_mt2)) {
+                                            strncpy(_mmname, _mt2.value, 127); _mmname[127]=0;
+                                            if (_mp2.type==TOKEN_LPAREN && (strcmp(_mmname,"push")==0||strcmp(_mmname,"pop")==0||strcmp(_mmname,"insert")==0||strcmp(_mmname,"remove")==0||strcmp(_mmname,"sort")==0||strcmp(_mmname,"reverse")==0||strcmp(_mmname,"contains")==0||strcmp(_mmname,"index_of")==0||strcmp(_mmname,"copy")==0||strcmp(_mmname,"slice")==0))
+                                                _mut_method = 1;
+                                            else if (strcmp(_mmname,"length")==0 && _mp2.type!=TOKEN_LPAREN)
+                                                _mut_method = 2;
+                                        }
+                                    }
+                                                                        if (_mut_method && index_count >= 2) {
+                                        /* N-level: a[i]...[k].method() with write-back */
+                                        lexer_next(lexer); /* . */ lexer_next(lexer); /* method */
+                                        char *_a0=NULL,*_a1=NULL; VarType _at0=TYPE_NULL,_at1=TYPE_NULL;
+                                        if (_mut_method == 2) {
+                                            CE_SNPRINTF_ADD("_ltng_ah *__lah=_ltng_ah_unbox(__cur); int __rlen=__lah?__lah->len:0; free(__cur); __rlen; })");
+                                            result_type = TYPE_INT; array_access_used=1; free(arrname); free(lenname); goto _arr_method_result_done;
+                                        }
+                                        lexer_next(lexer); /* ( */
+                                        if (strcmp(_mmname,"push")==0||strcmp(_mmname,"remove")==0||strcmp(_mmname,"contains")==0||strcmp(_mmname,"index_of")==0) { _a0=(char*)malloc(65536); if(_a0)_a0[0]=0; _at0=collect_expression(lexer,table,&_a0,&(int){65536},1,0,NULL,NULL,NULL,NULL); }
+                                        else if (strcmp(_mmname,"pop")==0) { if(lexer_peek(lexer).type!=TOKEN_RPAREN){_a0=(char*)malloc(65536); if(_a0)_a0[0]=0; _at0=collect_expression(lexer,table,&_a0,&(int){65536},1,0,NULL,NULL,NULL,NULL);} }
+                                        else if (strcmp(_mmname,"insert")==0) { _a0=(char*)malloc(65536); if(_a0)_a0[0]=0; _at0=collect_expression(lexer,table,&_a0,&(int){65536},1,1,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer); _a1=(char*)malloc(65536); if(_a1)_a1[0]=0; _at1=collect_expression(lexer,table,&_a1,&(int){65536},1,0,NULL,NULL,NULL,NULL); }
+                                        else if (strcmp(_mmname,"slice")==0) { _a0=(char*)malloc(65536); if(_a0)_a0[0]=0; _at0=collect_expression(lexer,table,&_a0,&(int){65536},1,1,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer); _a1=(char*)malloc(65536); if(_a1)_a1[0]=0; _at1=collect_expression(lexer,table,&_a1,&(int){65536},1,0,NULL,NULL,NULL,NULL); }
+                                        if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
+                                        CE_SNPRINTF_ADD("_ltng_ah *__lah=_ltng_ah_unbox(__cur); char *__rv=_ltng_ds_new(\"\"); ");
+                                        if (strcmp(_mmname,"copy")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ _ltng_ah *__nc=_ltng_ah_new_copy(__lah->d,__lah->len,__lah->cap); _ltng_ds_setfmt(&__rv,\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__nc); } ");
+                                            result_type = TYPE_ARRAY;
+                                        } else if (strcmp(_mmname,"slice")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ int __s=(int)(%s); int __e=(int)(%s); int __sl=__lah->len; char **__dd=NULL; int __dl=0,__dc=0; _ltng_arr_slice(__lah->d,__sl,__s,__e,&__dd,&__dl,&__dc); _ltng_ah *__nc=_ltng_ah_new_copy(__dd,__dl,__dc); _ltng_arr_free(__dd,__dl); _ltng_ds_setfmt(&__rv,\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__nc); } ", _a0?_a0:"0", _a1?_a1:"0");
+                                            result_type = TYPE_ARRAY;
+                                        } else if (strcmp(_mmname,"length")==0) {
+                                            CE_SNPRINTF_ADD("_ltng_ds_free(__rv); __rv=NULL; int __rlen=__lah?__lah->len:0; free(__cur); __rlen; })");
+                                            result_type = TYPE_INT; array_access_used=1; free(_a0); free(_a1); free(arrname); free(lenname); goto _arr_method_result_done;
+                                        } else if (strcmp(_mmname,"push")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ char *__pv=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&__lah->d,&__lah->len,&__lah->cap,__pv); _ltng_ds_set(&__rv,__pv); free(__pv); } ", (_at0==TYPE_INT?"%lld":_at0==TYPE_FLOAT?"%g":"%s"), (_at0==TYPE_INT?"(long long)":_at0==TYPE_FLOAT?"(double)":""), _a0?_a0:"\"\"");
+                                            result_type = TYPE_STRING;
+                                        } else if (strcmp(_mmname,"pop")==0) {
+                                            if (_a0) CE_SNPRINTF_ADD("if(__lah){ char *__pv=_ltng_arr_pop_index(__lah->d,&__lah->len,(int)(%s)); _ltng_ds_set(&__rv,__pv); } ", _a0);
+                                            else CE_SNPRINTF_ADD("if(__lah){ char *__pv=_ltng_arr_pop(__lah->d,&__lah->len); _ltng_ds_set(&__rv,__pv); } ");
+                                            result_type = TYPE_STRING;
+                                        } else if (strcmp(_mmname,"sort")==0||strcmp(_mmname,"reverse")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ %s(__lah->d,__lah->len); } ", strcmp(_mmname,"sort")==0?"_ltng_arr_sort":"_ltng_arr_reverse");
+                                            result_type = TYPE_NULL;
+                                        } else if (strcmp(_mmname,"contains")==0) {
+                                            CE_SNPRINTF_ADD("int __cr=0; if(__lah){ char *__cv=_ltng_ds_fmt(\"%s\",%s(%s)); __cr=_ltng_arr_contains(__lah->d,__lah->len,__cv); free(__cv);} _ltng_ds_free(__rv); __rv=NULL; free(__cur); ", (_at0==TYPE_INT?"%lld":_at0==TYPE_FLOAT?"%g":"%s"), (_at0==TYPE_INT?"(long long)":_at0==TYPE_FLOAT?"(double)":""), _a0?_a0:"\"\"");
+                                            /* write-back chain before returning int */
+                                            { int _ld = index_count - 1;
+                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0){ char *__nb=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__lah); char *__old=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__old)==__lah){ if(__old) free(__old); __ah%d->d[__ii%d]=__nb; } else { if(__old){ _ltng_elem_release(__old); free(__old);} __ah%d->d[__ii%d]=__nb; } } ", _ld,_ld,_ld,_ld,_ld,_ld,_ld,_ld);
+                                              for (int _wb = _ld; _wb >= 2; _wb--) {
+                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
+                                              }
+                                              CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } __cr; })", arrname, arrname, arrname);
+                                            }
+                                            result_type = TYPE_BOOL; array_access_used=1; free(_a0); free(_a1); free(arrname); free(lenname); goto _arr_method_result_done;
+                                        } else if (strcmp(_mmname,"index_of")==0) {
+                                            CE_SNPRINTF_ADD("int __ir=0; if(__lah){ char *__cv=_ltng_ds_fmt(\"%s\",%s(%s)); __ir=_ltng_arr_index_of(__lah->d,__lah->len,__cv); free(__cv);} _ltng_ds_free(__rv); __rv=NULL; free(__cur); ", (_at0==TYPE_INT?"%lld":_at0==TYPE_FLOAT?"%g":"%s"), (_at0==TYPE_INT?"(long long)":_at0==TYPE_FLOAT?"(double)":""), _a0?_a0:"\"\"");
+                                            { int _ld = index_count - 1;
+                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0){ char *__nb=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__lah); char *__old=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__old)==__lah){ if(__old) free(__old); __ah%d->d[__ii%d]=__nb; } else { if(__old){ _ltng_elem_release(__old); free(__old);} __ah%d->d[__ii%d]=__nb; } } ", _ld,_ld,_ld,_ld,_ld,_ld,_ld,_ld);
+                                              for (int _wb = _ld; _wb >= 2; _wb--) {
+                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
+                                              }
+                                              CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } __ir; })", arrname, arrname, arrname);
+                                            }
+                                            result_type = TYPE_INT; array_access_used=1; free(_a0); free(_a1); free(arrname); free(lenname); goto _arr_method_result_done;
+                                        } else if (strcmp(_mmname,"insert")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ char *__iv=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&__lah->d,&__lah->len,&__lah->cap,(int)(%s),__iv); _ltng_ds_set(&__rv,__iv); free(__iv); } ", (_at1==TYPE_INT?"%lld":_at1==TYPE_FLOAT?"%g":"%s"), (_at1==TYPE_INT?"(long long)":_at1==TYPE_FLOAT?"(double)":""), _a1?_a1:"\"\"", _a0?_a0:"0");
+                                            result_type = TYPE_STRING;
+                                        } else if (strcmp(_mmname,"remove")==0) {
+                                            CE_SNPRINTF_ADD("if(__lah){ char *__pv=_ltng_arr_pop_index(__lah->d,&__lah->len,(int)(%s)); _ltng_ds_set(&__rv,__pv); } ", _a0?_a0:"0");
+                                            result_type = TYPE_STRING;
+                                        }
+                                        /* write-back chain for mutating methods that return string/array */
+                                        { int _ld = index_count - 1;
+                                          CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0){ char *__nb=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__lah); char *__old=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__old)==__lah){ if(__old) free(__old); __ah%d->d[__ii%d]=__nb; } else { if(__old){ _ltng_elem_release(__old); free(__old);} __ah%d->d[__ii%d]=__nb; } } ", _ld,_ld,_ld,_ld,_ld,_ld,_ld,_ld);
+                                          for (int _wb = _ld; _wb >= 2; _wb--) {
+                                              CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
+                                          }
+                                          CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } ", arrname, arrname, arrname);
+                                        }
+                                        CE_SNPRINTF_ADD("free(__cur); _ltng_arena_push(__rv); })");
+                                        array_access_used = 1; free(_a0); free(_a1); free(arrname); free(lenname);
+                                    } else if (_dot_after2.type == TOKEN_DOT) {
                                         lexer_next(lexer);
                                         Token _fld2 = lexer_peek(lexer);
                                         char _fldname2[128] = "";
                                         if (_fld2.type == TOKEN_IDENT) { strncpy(_fldname2, _fld2.value, 127); _fldname2[127]=0; lexer_next(lexer); }
                                         CE_SNPRINTF_ADD("char *__r = _ltng_objh_unbox(__cur) ? _ltng_objh_field(__cur,\"%s\") : _ltng_str(__cur?__cur:\"\"); free(__cur); __r; })", _fldname2);
+                                        result_type = TYPE_STRING;
+                                        array_access_used = 1;
+                                        free(arrname); free(lenname);
                                     } else {
                                         CE_SNPRINTF_ADD("_ltng_arena_push(__cur); })");
+                                        result_type = TYPE_STRING;
+                                        array_access_used = 1;
+                                        free(arrname); free(lenname);
                                     }
-                                    result_type = TYPE_STRING;
-                                    array_access_used = 1;
-                                    free(arrname); free(lenname);
                                 } else {
                                     char *errmsg = _ltng_cfmt("Array '%s' has %d dimension(s) but %d index(es) were given", tok.value, dim_count, index_count);
                                     error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");

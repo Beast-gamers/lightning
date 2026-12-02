@@ -91,3 +91,24 @@ let sb = "init"
 set sb = sa[1]
 write(sb[1])
 write(sb[2])
+
+# 2-level chained mutating write-back
+let chain = []
+let inner1 = []
+inner1.push([1,2])
+inner1.push([3,4])
+chain.push(inner1)
+chain[1][1].push(9)
+write(chain[1][1][3])
+chain[1][2].pop()
+write(chain[1][2].length)
+
+# 3-level chained mutating write-back
+let a3 = []
+let b3 = []
+let c3 = []
+c3.push([1,2])
+b3.push(c3)
+a3.push(b3)
+a3[1][1][1].push(3)
+write(a3[1][1][1][3])
