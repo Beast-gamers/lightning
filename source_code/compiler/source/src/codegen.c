@@ -841,7 +841,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             fprintf(out, "_ltng_locals_track(%s);\n", node->name);
         }
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
-        if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT ||
+        if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
                    is_add_sn) {
             pad(out, indent);
             fprintf(out, "_ltng_ds_set(&%s, %s);\n", node->name, node->value);
@@ -1149,7 +1149,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
     }
     if (node->is_expr) {
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
-        if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT ||
+        if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
                    is_add_sn) {
             pad(out, indent);
             fprintf(out, "_ltng_ds_set(&%s, %s);\n",
@@ -1198,7 +1198,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                 }
             }
         }
-    } else if ((node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR) && has_interpolation(node->value)) {
+    } else if ((node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_NULL) && has_interpolation(node->value)) {
         codegen_assign_interpolated(out, node->name, node->value, indent);
     } else {
         pad(out, indent);
@@ -1933,7 +1933,7 @@ static void emit_return_value(FILE *out, ASTNode *node, const char *target, int 
         }
     }
     int bare_call = (node->fs_sc == 1);
-    if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT ||
+    if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
         node->var_type == TYPE_ARRAY || node->var_type == TYPE_NULL ||
         strstr(node->value, "_ltng_add_sn") == node->value) {
         pad(out, indent);

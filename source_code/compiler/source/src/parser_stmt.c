@@ -1934,6 +1934,43 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
 }
 
 
+/* Heuristic lookahead: will this var be set to an array later in same scope? */
+static int var_set_to_array_later(Lexer *lexer, SymbolTable *table, const char *name) {
+    int depth = 0;
+    int i = lexer->current;
+    while (i < lexer->count) {
+        Token t = lexer->tokens[i];
+        if (t.type == TOKEN_LBRACE) { depth++; i++; continue; }
+        if (t.type == TOKEN_RBRACE) { if (depth == 0) break; depth--; i++; continue; }
+        if (depth == 0 && t.type == TOKEN_SET) {
+            Token n = (i+1 < lexer->count) ? lexer->tokens[i+1] : t;
+            Token eq = (i+2 < lexer->count) ? lexer->tokens[i+2] : t;
+            if (n.type == TOKEN_IDENT && strcmp(n.value, name) == 0 && eq.type == TOKEN_EQUALS) {
+                Token rhs = (i+3 < lexer->count) ? lexer->tokens[i+3] : t;
+                if (rhs.type == TOKEN_LBRACKET) return 1; /* [ ... ] */
+                if (rhs.type == TOKEN_IDENT) {
+                    char *rm = mangle_name_alloc(rhs.value);
+                    if (symbol_table_has(table, rm) && symbol_table_get(table, rm) == TYPE_ARRAY) {
+                        Token after = (i+4 < lexer->count) ? lexer->tokens[i+4] : t;
+                        if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_DOT || after.type == TOKEN_LBRACKET) { free(rm); return 1; }
+                    }
+                    /* arr[i] on jagged array */
+                    if (symbol_table_has(table, rm) && symbol_table_get(table, rm) == TYPE_ARRAY) {
+                        Token after = (i+4 < lexer->count) ? lexer->tokens[i+4] : t;
+                        if (after.type == TOKEN_LBRACKET) {
+                            VarType et = symbol_table_get_array_elem_type(table, rm);
+                            if (et == TYPE_ARRAY) { free(rm); return 1; }
+                        }
+                    }
+                    free(rm);
+                }
+            }
+        }
+        i++;
+    }
+    return 0;
+}
+
 void parse_let(Lexer *lexer, SymbolTable *table) {
     Token let_tok = lexer_next(lexer);
 
@@ -4424,20 +4461,14 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         return;
                     {
                         VarType _prev = symbol_table_get(table, mangled);
-                        if (vtype == TYPE_ARRAY && (_prev == TYPE_NULL || _prev == TYPE_STRING)) {
-                            /* Keep dynamic char* slot: store ah handle string */
-                            symbol_table_update(table, mangled, _prev);
+                        if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
+                            /* All scalars are char* slots in C; promote to TYPE_NULL to hold ah handle */
+                            symbol_table_update(table, mangled, TYPE_NULL);
                             ASTNode *node = create_node(NODE_SET, cname, expr);
-                            node->var_type = _prev;
+                            node->var_type = TYPE_NULL;
                             node->is_expr = 1;
                             node->is_default = 1; /* sole call result */
                             emit(node);
-                            return;
-                        }
-                        if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
-                            error_state_add(parser_errors, set_tok.line, set_tok.col,
-                                "Cannot change non-array scalar variable to array via set; use a dynamic var (let b = \"\" or let b = []) or declare a new array variable");
-                            skip_to_newline(lexer);
                             return;
                         }
                     }
@@ -4456,19 +4487,13 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 return;
             {
                 VarType _prev = symbol_table_get(table, mangled);
-                if (vtype == TYPE_ARRAY && (_prev == TYPE_NULL || _prev == TYPE_STRING)) {
-                    /* Keep dynamic char* slot: store ah handle string */
-                    symbol_table_update(table, mangled, _prev);
+                if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
+                    /* All scalars are char* slots in C; promote to TYPE_NULL to hold ah handle */
+                    symbol_table_update(table, mangled, TYPE_NULL);
                     ASTNode *node = create_node(NODE_SET, cname, expr);
-                    node->var_type = _prev;
+                    node->var_type = TYPE_NULL;
                     node->is_expr = 1;
                     emit(node);
-                    return;
-                }
-                if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
-                    error_state_add(parser_errors, set_tok.line, set_tok.col,
-                        "Cannot change non-array scalar variable to array via set; use a dynamic var (let b = \"\" or let b = []) or declare a new array variable");
-                    skip_to_newline(lexer);
                     return;
                 }
             }

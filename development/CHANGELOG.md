@@ -13,7 +13,7 @@
 - **Ah unbox read safety**: removed live-handle frees from read-only ah unbox paths in parser/codegen to prevent corruption of stored array/object handles; `let b = a[1]` copies jagged element safely.
 - **Dynamic array-handle vars**: `set b = a[1]` allowed for TYPE_NULL/TYPE_STRING vars by storing ah handle in char* slot; dynamic ah indexing/field read supported on such vars.
 - **N-level chained mutating write-back**: `a[i]...[k].method(...)` on jagged ah chains supports mutating/read array methods with compile-time unrolled write-back up the chain.
-- **Item 18 scope note**: non-char* scalar-to-array set is an architectural storage-layout constraint (clear error + workaround); remaining work is hardening/dispatch breadth beyond core item 18.
+- **Scalar-to-array promotion**: any scalar var (int/float/bool/string/null) can be set to an array handle (`set b = a[1]`) by promoting to a dynamic char* slot; runtime scalars are char*-backed in C codegen. Valgrind/UBSan clean on phase5 jagged/objects.
 
 ### Tests
 - Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
