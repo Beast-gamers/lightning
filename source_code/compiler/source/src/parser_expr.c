@@ -2989,6 +2989,42 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             }
                             for (int _ie=0; _ie<index_count; _ie++) free(index_exprs[_ie]);
                             free(index_exprs);
+                        } else if (vt == TYPE_NULL || vt == TYPE_STRING) {
+                            /* Dynamic: var may hold ah handle string */
+                            int idx_cap_ie = 4, index_count = 0;
+                            char **index_exprs = (char**)malloc(idx_cap_ie * sizeof(char*));
+                            int index_error = 0;
+                            Token nxt = lexer_peek(lexer);
+                            while (nxt.type == TOKEN_LBRACKET) {
+                                lexer_next(lexer);
+                                if (index_count >= idx_cap_ie) { int nc=idx_cap_ie*2; char **nb=(char**)realloc(index_exprs,nc*sizeof(char*)); if(!nb){index_error=1;break;} index_exprs=nb; idx_cap_ie=nc; }
+                                index_exprs[index_count] = (char*)malloc(65536); if(!index_exprs[index_count]){index_error=1;break;} index_exprs[index_count][0]=0;
+                                collect_expression(lexer, table, &index_exprs[index_count], &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                                if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer); else { index_error=1; break; }
+                                index_count++;
+                                nxt = lexer_peek(lexer);
+                            }
+                            if (!index_error && index_count > 0) {
+                                char *mname = mangle_name_alloc(tok.value);
+                                CE_SNPRINTF_ADD("({ char *__cur=_ltng_ds_new(%s?%s:\"\"\"); ", mname, mname);
+                                for (int d=0; d<index_count; d++) {
+                                    CE_SNPRINTF_ADD("_ltng_ah *__ah%d=_ltng_ah_unbox(__cur); free(__cur); __cur=_ltng_ds_new(\"\"\"); if(__ah%d){ int __ii=(int)(%s); __ii=__ii>0?__ii-1:__ii+__ah%d->len; if(__ii>=0&&__ii<__ah%d->len) _ltng_ds_set(&__cur,_ltng_arr_get(__ah%d->d,__ah%d->len,__ii)); } ", d,d,index_exprs[d],d,d,d,d,d);
+                                }
+                                Token _dafter = lexer_peek(lexer);
+                                if (_dafter.type == TOKEN_DOT) {
+                                    lexer_next(lexer);
+                                    Token _fld2 = lexer_peek(lexer);
+                                    char _fn2[128]=""; if(_fld2.type==TOKEN_IDENT){strncpy(_fn2,_fld2.value,127);_fn2[127]=0;lexer_next(lexer);} 
+                                    CE_SNPRINTF_ADD("char *__r=_ltng_objh_unbox(__cur)?_ltng_objh_field(__cur,\"%s\"):_ltng_str(__cur?__cur:\"\"); free(__cur); _ltng_arena_push(__r); })", _fn2);
+                                } else {
+                                    CE_SNPRINTF_ADD("_ltng_arena_push(__cur); })");
+                                }
+                                result_type = TYPE_STRING;
+                                array_access_used = 1;
+                                free(mname);
+                            } else { CE_SNPRINTF_ADD("0"); }
+                            for (int _ie=0; _ie<index_count; _ie++) free(index_exprs[_ie]);
+                            free(index_exprs);
                         } else {
                             char *errmsg = _ltng_cfmt("Variable '%s' is not an array", tok.value);
                             error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");

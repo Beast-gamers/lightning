@@ -83,3 +83,11 @@ let cp = src[1]
 cp.push(30)
 write(src[1].length)
 write(cp.length)
+
+# set dynamic/string var to array element (ah handle in char* slot)
+let sa = []
+sa.push([7,8])
+let sb = "init"
+set sb = sa[1]
+write(sb[1])
+write(sb[2])

@@ -4424,7 +4424,17 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         return;
                     {
                         VarType _prev = symbol_table_get(table, mangled);
-                        if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY && _prev != TYPE_NULL) {
+                        if (vtype == TYPE_ARRAY && (_prev == TYPE_NULL || _prev == TYPE_STRING)) {
+                            /* Keep dynamic char* slot: store ah handle string */
+                            symbol_table_update(table, mangled, _prev);
+                            ASTNode *node = create_node(NODE_SET, cname, expr);
+                            node->var_type = _prev;
+                            node->is_expr = 1;
+                            node->is_default = 1; /* sole call result */
+                            emit(node);
+                            return;
+                        }
+                        if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
                             error_state_add(parser_errors, set_tok.line, set_tok.col,
                                 "Cannot change non-array variable to array via set; declare a new array variable instead");
                             skip_to_newline(lexer);
@@ -4446,7 +4456,16 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 return;
             {
                 VarType _prev = symbol_table_get(table, mangled);
-                if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY && _prev != TYPE_NULL) {
+                if (vtype == TYPE_ARRAY && (_prev == TYPE_NULL || _prev == TYPE_STRING)) {
+                    /* Keep dynamic char* slot: store ah handle string */
+                    symbol_table_update(table, mangled, _prev);
+                    ASTNode *node = create_node(NODE_SET, cname, expr);
+                    node->var_type = _prev;
+                    node->is_expr = 1;
+                    emit(node);
+                    return;
+                }
+                if (vtype == TYPE_ARRAY && _prev != TYPE_ARRAY) {
                     error_state_add(parser_errors, set_tok.line, set_tok.col,
                         "Cannot change non-array variable to array via set; declare a new array variable instead");
                     skip_to_newline(lexer);
