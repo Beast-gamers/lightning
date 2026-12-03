@@ -2474,9 +2474,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             }
                                             if (!_chain_err) {
                                                 /* Capture final result, free temp array copy, return result */
-                                                CE_SNPRINTF_ADD(
-                                                    "({ %schar *__fres = (char *)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __fres; })",
-                                                    _chain_prefix, _final_expr);
+                                                { int _fres_ap = (strstr(_final_expr, "_ltng_ah_pack(") == NULL && strstr(_final_expr, "_ltng_arena_push(") == NULL);
+                                                CE_SNPRINTF_ADD(_fres_ap
+                                                    ? "({ %schar *__fres = (char *)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); _ltng_arena_push_once(__fres); })"
+                                                    : "({ %schar *__fres = (char *)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __fres; })",
+                                                    _chain_prefix, _final_expr); }
                                                 /* result_type already set by last method */
                                             } else {
                                                 /* On error, still emit cleanup if possible */
@@ -2667,9 +2669,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                 BUF_SET(&_final_expr, &_final_expr_cap, "_ltng_ah_pack(__td, __tl, __tc)");
                                                 _result_is_array = 1;
                                             }
-                                            CE_SNPRINTF_ADD(
-                                                "({ %schar *__fres=(char*)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __fres; })",
-                                                _chain_prefix, _final_expr);
+                                            { int _fres_ap = (strstr(_final_expr, "_ltng_ah_pack(") == NULL && strstr(_final_expr, "_ltng_arena_push(") == NULL);
+                                            CE_SNPRINTF_ADD(_fres_ap
+                                                ? "({ %schar *__fres=(char*)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); _ltng_arena_push_once(__fres); })"
+                                                : "({ %schar *__fres=(char*)(%s); for(int _fi=0;_fi<__tl;_fi++){if(__td[_fi])free(__td[_fi]);} free(__td); __fres; })",
+                                                _chain_prefix, _final_expr); }
                                             result_type = _result_is_array ? TYPE_ARRAY : TYPE_STRING;
                                             free(arrname); free(lenname); free(capname); goto _arr_method_result_done;
                                         }
@@ -3687,10 +3691,16 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     CE_SNPRINTF_ADD("0");
                                     result_type = TYPE_STRING;
                                 } else if (_pg_scalar) {
-                                    CE_SNPRINTF_ADD("({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); __pgf; })", _prefix, _pg_final, _tl, _td, _td, _td, _ah, _ahsrc);
+                                    { int _pg_ap = (strstr(_pg_final, "_ltng_ah_pack(") == NULL && strstr(_pg_final, "_ltng_arena_push(") == NULL);
+                                    CE_SNPRINTF_ADD(_pg_ap
+                                        ? "({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); _ltng_arena_push_once(__pgf); })"
+                                        : "({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); __pgf; })", _prefix, _pg_final, _tl, _td, _td, _td, _ah, _ahsrc); }
                                     result_type = TYPE_STRING;
                                 } else {
-                                    CE_SNPRINTF_ADD("({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); __pgf; })", _prefix, _pg_final, _tl, _td, _td, _td, _ah, _ahsrc);
+                                    { int _pg_ap = (strstr(_pg_final, "_ltng_ah_pack(") == NULL && strstr(_pg_final, "_ltng_arena_push(") == NULL);
+                                    CE_SNPRINTF_ADD(_pg_ap
+                                        ? "({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); _ltng_arena_push_once(__pgf); })"
+                                        : "({ %schar *__pgf=(char*)(%s); for(int _i=0;_i<%s;_i++){if(%s[_i])free(%s[_i]);} free(%s); _ltng_ah_free(%s); free(%s); __pgf; })", _prefix, _pg_final, _tl, _td, _td, _td, _ah, _ahsrc); }
                                     result_type = TYPE_ARRAY;
                                 }
                                 free(_prefix); free(_pg_final); free(_ahsrc); free(_ah); free(_td); free(_tl); free(_tc);

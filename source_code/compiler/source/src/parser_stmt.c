@@ -1396,7 +1396,10 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                 }
                 if (chain_err) { SNPRINTF_FULL(*cexpr, "%s", "\"\""); free(prefix); free(final_expr); }
                 else {
-                    char *buf = _ltng_cfmt("({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); __fres%d; })",
+                    int _fres_ap = (strstr(final_expr, "_ltng_ah_pack(") == NULL && strstr(final_expr, "_ltng_arena_push(") == NULL);
+                    char *buf = _ltng_cfmt(_fres_ap
+                        ? "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); _ltng_arena_push_once(__fres%d); })"
+                        : "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); __fres%d; })",
                         prefix,aid,final_expr,aid,aid,aid,aid,aid,aid,aid);
                     if(buf){ SNPRINTF_FULL(*cexpr, "%s", buf); free(buf); }
                     else SNPRINTF_FULL(*cexpr, "%s", "");
