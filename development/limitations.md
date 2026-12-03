@@ -101,7 +101,7 @@ These limitations were identified in the initial audit and remain relevant acros
 
 ### Implemented (relevant context)
 - Dynamic array storage (`char **data`, `len`, `cap`) with runtime helpers and growth/reallocation.
-- Core APIs: indexing get/set, `length`, `push`, `pop`/`pop(index)`, `insert`, `remove`, `contains`, `index_of`, `sort`, `reverse`.
+- Core APIs: indexing get/set, `length`, `push`, `pop`/`pop(index)`, `insert`, `remove`, `contains`, `indexof`, `sort`, `reverse`.
 - Copy/slice/assignment in `let` and `set` forms: `let/set b = a`, `let/set b = a.copy()`, `let/set b = a.slice(start,end)`.
 - For-each iteration: `for (x in arr) { ... }` (plus index-based iteration).
 - Indexing semantics preserved: 1-based positive, negative-from-end, index `0` invalid, out-of-bounds/invalid reads return empty string.
@@ -122,7 +122,7 @@ These limitations were identified in the initial audit and remain relevant acros
 
 #### Semantics tied to current runtime/type model
 - **String-buffer element representation:** array elements are stored/formatted as string-backed runtime values.
-- **Comparison/search semantics follow formatted values:** `contains` and `index_of` compare formatted string values.
+- **Comparison/search semantics follow formatted values:** `contains` and `indexof` compare formatted string values.
 - **Sorting semantics improved but not fully typed:** `sort` is numeric-aware only when both compared elements are fully numeric; otherwise string comparison is used. Full typed/value-consistent sorting and operation semantics remain constrained by the runtime/type system.
 - **Homogeneity/mutation semantics are runtime-model driven:** no separate strict, fully general typed array-element system beyond current language/runtime behavior.
 

@@ -68,7 +68,7 @@ Scope: Initial codebase audit per mission requirements before implementing enhan
 
 - **Type system:** int/float/bool/char/null largely normalized to string-buffer runtime representation; distinct numeric semantics, precision, promotion, and explicit conversions not fully aligned with target general-purpose behavior.
 - **Scopes/declarations:** declaration rules tied to control-block restrictions in places; semantics for shadowing/lifetimes/nested blocks need verification against target (and must not break existing behavior).
-- **Arrays:** currently fixed-size literal-based structures in practice; required dynamic array API (push/pop/insert/remove/set/get/length/contains/index_of/sort/reverse/slice/copy/iteration semantics), homogeneity/mutation/aliasing semantics, and robust bounds/error behavior need implementation/definition. Must preserve Lightning indexing (1-based, negative from end, 0 invalid).
+- **Arrays:** currently fixed-size literal-based structures in practice; required dynamic array API (push/pop/insert/remove/set/get/length/contains/indexof/sort/reverse/slice/copy/iteration semantics), homogeneity/mutation/aliasing semantics, and robust bounds/error behavior need implementation/definition. Must preserve Lightning indexing (1-based, negative from end, 0 invalid).
 - **Exceptions:** try/catch/finally/throw/custom errors/propagation/stack traces not implemented.
 - **Function system:** closures/captures, anonymous functions, function references/values, default/named/variadic args, overloading, full return-type checking not fully present.
 - **Objects:** methods/iteration/copy/equality/delete/field-existence checks and dynamic mutation semantics incomplete relative to target.

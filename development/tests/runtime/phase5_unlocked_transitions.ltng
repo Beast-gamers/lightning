@@ -1,0 +1,26 @@
+# Unlocked variable transitions: primitive <-> non-primitive
+let x = 5
+write(x)
+set x = [5,4,3]
+write(x[1])
+write(x[3])
+set x = {hi=2, bye=[5,4,3]}
+write(x.hi)
+write(x.bye[1])
+write(x.bye.length)
+set x = "hello"
+write(x)
+set x = 3.14
+write(x)
+set x = true
+write(x)
+set x = [10,20]
+write(x[2])
+
+# Unlock type-schema array
+let a = [int, char]
+a.unlock()
+a.push(3.5)
+a.push("ok")
+write(a[1])
+write(a[2])

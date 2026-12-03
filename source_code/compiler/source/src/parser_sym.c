@@ -262,6 +262,7 @@ void objschema_free(ObjSchema *s) {
         for (int i = 0; i < s->cap; i++) {
             free(s->fields[i].name); s->fields[i].name = NULL;
             free(s->fields[i].value); s->fields[i].value = NULL;
+            free(s->fields[i].array_dims); s->fields[i].array_dims = NULL;
         }
         free(s->fields);
         s->fields = NULL;
@@ -279,9 +280,17 @@ void objschema_deep_copy(ObjSchema *dst, const ObjSchema *src) {
     if (dst->cap > 0) {
         dst->fields = (ObjField*)calloc((size_t)dst->cap, sizeof(ObjField));
         for (int i = 0; i < dst->cap; i++) {
-            dst->fields[i].name = ltng_strdup(src->fields && i < src->count && src->fields[i].name ? src->fields[i].name : "");
-            dst->fields[i].value = ltng_strdup(src->fields && i < src->count && src->fields[i].value ? src->fields[i].value : "");
-            dst->fields[i].type = src->fields && i < src->count ? src->fields[i].type : TYPE_NULL;
+            ObjField *sf = (src->fields && i < src->count) ? &src->fields[i] : NULL;
+            dst->fields[i].name = ltng_strdup(sf && sf->name ? sf->name : "");
+            dst->fields[i].value = ltng_strdup(sf && sf->value ? sf->value : "");
+            dst->fields[i].type = sf ? sf->type : TYPE_NULL;
+            dst->fields[i].array_elem_count = sf ? sf->array_elem_count : 0;
+            dst->fields[i].array_dim_count = sf ? sf->array_dim_count : 0;
+            dst->fields[i].array_elem_type = sf ? sf->array_elem_type : TYPE_NULL;
+            if (sf && sf->array_dim_count > 0 && sf->array_dims) {
+                dst->fields[i].array_dims = (int*)malloc(sizeof(int)*sf->array_dim_count);
+                if (dst->fields[i].array_dims) memcpy(dst->fields[i].array_dims, sf->array_dims, sizeof(int)*sf->array_dim_count);
+            } else dst->fields[i].array_dims = NULL;
         }
     }
 }

@@ -73,20 +73,20 @@ write(rem.remove(1))   # 10
 write(rem[1])
 write(rem.length)
 
-# --- contains and index_of ---
-write("contains_index_of")
+# --- contains and indexof ---
+write("contains_indexof")
 let c = ["alice", "bob", "charlie", "bob"]
 write(c.contains("bob"))
 write(c.contains("dave"))
-write(c.index_of("alice"))
-write(c.index_of("bob"))     # first occurrence
-write(c.index_of("charlie"))
-write(c.index_of("dave"))    # not found -> 0
+write(c.indexof("alice"))
+write(c.indexof("bob"))     # first occurrence
+write(c.indexof("charlie"))
+write(c.indexof("dave"))    # not found -> 0
 let nums = [10, 20, 30]
 write(nums.contains(20))
 write(nums.contains(99))
-write(nums.index_of(20))
-write(nums.index_of(99))
+write(nums.indexof(20))
+write(nums.indexof(99))
 
 # --- sort and reverse (in-place) ---
 write("sort_reverse")
@@ -207,7 +207,7 @@ write("empty_edges")
 let ee = array
 write(ee.pop())          # empty pop -> empty
 write(ee.contains(1))
-write(ee.index_of(1))
+write(ee.indexof(1))
 write(ee.remove(1))      # remove invalid -> empty/no-op style
 write(ee.length)
 

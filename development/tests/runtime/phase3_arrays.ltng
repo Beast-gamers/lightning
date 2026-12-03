@@ -98,9 +98,9 @@ write(ca.contains(10))
 
 # --- Index of ---
 let ia = [10, 20, 30, 20, 10]
-write(ia.index_of(20))  # first occurrence = 2
-write(ia.index_of(10))  # first occurrence = 1
-write(ia.index_of(99))  # not found = 0
+write(ia.indexof(20))  # first occurrence = 2
+write(ia.indexof(10))  # first occurrence = 1
+write(ia.indexof(99))  # not found = 0
 
 # --- Sort ---
 let sa = [3, 1, 4, 1, 5]

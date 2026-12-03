@@ -233,8 +233,12 @@ typedef struct {
 
 typedef struct {
     char *name;   /* source field name */
-    char *value;  /* stringified value */
+    char *value;  /* stringified value / array pipe-data */
     VarType type;
+    int array_elem_count;
+    int array_dim_count;
+    int *array_dims;
+    VarType array_elem_type;
 } ObjField;
 
 typedef struct {

@@ -9,7 +9,7 @@
 - **Array element ownership**: added `_ltng_elem_release/_ltng_elem_deepcopy`; arr set/insert/copy/slice deep-copy objh/ah handles and overwrite/remove/free release underlying handles to reduce leaks/UAF. `objh_free/objh_set/objh_copy` recursively release/deep-copy nested handle values; set paths copy-before-release to avoid self-assignment UAF.
 - **UDM dispatch on array/object handles**: `arr[i].method(...)` dispatches to known base-param UDMs for 1D array-element objh and dynamic fallback paths; for-in objh elements can call UDMs.
 - **Jagged for-in element as array var**: for-in over arrays with ARRAY elem type now unboxes/reboxes ah handles into real array data/len/cap so element array ops (push/copy/slice/length/indexing) work and mutations write back.
-- **Array methods on array elements**: `arr[i].copy()/slice()/length` and mutating methods (`push/pop/insert/remove/sort/reverse/contains/index_of`) supported on 1D indexed ah elements with write-back; statement-form `a[i].push(...)` supported.
+- **Array methods on array elements**: `arr[i].copy()/slice()/length` and mutating methods (`push/pop/insert/remove/sort/reverse/contains/indexof`) supported on 1D indexed ah elements with write-back; statement-form `a[i].push(...)` supported.
 - **Ah unbox read safety**: removed live-handle frees from read-only ah unbox paths in parser/codegen to prevent corruption of stored array/object handles; `let b = a[1]` copies jagged element safely.
 - **Dynamic array-handle vars**: `set b = a[1]` allowed for TYPE_NULL/TYPE_STRING vars by storing ah handle in char* slot; dynamic ah indexing/field read supported on such vars.
 - **N-level chained mutating write-back**: `a[i]...[k].method(...)` on jagged ah chains supports mutating/read array methods with compile-time unrolled write-back up the chain.
@@ -18,6 +18,26 @@
 ### Tests
 - Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
 - Full suite: PASS=253 FAIL=0 SKIP=0 (after ownership fixes: deepcopy-on-store and handle release in array runtime)
+
+## 2026-12-03 (Tier 4 item 18 - object array fields, unlocked transitions)
+
+### Added
+- Object literal array fields: `let x = {a=[1,2,3]}` stores arrays as ah handles in object fields with ObjField array metadata/codegen support.
+- Object array field access: `x.a[i]` read and `x.a.length` in expressions.
+- Object array field mutating statement methods: `x.a.push/pop/insert/remove/sort/reverse/contains/indexof` with ah unbox/mutate/write-back.
+- Object array field expression methods: `copy/slice/contains/indexof/pop/sort/reverse/push/insert/remove`.
+- `set x.a[i] = ...` element assignment on object array fields.
+- `for (v in x.a)` iteration over object array fields.
+- Unlocked transitions: `let` variables remain unlocked by default; `x.unlock()` clears dtype lock and array schema restrictions (`array_allowed_types`), enabling transitions like `[int,char]` -> mixed/other types and primitive<->array<->object reassignment.
+- Runtime test: `development/tests/runtime/phase5_object_array_fields.ltng` (+ `.expected`).
+- Runtime test: `development/tests/runtime/phase5_unlocked_transitions.ltng` (+ `.expected`).
+
+### Changed
+- Renamed `index_of` to `indexof` across compiler, tests, and docs.
+- `phase1_locked_array_push_neg.ltng` / `phase1_locked_array_insert_neg.ltng` updated to `lock()` arrays, preserving locked-array rejection intent under unlocked-let semantics.
+
+### Fixed
+- Zero-initialized ObjField array metadata in object schema paths to prevent segfaults on object literals with array fields.
 
 ## 2026-12-02 (Tier 3 16/17/20 - targeted valgrind proof)
 
@@ -248,7 +268,7 @@ All notable changes to the Lightning project in this development effort are docu
 - Support for explicit type declarations `let x = float` and `let x = char` (with default initialization).
 - `limitations.md`: consolidated limitations/gaps for Phases 0–3.
 - Phase 2 semantic/scope improvements: declarations allowed in control-flow blocks, switch cases, nested blocks, and standalone bare `{ ... }` blocks; variable shadowing support; inline block-local declarations in codegen; scope-aware unique C names for shadowed declarations.
-- Phase 3 arrays and collections: dynamic array storage (`char **data` + `len`/`cap` with automatic reallocation); array methods `push`, `pop`, `pop(index)`, `insert`, `remove`, `contains`, `index_of`, `sort`, `reverse`; `length` property; array copy/assignment in `let`/`set` forms (`a`, `a.copy()`, `a.slice(...)`); for-each iteration (`for (x in arr)`); 1-based positive / negative-from-end / 0-invalid indexing preserved; numeric-aware `sort` for fully numeric elements; `write(arr.length)` reports numeric length; methods usable in `write()` and as statements.
+- Phase 3 arrays and collections: dynamic array storage (`char **data` + `len`/`cap` with automatic reallocation); array methods `push`, `pop`, `pop(index)`, `insert`, `remove`, `contains`, `indexof`, `sort`, `reverse`; `length` property; array copy/assignment in `let`/`set` forms (`a`, `a.copy()`, `a.slice(...)`); for-each iteration (`for (x in arr)`); 1-based positive / negative-from-end / 0-invalid indexing preserved; numeric-aware `sort` for fully numeric elements; `write(arr.length)` reports numeric length; methods usable in `write()` and as statements.
 - Intermediate representation (IR) pipeline: compiler emits `<source basename>.ltng_ir` after successful parsing and removes it after successful check/emit/compile when `--debug` is not used; with `--debug`, creates `debug/<source basename>/` containing `source.ltng`, `intermediete.ltng_ir`, `emitted.c` (when applicable), `logs.txt` (timestamped/staged compiler and C toolchain logs/messages, also printed to console at end), `compiler_log.txt` (best-effort Lightning source-to-emitted-C mapping with expression/codegen-level breakdowns such as conditions, RHS/values, bounds, indices, and arguments where available), and on successful native compilation a copied binary, debug-symbol binary (`.dbg`), object (`.o`), and assembly (`.s`) files. Debug C compilation/artifacts preserve real C compiler warnings/output.
 
 ### Changed

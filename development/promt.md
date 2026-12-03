@@ -110,7 +110,7 @@ Implement:
 
 - Dynamic resizing.
 - push, pop, insert, remove, set, get.
-- length, contains, index_of.
+- length, contains, indexof.
 - Sorting and reversing.
 - Slicing and copying.
 - Iteration.
@@ -197,7 +197,7 @@ Math:
 "abs", "sqrt", "pow", "round", "floor", "ceil", "min", "max", "random".
 
 Strings:
-"split", "join", "replace", "trim", "substring", "contains", "starts_with", "ends_with", "index_of".
+"split", "join", "replace", "trim", "substring", "contains", "starts_with", "ends_with", "indexof".
 
 Arrays:
 "length", "push", "pop", "insert", "remove", "sort", "reverse".

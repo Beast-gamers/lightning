@@ -455,7 +455,7 @@ Common array methods:
 - `insert(index, value)`
 - `remove(index)`
 - `contains(value)`
-- `index_of(value)`
+- `indexof(value)`
 - `sort()`
 - `reverse()`
 - `copy()`
