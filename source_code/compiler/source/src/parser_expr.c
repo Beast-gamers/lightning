@@ -1957,9 +1957,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     }
                                     if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                                     if (strcmp(_mn.value,"copy")==0) {
-                                        CE_SNPRINTF_ADD("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ char **__dd=NULL; int __dl=0,__dc=0; _ltng_arr_copy(__ah->d,&__dd,&__dl,&__dc,__ah->len); char *__nb=_ltng_ah_pack(__dd,__dl,__dc); _ltng_ds_set(&__r,__nb); _ltng_arr_free(__dd,__dl); } _ltng_arena_push(__r); })", fv);
+                                        CE_SNPRINTF_ADD("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ char **__dd=NULL; int __dl=0,__dc=0; _ltng_arr_copy(__ah->d,&__dd,&__dl,&__dc,__ah->len); char *__nb=_ltng_ah_pack(__dd,__dl,__dc); _ltng_ds_set(&__r,__nb); { _ltng_ah *_eh=_ltng_ah_unbox(__r); if(_eh) _ltng_ah_retain(_eh); } _ltng_arr_free(__dd,__dl); } _ltng_arena_push(__r); })", fv);
                                     } else {
-                                        CE_SNPRINTF_ADD("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ char **__dd=NULL; int __dl=0,__dc=0; _ltng_arr_slice(__ah->d,__ah->len,(int)(%s),(int)(%s),&__dd,&__dl,&__dc); char *__nb=_ltng_ah_pack(__dd,__dl,__dc); _ltng_ds_set(&__r,__nb); _ltng_arr_free(__dd,__dl); } _ltng_arena_push(__r); })", fv, _se?_se:"0", _ee?_ee:"0");
+                                        CE_SNPRINTF_ADD("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ char **__dd=NULL; int __dl=0,__dc=0; _ltng_arr_slice(__ah->d,__ah->len,(int)(%s),(int)(%s),&__dd,&__dl,&__dc); char *__nb=_ltng_ah_pack(__dd,__dl,__dc); _ltng_ds_set(&__r,__nb); { _ltng_ah *_eh=_ltng_ah_unbox(__r); if(_eh) _ltng_ah_retain(_eh); } _ltng_arr_free(__dd,__dl); } _ltng_arena_push(__r); })", fv, _se?_se:"0", _ee?_ee:"0");
                                     }
                                     free(_se); free(_ee);
                                     if (!type_locked) result_type = TYPE_ARRAY;
