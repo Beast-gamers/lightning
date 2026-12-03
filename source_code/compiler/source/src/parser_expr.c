@@ -1644,7 +1644,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             _cac_letn->is_expr = 1;
                             _cac_letn->array_elem_count = 0; /* ah-unpack */
                             emit(_cac_letn);
-                            char *_cac_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _cac_cname, _cac_cname, _cac_cname);
+                            char *_cac_ah = _ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", _cac_cname, _cac_cname, _cac_cname);
                             char *_cac_cur = _cac_ah;
                             VarType _cac_type = TYPE_ARRAY;
                             for (;;) {
@@ -1662,7 +1662,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 } else if (_pk2.type == TOKEN_DOT) {
                                     int _sd2 = lexer->current; lexer_next(lexer); Token _mn2 = lexer_next(lexer);
                                     if (token_is_name(_mn2) && strcmp(_mn2.value,"length")==0 && lexer_peek(lexer).type!=TOKEN_LPAREN) {
-                                        char *_next = (_cac_cur==_cac_ah) ? _ltng_cfmt("(int)(%s_len)", _cac_cname) : _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); int __l=__ah?__ah->len:0; __l; })", _cac_cur);
+                                        char *_next = (_cac_cur==_cac_ah) ? _ltng_cfmt("(int)(%s__ah->len)", _cac_cname) : _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); int __l=__ah?__ah->len:0; __l; })", _cac_cur);
                                         if (_cac_cur != _cac_ah) free(_cac_cur);
                                         _cac_cur = _next; _cac_type = TYPE_INT; break;
                                     } else if (token_is_name(_mn2) && (strcmp(_mn2.value,"copy")==0||strcmp(_mn2.value,"slice")==0) && lexer_peek(lexer).type==TOKEN_LPAREN) {
@@ -1676,7 +1676,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         _tn->var_type=TYPE_ARRAY; _tn->array_elem_type=TYPE_NULL; _tn->array_elem_count=-1; _tn->is_expr=1; emit(_tn);
                                         free(_se); free(_ee);
                                         if(_cac_cur!=_cac_ah) { free(_cac_cur); } free(_cac_ah);
-                                        _cac_ah=_ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm,_cpm,_cpm); _cac_cur=_cac_ah; _cac_type=TYPE_ARRAY;
+                                        _cac_ah=_ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)",_cpm,_cpm,_cpm); _cac_cur=_cac_ah; _cac_type=TYPE_ARRAY;
                                         free(_cac_tmpm); _cac_tmpm=_cpm; _cac_cname=symbol_table_get_cname(table,_cac_tmpm);
                                         continue;
                                     } else {
@@ -1812,7 +1812,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             strcmp(mname.value, "length") == 0 &&
                             lexer_peek(lexer).type != TOKEN_LPAREN) {
                             const char *tcname = symbol_table_get_cname(table, tmangled);
-                            char *tlenname = _ltng_cfmt("%s_len", tcname ? tcname : "");
+                            char *tlenname = _ltng_cfmt("%s__ah->len", tcname ? tcname : "");
                             CE_SNPRINTF_ADD(
                                 "(int)(%s)", tlenname ? tlenname : "0");
                             free(tlenname);
@@ -2220,9 +2220,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         lexer_next(lexer); /* consume . */
                                         Token mname = lexer_next(lexer);
 
-                                        char *arrname = _ltng_cfmt("%s_data", cname);
-                                        char *lenname = _ltng_cfmt("%s_len", cname);
-                                        char *capname = _ltng_cfmt("%s_cap", cname);
+                                        char *arrname = _ltng_cfmt("%s__ah->d", cname);
+                                        char *lenname = _ltng_cfmt("%s__ah->len", cname);
+                                        char *capname = _ltng_cfmt("%s__ah->cap", cname);
 
                                         /* .length property (no parens) */
                                         if ((mname.type == TOKEN_IDENT || token_is_name(mname)) &&
@@ -2688,7 +2688,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     }
                                 }
                                 CE_SNPRINTF_ADD(
-                                    "_ltng_ah_pack(%s_data, %s_len, %s_cap)", cname, cname, cname);
+                                    "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", cname, cname, cname);
                                 if (!type_locked) result_type = TYPE_ARRAY;
                                 pending_divmod = 0; pending_mod_op_pos = -1;
                                 break;
@@ -2830,8 +2830,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 }
 
                                 if (index_count == dim_count) {
-                                    char *arrname = _ltng_cfmt("%s_data", mangled);
-                                    char *lenname = _ltng_cfmt("%s_len", mangled);
+                                    char *arrname = _ltng_cfmt("%s__ah->d", mangled);
+                                    char *lenname = _ltng_cfmt("%s__ah->len", mangled);
                                     Token _dot_after = lexer_peek(lexer);
                                     int _is_obj_field = (_dot_after.type == TOKEN_DOT);
                                     /* Check for UDM method call on array element: arr[i].method(...) */
@@ -2997,8 +2997,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     free(arrname); free(lenname);
                                 } else if (dim_count == 1 && index_count > 1) {
                                     /* Jagged/nested array: index into array elements (ah handles) at runtime. */
-                                    char *arrname = _ltng_cfmt("%s_data", mangled);
-                                    char *lenname = _ltng_cfmt("%s_len", mangled);
+                                    char *arrname = _ltng_cfmt("%s__ah->d", mangled);
+                                    char *lenname = _ltng_cfmt("%s__ah->len", mangled);
                                     CE_SNPRINTF_ADD("({ ");
                                     CE_SNPRINTF_ADD("int __i0 = (int)(%s); __i0 = __i0 > 0 ? __i0 - 1 : __i0 + (%s); if (__i0 < 0 || __i0 >= %s) __i0 = %s; ", index_exprs[0], lenname, lenname, lenname);
                                     CE_SNPRINTF_ADD("const char *__av0 = _ltng_arr_get(%s, %s, __i0); ", arrname, lenname);
@@ -3268,7 +3268,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 _al_letn->array_allowed_types = _al_arr->array_allowed_types;
                 _al_letn->is_expr = 0;
                 emit(_al_letn);
-                char *_al_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _al_cname, _al_cname, _al_cname);
+                char *_al_ah = _ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", _al_cname, _al_cname, _al_cname);
                 char *_al_cur = _al_ah;
                 VarType _al_type = TYPE_ARRAY;
                 for (;;) {
@@ -3305,7 +3305,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         Token _mn = lexer_next(lexer);
                         if (token_is_name(_mn) && strcmp(_mn.value, "length") == 0 && lexer_peek(lexer).type != TOKEN_LPAREN) {
                             if (_al_type == TYPE_ARRAY && _al_cur == _al_ah) {
-                                char *_next = _ltng_cfmt("(int)(%s_len)", _al_cname);
+                                char *_next = _ltng_cfmt("(int)(%s__ah->len)", _al_cname);
                                 _al_cur = _next;
                                 _al_type = TYPE_INT;
                             } else {
@@ -3346,7 +3346,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             emit(_tn);
                             free(_se); free(_ee);
                             if (_al_cur != _al_ah) free(_al_cur);
-                            char *_new_ah = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", _cpm, _cpm, _cpm);
+                            char *_new_ah = _ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", _cpm, _cpm, _cpm);
                             if (_al_ah != _al_cur) free(_al_ah);
                             _al_ah = _new_ah;
                             _al_cur = _al_ah;
@@ -3358,9 +3358,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         } else if (token_is_name(_mn) && (strcmp(_mn.value,"push")==0||strcmp(_mn.value,"pop")==0||strcmp(_mn.value,"insert")==0||strcmp(_mn.value,"remove")==0||strcmp(_mn.value,"contains")==0||strcmp(_mn.value,"indexof")==0||strcmp(_mn.value,"sort")==0||strcmp(_mn.value,"reverse")==0) && lexer_peek(lexer).type == TOKEN_LPAREN) {
                             /* Array method chain on temp literal - operate on named temp directly */
                             char *_wa = (char*)_al_cname; /* base name */
-                            char *_wad = _ltng_cfmt("%s_data", _wa);
-                            char *_wal = _ltng_cfmt("%s_len", _wa);
-                            char *_wac = _ltng_cfmt("%s_cap", _wa);
+                            char *_wad = _ltng_cfmt("%s__ah->d", _wa);
+                            char *_wal = _ltng_cfmt("%s__ah->len", _wa);
+                            char *_wac = _ltng_cfmt("%s__ah->cap", _wa);
                             int _chain_cap = 4096, _cp2 = 0;
                             char *_chain_prefix = (char*)calloc(1, _chain_cap);
                             char *_final_expr = (char*)calloc(1, 4096);
@@ -3464,12 +3464,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             _tn2->var_type=TYPE_ARRAY; _tn2->array_elem_type=_al_arr->array_elem_type; _tn2->array_allowed_types=_al_arr->array_allowed_types; _tn2->array_elem_count=-1; _tn2->is_expr=1; emit(_tn2);
                                             free(_se); free(_ee);
                                             /* return ah pack of new temp */
-                                            _AL_SET(&_final_expr,&_final_cap,"_ltng_ah_pack(%s_data, %s_len, %s_cap)",_cpm2,_cpm2,_cpm2);
+                                            _AL_SET(&_final_expr,&_final_cap,"_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)",_cpm2,_cpm2,_cpm2);
                                             result_type=TYPE_ARRAY;
                                             free(_al_tmpm); _al_tmpm=_cpm2; _al_cname=symbol_table_get_cname(table,_al_tmpm);
                                             /* update working array refs */
                                             free(_wad); free(_wal); free(_wac);
-                                            _wad=_ltng_cfmt("%s_data",_al_cname); _wal=_ltng_cfmt("%s_len",_al_cname); _wac=_ltng_cfmt("%s_cap",_al_cname);
+                                            _wad=_ltng_cfmt("%s__ah->d",_al_cname); _wal=_ltng_cfmt("%s__ah->len",_al_cname); _wac=_ltng_cfmt("%s__ah->cap",_al_cname);
                                             /* but we broke out of chain with new array - need to continue outer postfix? we'll just set cur and break */
                                             if(_al_cur!=_al_ah) free(_al_cur);
                                             free(_al_ah);

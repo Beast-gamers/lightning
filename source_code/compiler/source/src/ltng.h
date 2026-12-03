@@ -213,6 +213,7 @@ typedef struct ASTNode {
     struct ASTNode *index2;  /* second index expression */
     struct ASTNode *index3;  /* third index expression */
     int passthrough_param;   /* NODE_RETURN: index of param passed through, or -1 */
+    int is_alias;            /* NODE_ARRAY_COPY: 1 = alias/share, 0 = deep copy */
 } ASTNode;
 
 typedef struct {
@@ -229,6 +230,7 @@ typedef struct {
     int is_func_ref;     /* variable holds a known function reference (cname) */
     char *func_ref_cname;
     int func_ref_param_count;
+    int is_array_alias;  /* array var is an ah-handle alias (shares backing) */
 } VarEntry;
 
 typedef struct {
@@ -347,6 +349,8 @@ int symbol_table_get_array_dims(SymbolTable *table, const char *name,
                                 int **dims, int *dim_count);
 void symbol_table_set_array_elem_type(SymbolTable *table, const char *name, VarType elem_type);
 VarType symbol_table_get_array_elem_type(SymbolTable *table, const char *name);
+void symbol_table_set_array_alias(SymbolTable *table, const char *name, int is_alias);
+int symbol_table_get_array_alias(SymbolTable *table, const char *name);
 void symbol_table_set_array_allowed_types(SymbolTable *table, const char *name, int allowed_types);
 int symbol_table_get_array_allowed_types(SymbolTable *table, const char *name);
 

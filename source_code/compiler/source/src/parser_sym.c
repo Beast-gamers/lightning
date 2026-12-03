@@ -461,6 +461,7 @@ ASTNode *create_node(NodeType type, const char *name, const char *value) {
     }
     memset(node, 0, sizeof(ASTNode));
     node->passthrough_param = -1;
+    node->is_alias = 0;
     node->type = type;
     node->name = ltng_strdup(name ? name : "");
     node->value = ltng_strdup(value ? value : "");
@@ -727,6 +728,7 @@ void symbol_table_add_in_ex(SymbolTable *table, const char *name, VarType type, 
     ve->is_func_ref = 0;
     { free(ve->func_ref_cname); ve->func_ref_cname = ltng_strdup(""); }
     ve->func_ref_param_count = -1;
+    ve->is_array_alias = 0;
     table->count++;
 }
 
@@ -988,6 +990,28 @@ VarType symbol_table_get_array_elem_type(SymbolTable *table, const char *name) {
         }
     }
     return TYPE_NULL;
+}
+
+void symbol_table_set_array_alias(SymbolTable *table, const char *name, int is_alias) {
+    for (Scope *s = table; s; s = s->parent) {
+        for (int i = 0; i < s->count; i++) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
+                s->vars[i].is_array_alias = is_alias ? 1 : 0;
+                return;
+            }
+        }
+    }
+}
+
+int symbol_table_get_array_alias(SymbolTable *table, const char *name) {
+    for (Scope *s = table; s; s = s->parent) {
+        for (int i = 0; i < s->count; i++) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
+                return s->vars[i].is_array_alias;
+            }
+        }
+    }
+    return 0;
 }
 
 void symbol_table_set_array_allowed_types(SymbolTable *table, const char *name, int allowed_types) {

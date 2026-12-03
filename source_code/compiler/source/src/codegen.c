@@ -780,32 +780,19 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         return;
     }
     if (node->var_type == TYPE_ARRAY) {
-        char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
-        /* Array from expression returning an _ltng_ah handle (e.g. function call). */
+        char *ahv = _ltng_cfmt("%s__ah", node->name ? node->name : "");
+        /* Array from expression returning an _ltng_ah handle (e.g. function call or alias). */
         if (node->is_expr && node->array_elem_count == 0) {
             pad(out, indent);
-            fprintf(out, "int %s_len = 0;\n", node->name);
+            fprintf(out, "_ltng_ah *%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
             pad(out, indent);
-            fprintf(out, "int %s_cap = 0;\n", node->name);
+            fprintf(out, "if (!%s) %s = _ltng_ah_new_copy(NULL,0,0);\n", ahv, ahv);
             pad(out, indent);
-            fprintf(out, "char **%s = NULL;\n", arrname);
-            pad(out, indent);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); } }\n",
-                node->value, arrname, node->name, node->name);
-            pad(out, indent);
-            fprintf(out, "_ltng_at_track(&%s, &%s_len, &%s_cap);\n", arrname, node->name, node->name);
-            free(arrname);
+            fprintf(out, "_ltng_at_track(&%s->d, &%s->len, &%s->cap);\n", ahv, ahv, ahv);
+            free(ahv);
             return;
         }
-        /* Generate dynamic array declaration:
-           int name_len = 0;
-           int name_cap = 0;
-           char **name_data = _ltng_arr_new(cap);
-           _ltng_arr_push(name_data, &name_len, &name_cap, "v1");
-           ...
-        */
-        /* Initial capacity: product of dimensions (rectangular layout) or
-           element count, whichever is larger; array grows on demand. */
+        /* Fresh array: create ah and push literal elements. */
         int slots = node->array_elem_count;
         if (node->array_dim_count >= 1 && node->array_dims != NULL) {
             int product = 1;
@@ -817,55 +804,53 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         }
         if (slots < 1) slots = 1;
         pad(out, indent);
-        fprintf(out, "int %s_len = 0;\n", node->name);
+        fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
         pad(out, indent);
-        fprintf(out, "int %s_cap = 0;\n", node->name);
-        pad(out, indent);
-        fprintf(out, "char **%s = _ltng_arr_new(%d);\n", arrname, slots);
-        pad(out, indent);
-        fprintf(out, "_ltng_at_track(&%s, &%s_len, &%s_cap);\n", arrname, node->name, node->name);
-        /* Push each literal element (pipe-separated raw token text). */
-        const char *val = node->value;
-        int elem_idx = 0;
-        while (*val && elem_idx < node->array_elem_count) {
-            if (*val == '|') val++;
-            const char *end = val;
-            while (*end && *end != '|') end++;
-            int vlen = (int)(end - val);
-            pad(out, indent);
-            if (vlen > 0 && val[0] == '\x01') {
-                /* Variable/C-expression element - push its value directly */
-                {
-                    char _en[256]; int _enl = vlen - 1; if (_enl > 255) _enl = 255;
-                    memcpy(_en, val + 1, _enl); _en[_enl] = 0;
-                    ObjSchema *_eosc = obj_lookup(_en);
-                    if (_eosc) {
-                        fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
-                        for (int _oi = 0; _oi < _eosc->count; _oi++) {
-                            char *_fv = obj_resolve_field_alloc(_en, _eosc->fields[_oi].name);
-                            fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv, _fv);
-                            free(_fv);
+        fprintf(out, "_ltng_at_track(&%s->d, &%s->len, &%s->cap);\n", ahv, ahv, ahv);
+        {
+            char *arrname = _ltng_cfmt("%s->d", ahv);
+            const char *val = node->value;
+            int elem_idx = 0;
+            while (*val && elem_idx < node->array_elem_count) {
+                if (*val == '|') val++;
+                const char *end = val;
+                while (*end && *end != '|') end++;
+                int vlen = (int)(end - val);
+                pad(out, indent);
+                if (vlen > 0 && val[0] == '\x01') {
+                    {
+                        char _en[256]; int _enl = vlen - 1; if (_enl > 255) _enl = 255;
+                        memcpy(_en, val + 1, _enl); _en[_enl] = 0;
+                        ObjSchema *_eosc = obj_lookup(_en);
+                        if (_eosc) {
+                            fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
+                            for (int _oi = 0; _oi < _eosc->count; _oi++) {
+                                char *_fv = obj_resolve_field_alloc(_en, _eosc->fields[_oi].name);
+                                fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv, _fv);
+                                free(_fv);
+                            }
+                            fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s->len, &%s->cap, __apv); }\n",
+                                arrname, ahv, ahv);
+                        } else {
+                            fprintf(out, "_ltng_arr_push(&%s, &%s->len, &%s->cap, %.*s);\n",
+                                arrname, ahv, ahv, vlen - 1, val + 1);
                         }
-                        fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
-                            arrname, node->name, node->name);
-                    } else {
-                        fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, %.*s);\n",
-                            arrname, node->name, node->name, vlen - 1, val + 1);
                     }
+                } else {
+                    fprintf(out, "_ltng_arr_push(&%s, &%s->len, &%s->cap, \"",
+                        arrname, ahv, ahv);
+                    for (int i = 0; i < vlen; i++) {
+                        if (val[i] == '"' || val[i] == '\\') fputc('\\', out);
+                        fputc(val[i], out);
+                    }
+                    fprintf(out, "\");\n");
                 }
-            } else {
-                fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, \"",
-                    arrname, node->name, node->name);
-                for (int i = 0; i < vlen; i++) {
-                    if (val[i] == '"' || val[i] == '\\') fputc('\\', out);
-                    fputc(val[i], out);
-                }
-                fprintf(out, "\");\n");
+                val = end;
+                elem_idx++;
             }
-            val = end;
-            elem_idx++;
+            free(arrname);
         }
-        free(arrname);
+        free(ahv);
         return;
     }
     int _is_captured = (g_codegen_current_fn && g_codegen_all_fns &&
@@ -1079,7 +1064,7 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
             for (int i = 0; i < table->count; i++) {
                 if (strcmp(table->vars[i].name, node->name) == 0 && table->vars[i].type == TYPE_ARRAY) {
                     pad(out, indent);
-                    fprintf(out, "{ for (int __wi = 0; __wi < %s_len; __wi++) { if (__wi) printf(\", \"); printf(\"%%s\", %s_data[__wi]); } printf(\"\\n\"); }\n",
+                    fprintf(out, "{ for (int __wi = 0; __wi < %s__ah->len; __wi++) { if (__wi) printf(\", \"); printf(\"%%s\", %s__ah->d[__wi]); } printf(\"\\n\"); }\n",
                         node->name, node->name);
                     return;
                 }
@@ -1117,16 +1102,16 @@ static void codegen_read(FILE *out, ASTNode *node, int indent) {
 
 static void codegen_set(FILE *out, ASTNode *node, int indent) {
     if (node->var_type == TYPE_ARRAY) {
-        char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+        char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
         if (node->is_expr && node->array_elem_count == 0) {
             /* Reassign from array-returning expression (ah handle). */
             pad(out, indent);
-            fprintf(out, "for (int _i = 0; _i < %s_len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
+            fprintf(out, "for (int _i = 0; _i < %s__ah->len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
                 node->name, arrname, arrname, arrname);
             pad(out, indent);
-            fprintf(out, "%s_len = 0;\n", node->name);
+            fprintf(out, "%s__ah->len = 0;\n", node->name);
             pad(out, indent);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s_len, &%s_cap, __ah->len); } }\n",
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s__ah->len, &%s__ah->cap, __ah->len); } }\n",
                 node->value, arrname, node->name, node->name);
             free(arrname);
             return;
@@ -1134,10 +1119,10 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
         if (!node->is_expr) {
             /* Reassign array literal: clear existing elements and push new ones */
             pad(out, indent);
-            fprintf(out, "for (int _i = 0; _i < %s_len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
+            fprintf(out, "for (int _i = 0; _i < %s__ah->len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
                 node->name, arrname, arrname, arrname);
             pad(out, indent);
-            fprintf(out, "%s_len = 0;\n", node->name);
+            fprintf(out, "%s__ah->len = 0;\n", node->name);
             const char *val = node->value;
             int elem_idx = 0;
             while (*val && elem_idx < node->array_elem_count) {
@@ -1147,10 +1132,10 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                 int vlen = (int)(end - val);
                 pad(out, indent);
                 if (vlen > 0 && val[0] == '\x01') {
-                    fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, %.*s);\n",
+                    fprintf(out, "_ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, %.*s);\n",
                         arrname, node->name, node->name, vlen - 1, val + 1);
                 } else {
-                    fprintf(out, "_ltng_arr_push(&%s, &%s_len, &%s_cap, \"",
+                    fprintf(out, "_ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, \"",
                         arrname, node->name, node->name);
                     for (int i = 0; i < vlen; i++) {
                         if (val[i] == '"' || val[i] == '\\') fputc('\\', out);
@@ -1304,12 +1289,12 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
         if (native_array) {
             if (a->is_variable)
-                fprintf(out, "_ltng_ah_new_copy(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+                fprintf(out, "_ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
             else
                 fprintf(out, "_ltng_ah_unbox(%s)", a->value);
         } else {
             if (a->is_variable)
-                fprintf(out, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+                fprintf(out, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
             else
                 fputs(a->value, out);
         }
@@ -1514,21 +1499,17 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 1);
             fprintf(out, "_ltng_at_push_frame();\n");
             pad(out, indent + 1);
-            fprintf(out, "int %s_len = 0;\n", var);
+            fprintf(out, "_ltng_ah *%s__ah = _ltng_ah_new(1);\n", var);
             pad(out, indent + 1);
-            fprintf(out, "int %s_cap = 0;\n", var);
+            fprintf(out, "_ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", var, var, var);
             pad(out, indent + 1);
-            fprintf(out, "char **%s_data = _ltng_arr_new(1);\n", var);
-            pad(out, indent + 1);
-            fprintf(out, "_ltng_at_track(&%s_data, &%s_len, &%s_cap);\n", var, var, var);
-            pad(out, indent + 1);
-            fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s_len; __fe_i%d++) {\n", id, id, start, id);
+            fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++) {\n", id, id, start, id);
             pad(out, indent + 2);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s_data[__fe_i%d]); %s_len=0; if (__ah) { _ltng_arr_copy(__ah->d, &%s_data, &%s_len, &%s_cap, __ah->len); } else { /* not ah: clear */ for(int _k=0;_k<%s_cap;_k++){ if(%s_data[_k]){ _ltng_elem_release(%s_data[_k]); free(%s_data[_k]); %s_data[_k]=NULL; } } %s_len=0; } }\n",
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s__ah->d[__fe_i%d]); %s__ah->len=0; if (__ah) { _ltng_arr_copy(__ah->d, &%s__ah->d, &%s__ah->len, &%s__ah->cap, __ah->len); } else { /* not ah: clear */ for(int _k=0;_k<%s__ah->cap;_k++){ if(%s__ah->d[_k]){ _ltng_elem_release(%s__ah->d[_k]); free(%s__ah->d[_k]); %s__ah->d[_k]=NULL; } } %s__ah->len=0; } }\n",
                 start, id, var, var, var, var, var, var, var, var, var, var);
             if (node->body) emit_block(out, node->body, table, indent + 2);
             pad(out, indent + 2);
-            fprintf(out, "{ _ltng_ah *__nah = _ltng_ah_new_copy(%s_data, %s_len, %s_cap); char *__nb = _ltng_ds_fmt(\"__ltng_ah:%%llu\", (unsigned long long)(uintptr_t)__nah); char *__old = %s_data[__fe_i%d]; if(__old){ _ltng_elem_release(__old); free(__old); } %s_data[__fe_i%d] = __nb; }\n",
+            fprintf(out, "{ _ltng_ah *__nah = _ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap); char *__nb = _ltng_ds_fmt(\"__ltng_ah:%%llu\", (unsigned long long)(uintptr_t)__nah); char *__old = %s__ah->d[__fe_i%d]; if(__old){ _ltng_elem_release(__old); free(__old); } %s__ah->d[__fe_i%d] = __nb; }\n",
                 var, var, var, start, id, start, id);
             pad(out, indent + 1);
             fprintf(out, "}\n");
@@ -1544,9 +1525,9 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         pad(out, indent + 1);
         fprintf(out, "_ltng_locals_track(%s);\n", var);
         pad(out, indent + 1);
-        fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s_len; __fe_i%d++) {\n", id, id, start, id);
+        fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++) {\n", id, id, start, id);
         pad(out, indent + 2);
-        fprintf(out, "_ltng_ds_set(&%s, %s_data[__fe_i%d] ? %s_data[__fe_i%d] : \"\");\n",
+        fprintf(out, "_ltng_ds_set(&%s, %s__ah->d[__fe_i%d] ? %s__ah->d[__fe_i%d] : \"\");\n",
             var, start, id, start, id);
         if (node->body) emit_block(out, node->body, table, indent + 2);
         pad(out, indent + 1);
@@ -2047,7 +2028,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             codegen_write(out, node, table, indent);
             break;
         case NODE_ARRAY_PUSH: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
             {
                 ObjSchema *_osc = NULL;
@@ -2059,19 +2040,19 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                         fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _osc->fields[_oi].name, _fv, _fv);
                         free(_fv);
                     }
-                    fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                    fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                         arrname, node->name, node->name);
                 } else if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
             } else if (node->var_type == TYPE_INT) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
             } else if (node->var_type == TYPE_FLOAT) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
             } else {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", %s); _ltng_arr_push(&%s, &%s_len, &%s_cap, __apv); }\n",
+                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", %s); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
             }
             }
@@ -2079,31 +2060,31 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             break;
         }
         case NODE_ARRAY_POP: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
             if (node->value[0] == '\0') {
                 /* pop() - no args, discard result */
-                fprintf(out, "_ltng_arr_pop(%s, &%s_len);\n", arrname, node->name);
+                fprintf(out, "_ltng_arr_pop(%s, &%s__ah->len);\n", arrname, node->name);
             } else {
                 /* pop(index) - discard result */
-                fprintf(out, "{ int __pi = (int)(%s); _ltng_arr_pop_index(%s, &%s_len, __pi); }\n",
+                fprintf(out, "{ int __pi = (int)(%s); _ltng_arr_pop_index(%s, &%s__ah->len, __pi); }\n",
                     node->value, arrname, node->name);
             }
             free(arrname);
             break;
         }
         case NODE_ARRAY_SET: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
             if (node->is_expr) {
                 if (node->var_type == TYPE_INT) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __asv); }\n",
+                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
                 } else if (node->var_type == TYPE_FLOAT) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __asv); }\n",
+                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
                 } else if (node->var_type == TYPE_BOOL) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __asv); }\n",
+                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
                 } else {
                     ObjSchema *_osc = (node->value && node->value[0]) ? obj_lookup(node->value) : NULL;
@@ -2114,42 +2095,42 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                             fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _osc->fields[_oi].name, _fv, _fv);
                             free(_fv);
                         }
-                        fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, __apv); }\n",
+                        fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __apv); }\n",
                             arrname, node->name, node->name);
                     } else {
-                        fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, %s); }\n",
+                        fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, %s); }\n",
                             node->array_index, arrname, node->name, node->name, node->value);
                     }
                 }
             } else {
-                fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s_len, &%s_cap, __aidx, \"%s\"); }\n",
+                fprintf(out, "{ int __aidx = %s; _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, \"%s\"); }\n",
                     node->array_index, arrname, node->name, node->name, node->value);
             }
             free(arrname);
             break;
         }
         case NODE_ARRAY_FIELD_SET: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
             const char *_rhs = node->for_start ? node->for_start : "\"\"";
             if (node->var_type == TYPE_INT) {
-                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
                     node->array_index, arrname, node->name, _rhs, node->value);
             } else if (node->var_type == TYPE_FLOAT) {
-                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
                     node->array_index, arrname, node->name, _rhs, node->value);
             } else if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
                     node->array_index, arrname, node->name, _rhs, node->value);
             } else {
-                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s_len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { _ltng_objh_set(__oh, \"%s\", %s); } }\n",
+                fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { _ltng_objh_set(__oh, \"%s\", %s); } }\n",
                     node->array_index, arrname, node->name, node->value, _rhs);
             }
             free(arrname);
             break;
         }
         case NODE_ARRAY_INSERT: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             /* arr.insert(i, x) statement: node->name = arr cname,
                node->value = index expr, node->array_index = element expr. */
             const char *fmt;
@@ -2160,67 +2141,67 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             else { fmt = "%s"; cast = ""; }
             pad(out, indent);
             if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_insert(&%s, &%s_len, &%s_cap, __ii, __aiv); }\n",
+                fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_insert(&%s, &%s__ah->len, &%s__ah->cap, __ii, __aiv); }\n",
                     node->value, fmt, node->array_index, arrname, node->name, node->name);
             } else
-            fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", %s%s%s); _ltng_arr_insert(&%s, &%s_len, &%s_cap, __ii, __aiv); }\n",
+            fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", %s%s%s); _ltng_arr_insert(&%s, &%s__ah->len, &%s__ah->cap, __ii, __aiv); }\n",
                 node->value, fmt, cast, node->array_index, cast[0] ? ")" : "",
                 arrname, node->name, node->name);
             free(arrname);
             break;
         }
         case NODE_ARRAY_REMOVE: {
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             /* arr.remove(i): node->name = arr cname, node->value = index expr. */
             pad(out, indent);
-            fprintf(out, "_ltng_arr_remove(%s, &%s_len, (int)(%s));\n",
+            fprintf(out, "_ltng_arr_remove(%s, &%s__ah->len, (int)(%s));\n",
                 arrname, node->name, node->value);
             free(arrname);
             break;
         }
         case NODE_ARRAY_COPY: {
-            /* let b = a.copy(): node->name = dst cname, node->value = src cname. */
-            if (node->array_elem_count == -1) {
-                pad(out, indent); fprintf(out, "int %s_len = 0;\n", node->name);
-                pad(out, indent); fprintf(out, "int %s_cap = 0;\n", node->name);
-                pad(out, indent); fprintf(out, "char **%s_data = NULL;\n", node->name);
+            /* let b = a: alias (is_alias) or a.copy(): deep copy. */
+            if (node->is_alias) {
+                if (node->array_elem_count == -1) {
+                    pad(out, indent); fprintf(out, "_ltng_ah *%s__ah = %s__ah;\n", node->name, node->value);
+                } else {
+                    pad(out, indent); fprintf(out, "%s__ah = %s__ah;\n", node->name, node->value);
+                }
+            } else {
+                if (node->array_elem_count == -1) {
+                    pad(out, indent); fprintf(out, "_ltng_ah *%s__ah = %s__ah ? _ltng_ah_new_copy(%s__ah->d,%s__ah->len,%s__ah->cap) : _ltng_ah_new_copy(NULL,0,0);\n",
+                        node->name, node->value, node->value, node->value, node->value);
+                } else {
+                    pad(out, indent); fprintf(out, "{ _ltng_ah *__s=%s__ah; if(__s) _ltng_arr_copy(__s->d,&%s__ah->d,&%s__ah->len,&%s__ah->cap,__s->len); }\n",
+                        node->value, node->name, node->name, node->name);
+                }
             }
-            char *srcname = _ltng_cfmt("%s_data", node->value ? node->value : "");
-            char *dstname = _ltng_cfmt("%s_data", node->name ? node->name : "");
-            pad(out, indent);
-            fprintf(out, "_ltng_arr_copy(%s, &%s_data, &%s_len, &%s_cap, %s_len);\n",
-                srcname, node->name, node->name, node->name, node->value);
-            free(srcname); free(dstname);
             break;
         }
         case NODE_ARRAY_SLICE: {
             /* let b = a.slice(s, e): node->name = dst cname, node->value = src cname,
                node->array_index = "start,end" C expressions. */
             if (node->array_elem_count == -1) {
-                pad(out, indent); fprintf(out, "int %s_len = 0;\n", node->name);
-                pad(out, indent); fprintf(out, "int %s_cap = 0;\n", node->name);
-                pad(out, indent); fprintf(out, "char **%s_data = NULL;\n", node->name);
+                pad(out, indent); fprintf(out, "_ltng_ah *%s__ah = _ltng_ah_new_copy(NULL,0,0);\n", node->name);
             }
-            char *srcname = _ltng_cfmt("%s_data", node->value ? node->value : "");
             pad(out, indent);
-            fprintf(out, "_ltng_arr_slice(%s, %s_len, %s, &%s_data, &%s_len, &%s_cap);\n",
-                srcname, node->value, node->array_index, node->name, node->name, node->name);
-            free(srcname);
+            fprintf(out, "_ltng_arr_slice(%s__ah->d, %s__ah->len, %s, &%s__ah->d, &%s__ah->len, &%s__ah->cap);\n",
+                node->value, node->value, node->array_index, node->name, node->name, node->name);
             break;
         }
         case NODE_ARRAY_SORT: {
             /* arr.sort() statement */
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
-            fprintf(out, "_ltng_arr_sort(%s, %s_len);\n", arrname, node->name);
+            fprintf(out, "_ltng_arr_sort(%s, %s__ah->len);\n", arrname, node->name);
             free(arrname);
             break;
         }
         case NODE_ARRAY_REVERSE: {
             /* arr.reverse() statement */
-            char *arrname = _ltng_cfmt("%s_data", node->name ? node->name : "");
+            char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             pad(out, indent);
-            fprintf(out, "_ltng_arr_reverse(%s, %s_len);\n", arrname, node->name);
+            fprintf(out, "_ltng_arr_reverse(%s, %s__ah->len);\n", arrname, node->name);
             free(arrname);
             break;
         }
@@ -2457,11 +2438,11 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             if (node->is_base_assign && node->args && node->args->value[0] != '\0') {
                 const char *recv = node->args->value;
                 if (node->args->var_type == TYPE_ARRAY) {
-                    char *arrname = _ltng_cfmt("%s_data", recv);
+                    char *arrname = _ltng_cfmt("%s__ah->d", recv);
                     pad(out, indent);
                     fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(");
                     emit_call_expr(out, node);
-                    fprintf(out, "); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s_len,&%s_cap,__ah->len); } }\n",
+                    fprintf(out, "); if (__ah) { _ltng_arr_copy(__ah->d,&%s,&%s__ah->len,&%s__ah->cap,__ah->len); } }\n",
                         arrname, node->args->value, node->args->value);
                     free(arrname);
                 } else {
@@ -2922,6 +2903,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static char *_ltng_ptr_to_str(void *p){ char *_r=_ltng_ds_fmt(\"%%llu\",(unsigned long long)(uintptr_t)p); return _ltng_arena_push(_r); }\n");
     fprintf(out, "static void *_ltng_str_to_ptr(const char *s){ if(!s||!*s) return NULL; return (void*)(uintptr_t)strtoull(s, NULL, 10); }\n");
     fprintf(out, "typedef struct { char **d; int len; int cap; } _ltng_ah;\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_new(int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; if(cap>0) _ltng_arr_ensure(&h->d,&h->len,&h->cap,cap); h->len=0; return h; }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_new_copy(char **d, int len, int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; _ltng_arr_copy(d,&h->d,&h->len,&h->cap,len); return h; }\n");
     fprintf(out, "static char *_ltng_ah_box(_ltng_ah *h){ char *_r=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)h); return _ltng_arena_push(_r); }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_ah:\",10)==0) return (_ltng_ah*)(uintptr_t)strtoull(s+10,NULL,10); return NULL; }\n");
@@ -3034,14 +3016,9 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             }
             for (ASTNode *p = fn->params; p; p = p->next) {
                 if (p->var_type == TYPE_ARRAY) {
-                    char *arrname = _ltng_cfmt("%s_data", p->name ? p->name : "");
-                    fprintf(out, "    int %s_len = 0;\n", p->name);
-                    fprintf(out, "    int %s_cap = 0;\n", p->name);
-                    fprintf(out, "    char **%s = NULL;\n", arrname);
-                    fprintf(out, "    if (_a_%s) { _ltng_arr_copy(_a_%s->d, &%s, &%s_len, &%s_cap, _a_%s->len); _ltng_ah_free(_a_%s); }\n",
-                        p->name, p->name, arrname, p->name, p->name, p->name, p->name);
-                    fprintf(out, "    _ltng_at_track(&%s, &%s_len, &%s_cap);\n", arrname, p->name, p->name);
-                    free(arrname);
+                    fprintf(out, "    _ltng_ah *%s__ah = _a_%s ? _a_%s : _ltng_ah_new_copy(NULL,0,0);\n",
+                        p->name, p->name, p->name);
+                    fprintf(out, "    _ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", p->name, p->name, p->name);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
                     fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
@@ -3056,12 +3033,10 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             /* Build the variadic rest parameter as a dynamic array. */
             if (fn->is_variadic && fn->variadic_name[0]) {
                 char *rest_cname = mangle_name_alloc(fn->variadic_name);
-                fprintf(out, "    int %s_len = 0;\n", rest_cname);
-                fprintf(out, "    int %s_cap = 0;\n", rest_cname);
-                fprintf(out, "    char **%s_data = _ltng_arr_new(_ltng_restc > 0 ? _ltng_restc : 1);\n", rest_cname);
-                fprintf(out, "    for (int __ri = 0; __ri < _ltng_restc; __ri++) _ltng_arr_push(&%s_data, &%s_len, &%s_cap, _ltng_restv ? _ltng_restv[__ri] : \"\");\n",
+                fprintf(out, "    _ltng_ah *%s__ah = _ltng_ah_new(_ltng_restc > 0 ? _ltng_restc : 1);\n", rest_cname);
+                fprintf(out, "    for (int __ri = 0; __ri < _ltng_restc; __ri++) _ltng_arr_push(&%s__ah->d, &%s__ah->len, &%s__ah->cap, _ltng_restv ? _ltng_restv[__ri] : \"\");\n",
                     rest_cname, rest_cname, rest_cname);
-                fprintf(out, "    _ltng_at_track(&%s_data, &%s_len, &%s_cap);\n", rest_cname, rest_cname, rest_cname);
+                fprintf(out, "    _ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", rest_cname, rest_cname, rest_cname);
                 free(rest_cname);
             }
             /* declare object field variables for object-typed parameters */
@@ -3098,10 +3073,10 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             }
             if (fn->base_is_array && fn->params && fn->params->name[0]) {
                 if (_ret_arr)
-                    fprintf(out, "    _ltng_retval = _ltng_ah_new_copy(%s_data, %s_len, %s_cap);\n",
+                    fprintf(out, "    _ltng_retval = _ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap);\n",
                         fn->params->name, fn->params->name, fn->params->name);
                 else
-                    fprintf(out, "    _ltng_ds_set(&_ltng_retval, _ltng_ah_pack(%s_data, %s_len, %s_cap));\n",
+                    fprintf(out, "    _ltng_ds_set(&_ltng_retval, _ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap));\n",
                         fn->params->name, fn->params->name, fn->params->name);
             }
             fprintf(out, "    _ltng_fn_pop();\n");

@@ -19,6 +19,13 @@
 - Added `development/tests/runtime/phase5_arrays_objects_jagged.ltng`.
 - Full suite: PASS=253 FAIL=0 SKIP=0 (after ownership fixes: deepcopy-on-store and handle release in array runtime)
 
+## 2026-12-03 (Array alias semantics)
+
+### Changed
+- **Array assignment aliasing:** `let y = x` and `set y = x` for array variables now alias (share backing) instead of deep-copying. Mutations through either variable are visible to the other. Use `x.copy()` / `x.slice()` for explicit deep copies.
+- Array vars are ah-backed in codegen to support shared aliasing; array param passing aliases.
+- Updated tests expecting copy-on-assignment semantics (`phase3_arrays`, `phase5_arrays_objects_jagged`).
+
 ## 2026-12-03 (Tier 4 item 18 - object array fields, unlocked transitions)
 
 ### Added

@@ -304,9 +304,9 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 skip_to_newline(lexer);
                 return;
             }
-            char *arrname = _ltng_cfmt("%s_data", rm);
-            char *lenname = _ltng_cfmt("%s_len", rm);
-            char *capname = _ltng_cfmt("%s_cap", rm);
+            char *arrname = _ltng_cfmt("%s__ah->d", rm);
+            char *lenname = _ltng_cfmt("%s__ah->len", rm);
+            char *capname = _ltng_cfmt("%s__ah->cap", rm);
             /* Value-consumed context: use general expression parsing so array
                methods operate on a temp copy and do not mutate the original. */
             goto _write_array_method_fallback;
@@ -709,8 +709,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             }
             if (ok_w && idx_n_w > 0 && lexer_peek(lexer).type == TOKEN_RPAREN) {
                 lexer_next(lexer); /* consume write's ) */
-                char *arrname_w = _ltng_cfmt("%s_data", rm_arr);
-                char *lenname_w = _ltng_cfmt("%s_len", rm_arr);
+                char *arrname_w = _ltng_cfmt("%s__ah->d", rm_arr);
+                char *lenname_w = _ltng_cfmt("%s__ah->len", rm_arr);
                 int *dims_w = NULL; int dimc_w = 0;
                 int have_dims_w = symbol_table_get_array_dims(table, rm_arr, &dims_w, &dimc_w);
                 /* For 1D or matching dims, emit _ltng_arr_get; for unknown dims treat as 1D */
@@ -921,7 +921,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 VarType avt = symbol_table_get(table, mwname);
                 /* Array .length property */
                 if (avt == TYPE_ARRAY && strcmp(mname.value, "length") == 0) {
-                    char *lenname = _ltng_cfmt("%s_len", cwname);
+                    char *lenname = _ltng_cfmt("%s__ah->len", cwname);
                     node = create_node(NODE_WRITE, "", (char *)lenname);
                     node->is_variable = 0;
                     node->is_expr = 1;
@@ -1098,12 +1098,12 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
         if (native_array) {
             if (a->is_variable && _ltng_is_plain_ident(a->value))
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_new_copy(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
             else
                 STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_unbox(%s)", a->value);
         } else {
             if (a->is_variable && _ltng_is_plain_ident(a->value))
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", a->value, a->value, a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
             else
                 STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
         }
@@ -2174,14 +2174,10 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     if (src_dim_count > 0) symbol_table_set_array_dims(table, mangled, src_dim_count, src_dims);
                     symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
                     const char *dcname = symbol_table_get_cname(table, mangled);
-                    ASTNode *node = create_node(NODE_LET, dcname, "");
-                    node->var_type = TYPE_ARRAY;
-                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
-                    node->is_expr = 0;
-                    emit(node);
-                    /* Emit copy statement */
+                    /* Emit alias (shared reference) */
                     ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
-                    cp->is_expr = 1;
+                    cp->is_expr = 1; cp->is_alias = 1; cp->array_elem_count = -1;
+                    cp->var_type = TYPE_ARRAY;
                     emit(cp);
                     return;
                 } else if (n2.type == TOKEN_DOT) {
@@ -2937,13 +2933,9 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     if (src_dim_count > 0) symbol_table_set_array_dims(table, mangled, src_dim_count, src_dims);
                     symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
                     const char *dcname = symbol_table_get_cname(table, mangled);
-                    ASTNode *node = create_node(NODE_CONST, dcname, "");
-                    node->var_type = TYPE_ARRAY;
-                    node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
-                    node->is_expr = 0;
-                    emit(node);
                     ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
-                    cp->is_expr = 1;
+                    cp->is_expr = 1; cp->is_alias = 1; cp->array_elem_count = -1;
+                    cp->var_type = TYPE_ARRAY;
                     emit(cp);
                     return;
                 } else if (n2.type == TOKEN_DOT) {
@@ -3538,7 +3530,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         if (_is_field_set) {
             int dim_count = 0; int *dims = NULL;
             int have_dims = symbol_table_get_array_dims(table, mangled, &dims, &dim_count);
-            char *lenname = _ltng_cfmt("%s_len", mangled);
+            char *lenname = _ltng_cfmt("%s__ah->len", mangled);
             if (!have_dims || dim_count <= 0) { dim_count = 1; dims = malloc(sizeof(int)); if(dims) dims[0]=0; have_dims=0; }
             if (index_count != dim_count) {
                 char *errmsg = _ltng_cfmt("Array '%s' has %d dimension(s) but %d index(es) were given", name.value, dim_count, index_count);
@@ -3593,8 +3585,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 free(index_exprs);
                 return;
             }
-            char *clenname = _ltng_cfmt("%s_len", mangled);
-            char *carrname = _ltng_cfmt("%s_data", mangled);
+            char *clenname = _ltng_cfmt("%s__ah->len", mangled);
+            char *carrname = _ltng_cfmt("%s__ah->d", mangled);
             char *cidx = (char*)malloc(65536); if(cidx)cidx[0]=0; int cidx_cap = 65536;
             int cpos = 0; SNPRINTF_FULL(cidx, "({ "); cpos = (int)strlen(cidx);
             for (int d = 0; d < index_count; d++) {
@@ -3703,7 +3695,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         int dim_count = 0;
         int *dims = NULL;
         int have_dims = symbol_table_get_array_dims(table, mangled, &dims, &dim_count);
-        char *lenname = _ltng_cfmt("%s_len", mangled);
+        char *lenname = _ltng_cfmt("%s__ah->len", mangled);
         if (!have_dims || dim_count <= 0) {
             dim_count = 1;
             dims = malloc(sizeof(int));
@@ -3935,9 +3927,9 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     if (symbol_table_get_array_dims(table, sm, &sd, &sdc))
                         symbol_table_set_array_dims(table, mangled, sdc, sd);
                     symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
-                    /* Emit copy into existing array variable (dst). */
+                    /* Alias into existing array variable (dst). */
                     ASTNode *cp = create_node(NODE_ARRAY_COPY, (char *)cname, (char *)scname);
-                    cp->is_expr = 1;
+                    cp->is_expr = 1; cp->is_alias = 1;
                     emit(cp);
                     return;
                 } else if (n2.type == TOKEN_DOT) {
@@ -7236,7 +7228,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                    values of known types, prefer that type for inference/return. */
                 if (vtype2 == TYPE_ARRAY) {
                     etype = TYPE_ARRAY;
-                    SNPRINTF_FULL(expr, "_ltng_ah_pack(%s_data, %s_len, %s_cap)", cname, cname, cname);
+                    SNPRINTF_FULL(expr, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", cname, cname, cname);
                     if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                         FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
                         if (efi) {
@@ -7422,7 +7414,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             letn->array_elem_type = arr->array_elem_type; letn->array_allowed_types = arr->array_allowed_types;
             letn->is_expr = 0;
             emit(letn);
-            char *pack = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", cname, cname, cname);
+            char *pack = _ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", cname, cname, cname);
             ASTNode *node = create_node(NODE_RETURN, "", pack ? pack : "");
             node->var_type = TYPE_ARRAY;
             node->is_expr = 1;
@@ -7487,7 +7479,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     tn->array_elem_count = -1;
                     tn->is_expr = 1;
                     emit(tn);
-                    char *pack = _ltng_cfmt("_ltng_ah_pack(%s_data, %s_len, %s_cap)", tmpm, tmpm, tmpm);
+                    char *pack = _ltng_cfmt("_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", tmpm, tmpm, tmpm);
                     ASTNode *node = create_node(NODE_RETURN, "", pack ? pack : "");
                     node->var_type = TYPE_ARRAY;
                     node->is_expr = 1;
@@ -8231,8 +8223,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             /* write back: copy temp array into original ah (keep same handle) */
                             {
                                 const char *tc = symbol_table_get_cname(table,tmpm);
-                                char *wb = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ _ltng_arr_copy(%s_data,&__ah->d,&__ah->len,&__ah->cap,%s_len); } else { char *__nb=_ltng_ah_pack(%s_data,%s_len,%s_cap); _ltng_ds_set(&%s,__nb); } \"\"; })",
-                                    fv, tc, tc, tc, tc, tc, fv);
+                                char *wb = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah && __ah!=%s__ah){ _ltng_arr_copy(%s__ah->d,&__ah->d,&__ah->len,&__ah->cap,%s__ah->len); } else if(!__ah){ char *__nb=_ltng_ah_pack(%s__ah->d,%s__ah->len,%s__ah->cap); _ltng_ds_set(&%s,__nb); } \"\"; })",
+                                    fv, tc, tc, tc, tc, tc, tc, fv);
                                 ASTNode *sn = create_node(NODE_CALL, "", wb ? wb : "");
                                 sn->is_expr = 1; emit(sn); free(wb);
                             }
