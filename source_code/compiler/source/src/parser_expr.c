@@ -3005,7 +3005,10 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     CE_SNPRINTF_ADD("char *__cur = _ltng_ds_new(__av0 ? __av0 : \"\"); ");
                                     /* save last-level ah/index for write-back */
                                     for (int d = 1; d < index_count; d++) {
-                                        CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); int __ii%d = -1; ", d, d);
+                                        if (d == 1)
+                                            CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); free(__cur); __cur = _ltng_ds_new(\"\"); int __ii%d = -1; ", d, d);
+                                        else
+                                            CE_SNPRINTF_ADD("_ltng_ah *__ah%d = _ltng_ah_unbox(__cur); { _ltng_ah *_ch=_ltng_ah_unbox(__cur); _ltng_objh *_co=_ltng_objh_unbox(__cur); if(_ch&&_ch->rc>1) _ltng_ah_release(_ch); else if(_co&&_co->rc>1) _ltng_objh_release(_co); } free(__cur); __cur = _ltng_ds_new(\"\"); int __ii%d = -1; ", d, d);
                                         CE_SNPRINTF_ADD("if (__ah%d) { __ii%d = (int)(%s); __ii%d = __ii%d > 0 ? __ii%d - 1 : __ii%d + (__ah%d->len); if (__ii%d < 0 || __ii%d >= __ah%d->len) __ii%d = -1; ", d, d, index_exprs[d], d, d, d, d, d, d, d, d, d);
                                         CE_SNPRINTF_ADD("if (__ii%d >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii%d)); } ", d, d, d, d);
                                     }
