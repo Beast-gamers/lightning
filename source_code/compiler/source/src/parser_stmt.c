@@ -3795,7 +3795,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
     /* set obj.field[i] = val — array element assignment on object array field */
     } else if (op_tok.type == TOKEN_DOT) {
         Token fname = lexer_next(lexer);
-        if (token_is_name(fname) && lexer_peek(lexer).type == TOKEN_LBRACKET) {
+        if (token_is_name(fname)) {
             char *rm = mangle_name_alloc(name.value);
             if (symbol_table_has(table, rm)) {
                 const char *ocname = symbol_table_get_cname(table, rm);
@@ -3805,36 +3805,54 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 if (osc) { for(int oi=0;oi<osc->count;oi++){ if(strcmp(osc->fields[oi].name,fname.value)==0){ _ft=osc->fields[oi].type; break; } } }
                 if (_ft == TYPE_ARRAY) {
                     char *fv = obj_resolve_field_alloc(ocname ? ocname : rm, fname.value);
-                    /* parse indices */
-                    int ic = 0, icap = 4;
-                    char **iexprs = (char**)malloc(icap * sizeof(char*));
-                    while (lexer_peek(lexer).type == TOKEN_LBRACKET) {
-                        lexer_next(lexer); /* [ */
-                        if (ic >= icap) { icap*=2; iexprs=(char**)realloc(iexprs,icap*sizeof(char*)); }
-                        iexprs[ic]=(char*)malloc(65536); if(iexprs[ic])iexprs[ic][0]=0;
-                        collect_expression(lexer,table,&iexprs[ic],&(int){65536},1,0,NULL,NULL,NULL,NULL);
-                        if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
-                        ic++;
+                    if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                        /* set x.a[i] = val */
+                        int ic = 0, icap = 4;
+                        char **iexprs = (char**)malloc(icap * sizeof(char*));
+                        while (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                            lexer_next(lexer); /* [ */
+                            if (ic >= icap) { icap*=2; iexprs=(char**)realloc(iexprs,icap*sizeof(char*)); }
+                            iexprs[ic]=(char*)malloc(65536); if(iexprs[ic])iexprs[ic][0]=0;
+                            collect_expression(lexer,table,&iexprs[ic],&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                            ic++;
+                        }
+                        Token eq = lexer_next(lexer);
+                        if (eq.type != TOKEN_EQUALS && eq.type != TOKEN_TO) {
+                            error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in set");
+                            for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(fv); free(rm); return;
+                        }
+                        char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
+                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
+                        char *ce = (char*)malloc(65536); if(ce)ce[0]=0; int cp=0, cc=65536;
+                        #define OFAS(...) do{ int _n=snprintf(ce+cp,cc-cp,__VA_ARGS__); if(_n>0){ if(cp+_n>=cc){int nc2=cc*2+_n; char *nb=realloc(ce,nc2); if(nb){ce=nb;cc=nc2;_n=snprintf(ce+cp,cc-cp,__VA_ARGS__);} } cp+=_n; if(cp>cc)cp=cc; } }while(0)
+                        OFAS("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __idx=(int)(%s); if(__idx>0)__idx--; else if(__idx<0)__idx=__ah->len+__idx; if(__idx>=0){ ", fv, iexprs[0]);
+                        if (rtype==TYPE_INT||rtype==TYPE_BOOL) OFAS("char *__v=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); ", rhs);
+                        else if (rtype==TYPE_FLOAT) OFAS("char *__v=_ltng_ds_fmt(\"%%g\",(double)(%s)); ", rhs);
+                        else OFAS("char *__v=_ltng_ds_new(%s); ", rhs);
+                        OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++) __ah->d[__j]=_ltng_ds_new(\"\"); __ah->len=__idx+1; } _ltng_arr_set_elem(__ah->d,__idx,__v); free(__v); } } \"\"; })");
+                        #undef OFAS
+                        ASTNode *sn = create_node(NODE_CALL, "", ce); sn->is_expr=1; emit(sn);
+                        for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(rhs); free(fv); free(rm);
+                        return;
+                    } else if (lexer_peek(lexer).type == TOKEN_EQUALS || lexer_peek(lexer).type == TOKEN_TO) {
+                        /* set x.a = <array expr> */
+                        lexer_next(lexer); /* = / to */
+                        char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
+                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
+                        if (rtype == TYPE_ARRAY) {
+                            /* rhs is ah handle string */
+                            ASTNode *sn = create_node(NODE_SET, fv, rhs);
+                            sn->var_type = TYPE_STRING; sn->is_expr = 1; emit(sn);
+                        } else {
+                            /* try to accept as string expr that may be ah handle */
+                            ASTNode *sn = create_node(NODE_SET, fv, rhs);
+                            sn->var_type = TYPE_STRING; sn->is_expr = 1; emit(sn);
+                        }
+                        free(fv); free(rm);
+                        return;
                     }
-                    Token eq = lexer_next(lexer);
-                    if (eq.type != TOKEN_EQUALS && eq.type != TOKEN_TO) {
-                        error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in set");
-                        for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(fv); free(rm); return;
-                    }
-                    char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
-                    VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
-                    /* build element set: unbox, set, keep same handle */
-                    char *ce = (char*)malloc(65536); if(ce)ce[0]=0; int cp=0, cc=65536;
-                    #define OFAS(...) do{ int _n=snprintf(ce+cp,cc-cp,__VA_ARGS__); if(_n>0){ if(cp+_n>=cc){int nc2=cc*2+_n; char *nb=realloc(ce,nc2); if(nb){ce=nb;cc=nc2;_n=snprintf(ce+cp,cc-cp,__VA_ARGS__);} } cp+=_n; if(cp>cc)cp=cc; } }while(0)
-                    OFAS("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __idx=(int)(%s); if(__idx>0)__idx--; else if(__idx<0)__idx=__ah->len+__idx; if(__idx>=0){ ", fv, iexprs[0]);
-                    if (rtype==TYPE_INT||rtype==TYPE_BOOL) OFAS("char *__v=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); ", rhs);
-                    else if (rtype==TYPE_FLOAT) OFAS("char *__v=_ltng_ds_fmt(\"%%g\",(double)(%s)); ", rhs);
-                    else OFAS("char *__v=_ltng_ds_new(%s); ", rhs);
-                    OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++) __ah->d[__j]=_ltng_ds_new(\"\"); __ah->len=__idx+1; } _ltng_arr_set_elem(__ah->d,__idx,__v); free(__v); } } \"\"; })");
-                    #undef OFAS
-                    ASTNode *sn = create_node(NODE_CALL, "", ce); sn->is_expr=1; emit(sn);
-                    for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(rhs); free(fv); free(rm);
-                    return;
+                    free(fv);
                 }
             }
             free(rm);

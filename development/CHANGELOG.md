@@ -27,6 +27,7 @@
 - Object array field mutating statement methods: `x.a.push/pop/insert/remove/sort/reverse/contains/indexof` with ah unbox/mutate/write-back.
 - Object array field expression methods: `copy/slice/contains/indexof/pop/sort/reverse/push/insert/remove`.
 - `set x.a[i] = ...` element assignment on object array fields.
+- `set x.a = <array expr>` whole-field replacement on object array fields.
 - `for (v in x.a)` iteration over object array fields.
 - Unlocked transitions: `let` variables remain unlocked by default; `x.unlock()` clears dtype lock and array schema restrictions (`array_allowed_types`), enabling transitions like `[int,char]` -> mixed/other types and primitive<->array<->object reassignment.
 - Runtime test: `development/tests/runtime/phase5_object_array_fields.ltng` (+ `.expected`).

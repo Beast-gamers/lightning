@@ -32,3 +32,9 @@ for (v in x.a) {
   set sum = sum + int(v)
 }
 write(sum)
+set x.a = [7,8]
+write(x.a[1])
+write(x.a.length)
+let b = [10,20,30]
+set x.a = b
+write(x.a[2])
