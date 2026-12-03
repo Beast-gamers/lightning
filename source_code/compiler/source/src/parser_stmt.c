@@ -5167,7 +5167,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                         symbol_table_add(table, tmpm, TYPE_ARRAY);
                         symbol_table_set_array_elem_type(table, tmpm, _fet);
                         ASTNode *letn = create_node(NODE_LET, tmpm, fv);
-                        letn->var_type = TYPE_ARRAY; letn->is_expr = 1; letn->array_elem_count = 0;
+                        letn->var_type = TYPE_ARRAY; letn->is_expr = 1; letn->array_elem_count = 0; letn->is_borrowed = 1;
                         emit(letn);
                         free(fv); free(am); am = tmpm;
                         /* do not rewind - we consumed dot and field name */
@@ -8175,7 +8175,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             symbol_table_set_array_elem_type(table, tmpm, _fet);
                             /* let tmpm = fv (fv holds ah handle) */
                             ASTNode *letn = create_node(NODE_LET, symbol_table_get_cname(table, tmpm), fv);
-                            letn->var_type = TYPE_ARRAY; letn->is_expr = 1; letn->array_elem_count = 0;
+                            letn->var_type = TYPE_ARRAY; letn->is_expr = 1; letn->array_elem_count = 0; letn->is_borrowed = 1;
                             emit(letn);
                             /* Now perform method on tmpm using existing array method logic by simulating */
                             Token cm2 = _m2;

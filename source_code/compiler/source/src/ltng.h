@@ -214,6 +214,7 @@ typedef struct ASTNode {
     struct ASTNode *index3;  /* third index expression */
     int passthrough_param;   /* NODE_RETURN: index of param passed through, or -1 */
     int is_alias;            /* NODE_ARRAY_COPY: 1 = alias/share, 0 = deep copy */
+    int is_borrowed;         /* NODE_ARRAY_DECL expr: unboxed handle is borrowed */
 } ASTNode;
 
 typedef struct {

@@ -462,6 +462,7 @@ ASTNode *create_node(NodeType type, const char *name, const char *value) {
     memset(node, 0, sizeof(ASTNode));
     node->passthrough_param = -1;
     node->is_alias = 0;
+    node->is_borrowed = 0;
     node->type = type;
     node->name = ltng_strdup(name ? name : "");
     node->value = ltng_strdup(value ? value : "");

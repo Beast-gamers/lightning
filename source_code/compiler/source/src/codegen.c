@@ -788,7 +788,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             pad(out, indent);
             fprintf(out, "if (!%s) %s = _ltng_ah_new_copy(NULL,0,0);\n", ahv, ahv);
             pad(out, indent);
-            fprintf(out, "_ltng_at_track(&%s->d, &%s->len, &%s->cap);\n", ahv, ahv, ahv);
+            fprintf(out, "_ltng_at_track(&%s);\n", ahv);
             free(ahv);
             return;
         }
@@ -806,7 +806,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         pad(out, indent);
         fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
         pad(out, indent);
-        fprintf(out, "_ltng_at_track(&%s->d, &%s->len, &%s->cap);\n", ahv, ahv, ahv);
+        fprintf(out, "_ltng_at_track(&%s);\n", ahv);
         {
             char *arrname = _ltng_cfmt("%s->d", ahv);
             const char *val = node->value;
@@ -1501,7 +1501,7 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 1);
             fprintf(out, "_ltng_ah *%s__ah = _ltng_ah_new(1);\n", var);
             pad(out, indent + 1);
-            fprintf(out, "_ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", var, var, var);
+            fprintf(out, "_ltng_at_track(&%s__ah);\n", var);
             pad(out, indent + 1);
             fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++) {\n", id, id, start, id);
             pad(out, indent + 2);
@@ -2635,9 +2635,17 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_locals_track(char *p){ if(!p) return; if(_ltng_locals_len>=_ltng_locals_cap){ int nc=_ltng_locals_cap?_ltng_locals_cap*2:64; char **na=(char**)realloc(_ltng_locals,nc*sizeof(char*)); if(!na) return; _ltng_locals=na; _ltng_locals_cap=nc; } _ltng_locals[_ltng_locals_len++]=p; }\n");
     fprintf(out, "static void _ltng_locals_update(char *oldp, char *newp){ if(oldp==newp) return; for(int i=0;i<_ltng_locals_len;i++){ if(_ltng_locals[i]==oldp){ _ltng_locals[i]=newp; return; } } }\n");
     fprintf(out, "static void _ltng_locals_untrack(char *p){ if(!p) return; for(int i=_ltng_locals_len-1;i>=0;i--){ if(_ltng_locals[i]==p){ _ltng_locals[i]=_ltng_locals[_ltng_locals_len-1]; _ltng_locals_len--; return; } } }\n");
-    fprintf(out, "static void _ltng_locals_pop_frame(void){ int base=0; if(_ltng_locals_fdepth>0){ _ltng_locals_fdepth--; base=_ltng_locals_frames[_ltng_locals_fdepth]; } for(int i=base;i<_ltng_locals_len;i++) free(_ltng_locals[i]); _ltng_locals_len=base; }\n");
-    fprintf(out, "static void _ltng_locals_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_locals_len) len=_ltng_locals_len; for(int i=len;i<_ltng_locals_len;i++) free(_ltng_locals[i]); _ltng_locals_len=len; _ltng_locals_fdepth=fdepth; }\n");
-    fprintf(out, "static void _ltng_locals_cleanup(void){ for(int i=0;i<_ltng_locals_len;i++) free(_ltng_locals[i]); free(_ltng_locals); _ltng_locals=NULL; _ltng_locals_len=0; _ltng_locals_cap=0; _ltng_locals_fdepth=0; }\n");
+    fprintf(out, "typedef struct _ltng_ah _ltng_ah;\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_retain(_ltng_ah *h);\n");
+    fprintf(out, "static void _ltng_ah_release(_ltng_ah *h);\n");
+    fprintf(out, "static void _ltng_elem_release(char *s);\n");
+    fprintf(out, "typedef struct _ltng_objh _ltng_objh;\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s);\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_retain(_ltng_objh *o);\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_unbox(const char *s);\n");
+    fprintf(out, "static void _ltng_locals_pop_frame(void){ int base=0; if(_ltng_locals_fdepth>0){ _ltng_locals_fdepth--; base=_ltng_locals_frames[_ltng_locals_fdepth]; } for(int i=base;i<_ltng_locals_len;i++){ if(_ltng_locals[i]){ _ltng_elem_release(_ltng_locals[i]); free(_ltng_locals[i]); } } _ltng_locals_len=base; }\n");
+    fprintf(out, "static void _ltng_locals_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_locals_len) len=_ltng_locals_len; for(int i=len;i<_ltng_locals_len;i++){ if(_ltng_locals[i]){ _ltng_elem_release(_ltng_locals[i]); free(_ltng_locals[i]); } } _ltng_locals_len=len; _ltng_locals_fdepth=fdepth; }\n");
+    fprintf(out, "static void _ltng_locals_cleanup(void){ for(int i=0;i<_ltng_locals_len;i++){ if(_ltng_locals[i]){ _ltng_elem_release(_ltng_locals[i]); free(_ltng_locals[i]); } } free(_ltng_locals); _ltng_locals=NULL; _ltng_locals_len=0; _ltng_locals_cap=0; _ltng_locals_fdepth=0; }\n");
     /* Capture-box sync: captured mutable vars are shared via char** boxes. */
     fprintf(out, "static char ***_ltng_cap_locals=NULL; static char ***_ltng_cap_boxes=NULL; static int _ltng_cap_len=0,_ltng_cap_cap=0; static int _ltng_cap_frames[256]; static int _ltng_cap_fdepth=0;\n");
     fprintf(out, "static void _ltng_cap_push_frame(void){ if(_ltng_cap_fdepth<256) _ltng_cap_frames[_ltng_cap_fdepth++]=_ltng_cap_len; }\n");
@@ -2649,18 +2657,17 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_cap_all_add(char **b){ if(!b) return; for(int i=0;i<_ltng_cap_all_n;i++) if(_ltng_cap_all[i]==b) return; if(_ltng_cap_all_n>=_ltng_cap_all_c){ int nc=_ltng_cap_all_c?_ltng_cap_all_c*2:32; char ***nb=(char***)realloc(_ltng_cap_all,nc*sizeof(char**)); if(!nb) return; _ltng_cap_all=nb; _ltng_cap_all_c=nc; } _ltng_cap_all[_ltng_cap_all_n++]=b; }\n");
     fprintf(out, "static void _ltng_cap_cleanup(void){ for(int i=0;i<_ltng_cap_all_n;i++){ char **b=_ltng_cap_all[i]; if(!b) continue; if(*b){ for(int j=0;j<_ltng_locals_len;j++){ if(_ltng_locals[j]==*b) _ltng_locals[j]=NULL; } free(*b); *b=NULL; } free(b); } free(_ltng_cap_all); _ltng_cap_all=NULL; _ltng_cap_all_n=0; _ltng_cap_all_c=0; free(_ltng_cap_locals); free(_ltng_cap_boxes); _ltng_cap_locals=NULL; _ltng_cap_boxes=NULL; _ltng_cap_len=0; _ltng_cap_cap=0; _ltng_cap_fdepth=0; }\n");
     fprintf(out, "static char **_ltng_cap_mkbox(char **local){ if(local){ for(int i=_ltng_cap_len-1;i>=0;i--){ if(_ltng_cap_locals[i]==local && _ltng_cap_boxes[i]) return _ltng_cap_boxes[i]; } } char **b=(char**)malloc(sizeof(char*)); if(!b) return NULL; *b=local?(*local?_ltng_ds_new(*local):_ltng_ds_new(\"\")): _ltng_ds_new(\"\"); _ltng_cap_track(local,b); _ltng_cap_all_add(b); return b; }\n");
-    fprintf(out, "typedef struct { char ***d; int *len; int *cap; } _LtngArrTrack;\n");
+    fprintf(out, "typedef struct { _ltng_ah **slot; } _LtngArrTrack;\n");
     fprintf(out, "static _LtngArrTrack *_ltng_at=NULL; static int _ltng_at_len=0,_ltng_at_cap=0; static int _ltng_at_frames[256]; static int _ltng_at_fdepth=0;\n");
     fprintf(out, "static void _ltng_at_push_frame(void){ if(_ltng_at_fdepth<256) _ltng_at_frames[_ltng_at_fdepth++]=_ltng_at_len; }\n");
-    fprintf(out, "static void _ltng_at_track(char ***d, int *len, int *cap){ if(!d) return; if(_ltng_at_len>=_ltng_at_cap){ int nc=_ltng_at_cap?_ltng_at_cap*2:64; _LtngArrTrack *na=(_LtngArrTrack*)realloc(_ltng_at,nc*sizeof(_LtngArrTrack)); if(!na) return; _ltng_at=na; _ltng_at_cap=nc; } _ltng_at[_ltng_at_len].d=d; _ltng_at[_ltng_at_len].len=len; _ltng_at[_ltng_at_len].cap=cap; _ltng_at_len++; }\n");
-    fprintf(out, "static void _ltng_at_free_one(_LtngArrTrack *t){ if(!t||!t->d||!*t->d) return; int n=t->len?*t->len:0; for(int i=0;i<n;i++) free((*t->d)[i]); free(*t->d); *t->d=NULL; if(t->len) *t->len=0; if(t->cap) *t->cap=0; }\n");
-    fprintf(out, "static void _ltng_at_pop_frame(void){ int base=0; if(_ltng_at_fdepth>0){ _ltng_at_fdepth--; base=_ltng_at_frames[_ltng_at_fdepth]; } for(int i=base;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); _ltng_at_len=base; }\n");
-    fprintf(out, "static void _ltng_at_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_at_len) len=_ltng_at_len; for(int i=len;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); _ltng_at_len=len; _ltng_at_fdepth=fdepth; }\n");
-    fprintf(out, "static void _ltng_at_cleanup(void){ for(int i=0;i<_ltng_at_len;i++) _ltng_at_free_one(&_ltng_at[i]); free(_ltng_at); _ltng_at=NULL; _ltng_at_len=0; _ltng_at_cap=0; _ltng_at_fdepth=0; }\n");
-    fprintf(out, "static void _ltng_ds_set(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t n=strlen(s)+1; char *old=*dst; char *p=(char*)realloc(*dst,n); if(!p){ p=(char*)malloc(n); if(!p) return; } memcpy(p,s,n); *dst=p; if(p!=old) _ltng_locals_update(old,p); _ltng_cap_sync_slot(dst); }\n");
+    fprintf(out, "static void _ltng_at_track(_ltng_ah **slot){ if(!slot) return; if(_ltng_at_len>=_ltng_at_cap){ int nc=_ltng_at_cap?_ltng_at_cap*2:64; _LtngArrTrack *na=(_LtngArrTrack*)realloc(_ltng_at,nc*sizeof(_LtngArrTrack)); if(!na) return; _ltng_at=na; _ltng_at_cap=nc; } _ltng_at[_ltng_at_len].slot=slot; _ltng_at_len++; }\n");
+    fprintf(out, "static void _ltng_at_pop_frame(void){ int base=0; if(_ltng_at_fdepth>0){ _ltng_at_fdepth--; base=_ltng_at_frames[_ltng_at_fdepth]; } for(int i=_ltng_at_len-1;i>=base;i--){ if(_ltng_at[i].slot){ _ltng_ah_release(*_ltng_at[i].slot); *_ltng_at[i].slot=NULL; _ltng_at[i].slot=NULL; } } _ltng_at_len=base; }\n");
+    fprintf(out, "static void _ltng_at_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_at_len) len=_ltng_at_len; for(int i=_ltng_at_len-1;i>=len;i--){ if(_ltng_at[i].slot){ _ltng_ah_release(*_ltng_at[i].slot); *_ltng_at[i].slot=NULL; _ltng_at[i].slot=NULL; } } _ltng_at_len=len; _ltng_at_fdepth=fdepth; }\n");
+    fprintf(out, "static void _ltng_at_cleanup(void){ for(int i=_ltng_at_len-1;i>=0;i--){ if(_ltng_at[i].slot){ _ltng_ah_release(*_ltng_at[i].slot); *_ltng_at[i].slot=NULL; _ltng_at[i].slot=NULL; } } free(_ltng_at); _ltng_at=NULL; _ltng_at_len=0; _ltng_at_cap=0; _ltng_at_fdepth=0; }\n");
+    fprintf(out, "static void _ltng_ds_set(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t n=strlen(s)+1; char *old=*dst; if(old && (strncmp(old,\"__ltng_ah:\",10)==0||strncmp(old,\"__ltng_objh:\",12)==0)){ char *_os=_ltng_ds_new(old); _ltng_elem_release(_os); free(_os); } if((strncmp(s,\"__ltng_ah:\",10)==0)){ _ltng_ah *_h=_ltng_ah_unbox(s); if(_h) _ltng_ah_retain(_h); } else if((strncmp(s,\"__ltng_objh:\",12)==0)){ _ltng_objh *_o=_ltng_objh_unbox(s); if(_o) _ltng_objh_retain(_o); } char *p=(char*)realloc(*dst,n); if(!p){ p=(char*)malloc(n); if(!p) return; } memcpy(p,s,n); *dst=p; if(p!=old) _ltng_locals_update(old,p); _ltng_cap_sync_slot(dst); }\n");
     fprintf(out, "static void _ltng_ds_append(char **dst, const char *s){ if(!dst) return; if(!s) s=\"\"; size_t a = (*dst)?strlen(*dst):0; size_t b = strlen(s); char *old=*dst; char *p=(char*)realloc(*dst,a+b+1); if(!p){ p=(char*)malloc(a+b+1); if(!p) return; if(*dst){ memcpy(p,*dst,a); } } memcpy(p+a,s,b+1); *dst=p; if(p!=old) _ltng_locals_update(old,p); _ltng_cap_sync_slot(dst); }\n");
     fprintf(out, "static char *_ltng_ds_take(char *s){ return s ? s : _ltng_ds_new(\"\"); }\n");
-    fprintf(out, "static char *_ltng_ds_slot_set(char **slot, char *s){ if(!slot) { if(s) free(s); return \"\"; } char *oldp=*slot; if(oldp) free(oldp); if(!s) s=_ltng_ds_new(\"\"); *slot=s; if(s!=oldp) _ltng_locals_update(oldp,s); _ltng_cap_sync_slot(slot); return *slot; }\n");
+    fprintf(out, "static char *_ltng_ds_slot_set(char **slot, char *s){ if(!slot) { if(s) free(s); return \"\"; } char *oldp=*slot; if(oldp){ _ltng_elem_release(oldp); free(oldp); } if(!s) s=_ltng_ds_new(\"\"); if((strncmp(s,\"__ltng_ah:\",10)==0)){ _ltng_ah *_h=_ltng_ah_unbox(s); if(_h) _ltng_ah_retain(_h); } else if((strncmp(s,\"__ltng_objh:\",12)==0)){ _ltng_objh *_o=_ltng_objh_unbox(s); if(_o) _ltng_objh_retain(_o); } *slot=s; if(s!=oldp) _ltng_locals_update(oldp,s); _ltng_cap_sync_slot(slot); return *slot; }\n");
     fprintf(out, "static char *_ltng_ds_slot_set_cstr(char **slot, const char *s){ if(!slot) return \"\"; char *n=_ltng_ds_new(s); return _ltng_ds_slot_set(slot,n); }\n");
     fprintf(out, "static char *_ltng_ds_vfmt(const char *fmt, va_list ap){ va_list ap2; va_copy(ap2,ap); int n=vsnprintf(NULL,0,fmt,ap); va_end(ap); if(n<0){ va_end(ap2); return _ltng_ds_new(\"\"); } char *p=(char*)malloc((size_t)n+1); if(!p){ va_end(ap2); return _ltng_ds_new(\"\"); } vsnprintf(p,(size_t)n+1,fmt,ap2); va_end(ap2); return p; }\n");
     fprintf(out, "static char *_ltng_ds_fmt(const char *fmt, ...){ va_list ap; va_start(ap,fmt); char *p=_ltng_ds_vfmt(fmt,ap); va_end(ap); return p; }\n");
@@ -2902,21 +2909,25 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "#define _LTNG_NZMOD_D(V,L,C) ({ double _v=(double)(V); _v==0.0?_ltng_mod0_d((L),(C)):_v; })\n");
     fprintf(out, "static char *_ltng_ptr_to_str(void *p){ char *_r=_ltng_ds_fmt(\"%%llu\",(unsigned long long)(uintptr_t)p); return _ltng_arena_push(_r); }\n");
     fprintf(out, "static void *_ltng_str_to_ptr(const char *s){ if(!s||!*s) return NULL; return (void*)(uintptr_t)strtoull(s, NULL, 10); }\n");
-    fprintf(out, "typedef struct { char **d; int len; int cap; } _ltng_ah;\n");
-    fprintf(out, "static _ltng_ah *_ltng_ah_new(int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; if(cap>0) _ltng_arr_ensure(&h->d,&h->len,&h->cap,cap); h->len=0; return h; }\n");
-    fprintf(out, "static _ltng_ah *_ltng_ah_new_copy(char **d, int len, int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; _ltng_arr_copy(d,&h->d,&h->len,&h->cap,len); return h; }\n");
+    fprintf(out, "typedef struct _ltng_ah { char **d; int len; int cap; int rc; unsigned int magic; } _ltng_ah;\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_new(int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; h->rc=1; h->magic=0xA11C0DE; if(cap>0) _ltng_arr_ensure(&h->d,&h->len,&h->cap,cap); h->len=0; return h; }\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_new_copy(char **d, int len, int cap){ _ltng_ah *h=(_ltng_ah*)malloc(sizeof(_ltng_ah)); if(!h) return NULL; h->d=NULL; h->len=0; h->cap=0; h->rc=1; h->magic=0xA11C0DE; _ltng_arr_copy(d,&h->d,&h->len,&h->cap,len); return h; }\n");
     fprintf(out, "static char *_ltng_ah_box(_ltng_ah *h){ char *_r=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)h); return _ltng_arena_push(_r); }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_ah:\",10)==0) return (_ltng_ah*)(uintptr_t)strtoull(s+10,NULL,10); return NULL; }\n");
     fprintf(out, "static char *_ltng_ah_pack(char **d, int len, int cap){ return _ltng_ah_box(_ltng_ah_new_copy(d,len,cap)); }\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unpack(const char *s){ return _ltng_ah_unbox(s); }\n");
-    fprintf(out, "static void _ltng_ah_free(_ltng_ah *h){ if(!h) return; _ltng_arr_free(h->d,h->len); free(h); }\n");
+    fprintf(out, "static _ltng_ah *_ltng_ah_retain(_ltng_ah *h){ if(h && h->magic==0xA11C0DE) h->rc++; return h; }\n");
+    fprintf(out, "static void _ltng_ah_release(_ltng_ah *h){ if(!h || h->magic!=0xA11C0DE) return; if(h->rc>0) h->rc--; if(h->rc<=0){ h->magic=0xDEAD; for(int _i=0;_i<_ltng_at_len;_i++){ if(_ltng_at[_i].slot && *_ltng_at[_i].slot==h) *_ltng_at[_i].slot=NULL; } _ltng_arr_free(h->d,h->len); free(h); } }\n");
+    fprintf(out, "static void _ltng_ah_free(_ltng_ah *h){ _ltng_ah_release(h); }\n");
     fprintf(out, "static char *_ltng_ah_to_str(_ltng_ah *h){ char *r=_ltng_ds_new(\"\"); if(h){ for(int i=0;i<h->len;i++){ if(i) _ltng_ds_append(&r,\", \"); _ltng_ds_append(&r,h->d[i]?h->d[i]:\"\"); } } return _ltng_arena_push(r); }\n");
-    fprintf(out, "typedef struct { int n,cap; char **k; char **v; } _ltng_objh;\n");
-    fprintf(out, "static _ltng_objh *_ltng_objh_new(int cap){ if(cap<4) cap=4; _ltng_objh *o=(_ltng_objh*)malloc(sizeof(_ltng_objh)); if(!o) return NULL; o->n=0; o->cap=cap; o->k=(char**)malloc(sizeof(char*)*cap); o->v=(char**)malloc(sizeof(char*)*cap); return o; }\n");
-    fprintf(out, "static void _ltng_objh_free(_ltng_objh *o){ if(!o) return; for(int i=0;i<o->n;i++){ free(o->k[i]); if(o->v[i]){ _ltng_elem_release(o->v[i]); free(o->v[i]); } } free(o->k); free(o->v); free(o); }\n");
+    fprintf(out, "typedef struct _ltng_objh { int n,cap,rc; char **k; char **v; } _ltng_objh;\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_new(int cap){ if(cap<4) cap=4; _ltng_objh *o=(_ltng_objh*)malloc(sizeof(_ltng_objh)); if(!o) return NULL; o->n=0; o->cap=cap; o->rc=1; o->k=(char**)malloc(sizeof(char*)*cap); o->v=(char**)malloc(sizeof(char*)*cap); return o; }\n");
+    fprintf(out, "static _ltng_objh *_ltng_objh_retain(_ltng_objh *o){ if(o) o->rc++; return o; }\n");
+    fprintf(out, "static void _ltng_objh_release(_ltng_objh *o){ if(!o) return; if(o->rc>0) o->rc--; if(o->rc<=0){ for(int i=0;i<o->n;i++){ free(o->k[i]); if(o->v[i]){ _ltng_elem_release(o->v[i]); free(o->v[i]); } } free(o->k); free(o->v); free(o); } }\n");
+    fprintf(out, "static void _ltng_objh_free(_ltng_objh *o){ _ltng_objh_release(o); }\n");
     fprintf(out, "static _ltng_objh *_ltng_objh_unbox(const char *s){ if(!s||!*s) return NULL; if(strncmp(s,\"__ltng_objh:\",12)==0) return (_ltng_objh*)(uintptr_t)strtoull(s+12,NULL,10); return NULL; }\n");
     fprintf(out, "static char *_ltng_objh_box(_ltng_objh *o){ char *_r=_ltng_ds_fmt(\"__ltng_objh:%%llu\",(unsigned long long)(uintptr_t)o); return _ltng_arena_push(_r); }\n");
-    fprintf(out, "static void _ltng_objh_set(_ltng_objh *o, const char *k, const char *v){ if(!o||!k) return; for(int i=0;i<o->n;i++){ if(strcmp(o->k[i],k)==0){ free(o->v[i]); o->v[i]=_ltng_ds_new(v?v:\"\"); return; } } if(o->n>=o->cap){ int nc=o->cap*2; char **nk=(char**)realloc(o->k,sizeof(char*)*nc); char **nv=(char**)realloc(o->v,sizeof(char*)*nc); if(!nk||!nv) return; o->k=nk; o->v=nv; o->cap=nc; } o->k[o->n]=_ltng_ds_new(k); o->v[o->n]=_ltng_ds_new(v?v:\"\"); o->n++; }\n");
+    fprintf(out, "static void _ltng_objh_set(_ltng_objh *o, const char *k, const char *v){ if(!o||!k) return; const char *_sv=v?v:\"\"; if((strncmp(_sv,\"__ltng_ah:\",10)==0)){ _ltng_ah *_h=_ltng_ah_unbox(_sv); if(_h) _ltng_ah_retain(_h); } else if((strncmp(_sv,\"__ltng_objh:\",12)==0)){ _ltng_objh *_o2=_ltng_objh_unbox(_sv); if(_o2) _ltng_objh_retain(_o2); } for(int i=0;i<o->n;i++){ if(strcmp(o->k[i],k)==0){ if(o->v[i]){ _ltng_elem_release(o->v[i]); free(o->v[i]); } o->v[i]=_ltng_ds_new(_sv); return; } } if(o->n>=o->cap){ int nc=o->cap*2; char **nk=(char**)realloc(o->k,sizeof(char*)*nc); char **nv=(char**)realloc(o->v,sizeof(char*)*nc); if(!nk||!nv) return; o->k=nk; o->v=nv; o->cap=nc; } o->k[o->n]=_ltng_ds_new(k); o->v[o->n]=_ltng_ds_new(_sv); o->n++; }\n");
     fprintf(out, "static const char *_ltng_objh_get(_ltng_objh *o, const char *k){ if(!o||!k) return \"\"; for(int i=0;i<o->n;i++){ if(strcmp(o->k[i],k)==0) return o->v[i]?o->v[i]:\"\"; } return \"\"; }\n");
     fprintf(out, "static _ltng_objh *_ltng_objh_copy(_ltng_objh *o){ if(!o) return NULL; _ltng_objh *n=_ltng_objh_new(o->n); if(!n) return NULL; for(int i=0;i<o->n;i++){ char *_cv=_ltng_elem_deepcopy(o->v[i]); _ltng_objh_set(n,o->k[i],_cv); free(_cv); } return n; }\n");
     fprintf(out, "static char *_ltng_objh_get_str(const char *s, const char *k){ _ltng_objh *o=_ltng_objh_unbox(s); if(!o) return \"\"; return (char*)_ltng_objh_get(o,k); }\n");
@@ -3018,14 +3029,15 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 if (p->var_type == TYPE_ARRAY) {
                     fprintf(out, "    _ltng_ah *%s__ah = _a_%s ? _a_%s : _ltng_ah_new_copy(NULL,0,0);\n",
                         p->name, p->name, p->name);
-                    fprintf(out, "    _ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", p->name, p->name, p->name);
+                    fprintf(out, "    _ltng_at_track(&%s__ah);\n", p->name);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
                     fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
                     fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
                 } else {
-                    fprintf(out, "    char *%s = _ltng_ds_new(_a_%s ? _a_%s : \"\");\n",
+                    fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
+                    fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
                     fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
                 }
@@ -3036,7 +3048,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 fprintf(out, "    _ltng_ah *%s__ah = _ltng_ah_new(_ltng_restc > 0 ? _ltng_restc : 1);\n", rest_cname);
                 fprintf(out, "    for (int __ri = 0; __ri < _ltng_restc; __ri++) _ltng_arr_push(&%s__ah->d, &%s__ah->len, &%s__ah->cap, _ltng_restv ? _ltng_restv[__ri] : \"\");\n",
                     rest_cname, rest_cname, rest_cname);
-                fprintf(out, "    _ltng_at_track(&%s__ah->d, &%s__ah->len, &%s__ah->cap);\n", rest_cname, rest_cname, rest_cname);
+                fprintf(out, "    _ltng_at_track(&%s__ah);\n", rest_cname);
                 free(rest_cname);
             }
             /* declare object field variables for object-typed parameters */
