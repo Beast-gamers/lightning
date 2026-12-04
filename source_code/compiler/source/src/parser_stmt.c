@@ -1328,9 +1328,9 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         }
                     } else if (strcmp(cm.value,"slice")==0) {
                         char *s0=(char*)malloc(256); char *s1=(char*)malloc(256); if(s0)s0[0]=0; if(s1)s1[0]=0;
-                        collect_expression(lexer,table,&s0, &(int){sizeof(s0)},1,1,NULL,NULL,NULL,NULL);
+                        collect_expression(lexer,table,&s0, &(int){256},1,1,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_COMMA){chain_err=1;break;} lexer_next(lexer);
-                        collect_expression(lexer,table,&s1, &(int){sizeof(s1)},1,0,NULL,NULL,NULL,NULL);
+                        collect_expression(lexer,table,&s1, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"{ char **__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td%d,__tl%d,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); __td%d=__ns; __tl%d=__nl; __tc%d=__nc; } ",aid,aid,s0,s1,aid,aid,aid,aid,aid,aid,aid);
                         if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
