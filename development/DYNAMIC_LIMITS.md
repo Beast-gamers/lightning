@@ -66,11 +66,9 @@ This document outlines a practical, incremental plan to remove remaining fixed c
 ## Audit update (current static limits found) — easiest → hardest
 
 ### E1. Fixed small char arrays (easy) — DONE
-- `source_code/compiler/source/src/codegen.c:822` `_en[256]` truncates mangled names to 255.
-- `source_code/compiler/source/src/codegen.c:2897` `m[256]` in generated `_ltng_strict_toint` truncates error message.
-- `source_code/compiler/source/src/codegen.c:2898` `m[256]` in generated `_ltng_strict_tofloat` truncates error message.
-- `source_code/compiler/source/src/parser_expr.c:4232` `_sbuf[256]` truncates interpolated string literal chunk.
-- `source_code/compiler/source/src/parser_expr.c:4252` `_idbuf[256]` truncates interpolated identifier.
+- `source_code/compiler/source/src/codegen.c:822` `_en[256]` truncates mangled names to 255 (fixed).
+- `source_code/compiler/source/src/codegen.c` generated `_ltng_strict_toint/tofloat` `m[256]` truncates error message (fixed; uses dynamic `_ltng_ds_fmt`).
+- `source_code/compiler/source/src/parser_expr.c` `_sbuf[256]`/`_idbuf[256]` interpolated string/identifier chunks (fixed).
 - `source_code/compiler/source/src/parser_expr.c:3378` `_ab[4096]` is a fixed temp chunk in `_AL_APP`; output buffer grows, so not a hard output limit (low priority).
 
 ### E2. Runtime frame-depth stacks fixed at 256 (medium) — DONE
