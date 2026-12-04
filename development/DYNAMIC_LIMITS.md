@@ -63,6 +63,28 @@ This document outlines a practical, incremental plan to remove remaining fixed c
 4. **Test after each phase**: run targeted cases plus `bash development/tests/run_tests.sh` frequently.
 5. **Avoid semantic changes**: limit refactors should not alter language behavior except removing truncation/capacity failures.
 
+## Audit update (current static limits found) — easiest → hardest
+
+### E1. Fixed small char arrays (easy) — DONE
+- `source_code/compiler/source/src/codegen.c:822` `_en[256]` truncates mangled names to 255.
+- `source_code/compiler/source/src/codegen.c:2897` `m[256]` in generated `_ltng_strict_toint` truncates error message.
+- `source_code/compiler/source/src/codegen.c:2898` `m[256]` in generated `_ltng_strict_tofloat` truncates error message.
+- `source_code/compiler/source/src/parser_expr.c:4232` `_sbuf[256]` truncates interpolated string literal chunk.
+- `source_code/compiler/source/src/parser_expr.c:4252` `_idbuf[256]` truncates interpolated identifier.
+- `source_code/compiler/source/src/parser_expr.c:3378` `_ab[4096]` is a fixed temp chunk in `_AL_APP`; output buffer grows, so not a hard output limit (low priority).
+
+### E2. Runtime frame-depth stacks fixed at 256 (medium) — DONE
+Generated runtime in `codegen.c` emits fixed frame arrays; push silently no-ops at depth >=256, causing pop/restore desync:
+- `codegen.c:2635,2636` locals frames `[256]`
+- `codegen.c:2648,2649` arena frames `[256]`
+- `codegen.c:2653,2654` cap frames `[256]`
+- `codegen.c:2664,2665` at frames `[256]`
+
+### E3. 65536 buffer/floor/cap-tracking pattern (hard) — IN PROGRESS
+370+ occurrences across compiler source (`parser_stmt.c` dominant, `parser_expr.c` 136, `codegen.c` 4, `parser_sym.c` 1): `malloc(65536)`, `&(int){65536}`, `expr_out_sz=65536`. Macros enforce min 65536 floor: `parser_stmt.c:5` `SNPRINTF_FULL`, `parser_sym.c:3` `BUF_SET`, `parser_expr.c` `SNPRINTF_FULL`. Many call sites pass `&(int){65536}` losing cap tracking. Needs systematic dynamic-buffer refactor.
+
+**Progress:** Removed 65536 min-floor from `SNPRINTF_FULL`/`BUF_SET`; reduced 65536 initial allocs/caps to 256 growable defaults across compiler src; `SNPRINTF_FULL` now keeps a 256-byte min safety floor (to avoid stale-cap overflows with STMT_APPEND/EXPR_APPEND) — pragmatic, still a small floor; fixed `append_resolved_text`/`resolve_typeof_interpolation` to grow dynamically (no 65536 cap); made `_elem_expr` build dynamic; fixed `fr_cname2` unnecessary 65536 calloc. Remaining: replace `&(int){256}` compound-literal cap pattern with real cap variables for clean cap tracking; remove 256 floor by making SNPRINTF_FULL cap-aware; audit remaining fixed-size assumptions in generated C patterns.
+
 ## Phased implementation plan
 
 ### Phase 0 — Baseline and safety net (prerequisite for each phase)

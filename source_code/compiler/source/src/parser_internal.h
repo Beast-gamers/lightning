@@ -137,8 +137,8 @@ void normalize_or_expr(char **bufp, int *cap, int array_access_used, SymbolTable
 void normalize_mixed_expr(char **bufp, int *cap, int array_access_used, SymbolTable *table);
 const char * var_type_name(VarType t);
 VarType infer_expression_text_type(const char *expr, SymbolTable *table);
-void append_resolved_text(char *resolved, int *rlen, const char *text);
-int resolve_typeof_interpolation(const char *vname, SymbolTable *table, int line, int col, char *resolved, int *rlen);
+void append_resolved_text(char **resolved, int *rlen, int *rcap, const char *text);
+int resolve_typeof_interpolation(const char *vname, SymbolTable *table, int line, int col, char **resolved, int *rlen, int *rcap);
 void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int col);
 void parse_write(Lexer *lexer, SymbolTable *table);
 void parse_read(Lexer *lexer, SymbolTable *table);

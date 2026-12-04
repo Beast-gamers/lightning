@@ -2,7 +2,7 @@
 #include "parser_internal.h"
 
 
-#define SNPRINTF_FULL(buf,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ size_t _sn=strlen(_sf)+1; if(_sn<65536){ char *_sg=(char*)realloc(_sf,65536); if(_sg){_sf=_sg; _sn=65536;} } free(buf); buf=_sf; } }while(0)
+#define SNPRINTF_FULL(buf,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ size_t _sn=strlen(_sf)+1; if(_sn<256){ char *_sg=(char*)realloc(_sf,256); if(_sg){_sf=_sg;} } free(buf); buf=_sf; } }while(0)
 #define STMT_APPEND(buf,cap,pos,...) do{ int _sa_n; for(;;){ _sa_n=snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); if(_sa_n<0){(buf)[pos]=0;break;} if(_sa_n>=(cap)-(pos)){int _sa_nc=(cap)*2; if(_sa_nc<(pos)+_sa_n+1)_sa_nc=(pos)+_sa_n+1; char*_sa_nb=(char*)realloc((buf),_sa_nc); if(!_sa_nb)break; (buf)=_sa_nb; (cap)=_sa_nc; continue;} (pos)+=_sa_n; break;} }while(0)
 
 
@@ -241,8 +241,8 @@ typeof_general_expr:
         int expr_saved = saved_pos + 2; /* position after typeof and ( */
         lexer->current = expr_saved;
         int err_before = parser_errors ? parser_errors->count : 0;
-        char *exprbuf = (char*)malloc(65536); if(exprbuf) exprbuf[0]=0;
-        VarType etype = collect_expression(lexer, table, &exprbuf, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+        char *exprbuf = (char*)malloc(256); if(exprbuf) exprbuf[0]=0;
+        VarType etype = collect_expression(lexer, table, &exprbuf, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
         Token rclose = lexer_peek(lexer);
         if (rclose.type == TOKEN_RPAREN) {
             lexer_next(lexer); /* consume ) */
@@ -316,8 +316,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             lexer_next(lexer); /* consume push/pop */
             lexer_next(lexer); /* consume ( */
             if (strcmp(third_tok.value, "push") == 0) {
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ')' after push argument");
@@ -326,7 +326,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume pop's ) */
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 const char *fmt;
                 if (arg_type == TYPE_STRING) {
                     fmt = "%s";
@@ -347,8 +347,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 emit(node);
                 return;
             } else if (strcmp(third_tok.value, "insert") == 0) {
-                char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_COMMA) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ',' after insert index");
@@ -356,8 +356,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     return;
                 }
                 lexer_next(lexer); /* consume , */
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ')' after insert argument");
@@ -366,7 +366,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume insert's ) */
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 const char *fmt;
                 if (arg_type == TYPE_STRING) {
                     fmt = "%s";
@@ -387,8 +387,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 emit(node);
                 return;
             } else if (strcmp(third_tok.value, "remove") == 0) {
-                char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ')' after remove index");
@@ -397,7 +397,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume remove's ) */
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 SNPRINTF_FULL(expr,
                     "({ char *__r = _ltng_arr_pop_index(%s, &%s, (int)(%s)); __r; })",
                     arrname, lenname, idx_expr);
@@ -408,8 +408,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 emit(node);
                 return;
             } else if (strcmp(third_tok.value, "contains") == 0) {
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ')' after contains argument");
@@ -418,7 +418,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume contains's ) */
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 if (arg_type == TYPE_INT) {
                     SNPRINTF_FULL(expr,
                         "({ char *__cv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
@@ -439,8 +439,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 emit(node);
                 return;
             } else if (strcmp(third_tok.value, "indexof") == 0) {
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line,
                         lexer_peek(lexer).col, "Expected ')' after indexof argument");
@@ -449,7 +449,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume indexof's ) */
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 if (arg_type == TYPE_INT) {
                     SNPRINTF_FULL(expr,
                         "({ char *__iv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
@@ -521,7 +521,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     free(chain_ops); skip_to_newline(lexer); return;
                 }
                 lexer_next(lexer); /* consume write's ) */
-                char *expr = (char*)malloc(65536*2+1); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256*2+1); if(expr) expr[0]=0;
                 SNPRINTF_FULL(expr,
                     "({ %s_ltng_retbuf_fmt(\"true\"); })",
                     chain_ops);
@@ -538,7 +538,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     /* pop() - no args */
                     lexer_next(lexer); /* consume pop's ) */
                     lexer_next(lexer); /* consume write's ) */
-                    char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                    char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                     SNPRINTF_FULL(expr,
                         "({ char *__r = _ltng_arr_pop(%s, &%s); __r; })",
                         arrname, lenname);
@@ -550,8 +550,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     return;
                 } else {
                     /* pop(index) */
-                    char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                    collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                    char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                    collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                     if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                         error_state_add(parser_errors, lexer_peek(lexer).line,
                             lexer_peek(lexer).col, "Expected ')' after pop index");
@@ -560,7 +560,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     }
                     lexer_next(lexer); /* consume pop index's ) */
                     lexer_next(lexer); /* consume write's ) */
-                    char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                    char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                     SNPRINTF_FULL(expr,
                         "({ char *__r = _ltng_arr_pop_index(%s, &%s, (int)(%s)); __r; })",
                         arrname, lenname, idx_expr);
@@ -585,7 +585,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             Token fname = lexer_next(lexer);
             lexer_next(lexer); /* consume ( */
             ASTNode *call = parse_call_node(lexer, table, fname.value, fname.line, fname.col, NULL);
-            char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+            char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; int cexpr_cap = 256;
             build_call_cexpr(call, &cexpr, &cexpr_cap);
             int chained = 0;
             while (lexer_peek(lexer).type == TOKEN_LPAREN) {
@@ -595,8 +595,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 ASTNode *args = NULL, *last = NULL;
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     while (1) {
-                        char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                        VarType at = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                        char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                        VarType at = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                         ASTNode *an = create_node(NODE_PARAM, "", arg_expr);
                         an->var_type = at; an->is_expr = 1;
                         an->v_sl=g_expr_sl; an->v_sc=g_expr_sc; an->v_el=g_expr_el; an->v_ec=g_expr_ec;
@@ -609,7 +609,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) { lexer->current = saved_call; goto _write_call_fallback; }
                 lexer_next(lexer); /* consume ) */
                 int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
-                char *next_expr = (char*)malloc(65536); if(next_expr) next_expr[0]=0; int next_expr_cap = 65536; int p = 0;
+                char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
                 static int _wcid = 0; int cid = _wcid++;
                 STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
                     cid,cexpr,cid,cid,cline>0?cline:1,ccol>0?ccol:1,argc);
@@ -634,7 +634,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* consume write's ) */
                 VarType _wct = chained ? TYPE_STRING : infer_call_result_type(call);
                 if (_wct == TYPE_ARRAY) {
-                    char *_fmt = (char*)malloc(65536); if(_fmt) _fmt[0]=0;
+                    char *_fmt = (char*)malloc(256); if(_fmt) _fmt[0]=0;
                     SNPRINTF_FULL(_fmt,
                         "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } _ltng_arena_push(__r); })",
                         cexpr);
@@ -676,7 +676,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     if (!nb) { ok_w = 0; break; }
                     idx_exprs_w = nb; idx_cap_w = nc;
                 }
-                idx_exprs_w[idx_n_w] = (char*)malloc(65536);
+                idx_exprs_w[idx_n_w] = (char*)malloc(256);
                 if (!idx_exprs_w[idx_n_w]) { ok_w = 0; break; }
                 idx_exprs_w[idx_n_w][0] = 0;
                 {
@@ -697,7 +697,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                         }
                     }
                 }
-                VarType _idx_tw = collect_expression(lexer, table, &idx_exprs_w[idx_n_w], &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                VarType _idx_tw = collect_expression(lexer, table, &idx_exprs_w[idx_n_w], &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (_idx_tw == TYPE_ARRAY) {
                     Token _rb2 = lexer_peek(lexer);
                     error_state_add(parser_errors, _rb2.line, _rb2.col, "Array index must be numeric");
@@ -716,10 +716,10 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 /* For 1D or matching dims, emit _ltng_arr_get; for unknown dims treat as 1D */
                 int edim = (have_dims_w && dimc_w > 0) ? dimc_w : 1;
                 if (idx_n_w == edim) {
-                    char *expr = malloc(65536);
+                    char *expr = malloc(256);
                     if (!expr) { for(int _ix=0;_ix<idx_n_w;_ix++) free(idx_exprs_w[_ix]); free(idx_exprs_w); lexer->current = saved_a; goto _write_array_fallback; }
                     int p = 0;
-                    int esz = 65536;
+                    int esz = 256;
                     #define WAPP(...) STMT_APPEND(expr, esz, p, __VA_ARGS__)
                     WAPP("({ ");
                     for (int d = 0; d < idx_n_w; d++) {
@@ -769,8 +769,8 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         has_operator_ahead(lexer) || is_conv_call ||
         (first.type == TOKEN_IDENT && second.type == TOKEN_DOT) ||
         (first.type == TOKEN_IDENT && second.type == TOKEN_LPAREN && is_callable_ident(table, first.value))) {
-        char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-        VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+        char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+        VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
         int esl=g_expr_sl,esc=g_expr_sc,eel=g_expr_el,eec=g_expr_ec;
 
         Token rparen = lexer_next(lexer);
@@ -807,7 +807,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         node->is_variable = 0;
         if (arg.type == TOKEN_CHAR) node->var_type = TYPE_STRING;
         if (arg.type == TOKEN_STRING) {
-            int resolved_cap = 65536; char *resolved = (char*)malloc(resolved_cap); if(resolved) resolved[0]=0;
+            int resolved_cap = 256; char *resolved = (char*)malloc(resolved_cap); if(resolved) resolved[0]=0;
             int rlen = 0;
             for (const char *sp = arg.value; *sp; sp++) {
                 if (*sp == '$' && sp[1] == '[') {
@@ -823,7 +823,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                         int vlen = (int)(sp - vstart);
                         char *vname = (char*)malloc((size_t)vlen + 1); if(vname){ memcpy(vname, vstart, vlen); vname[vlen]='\0'; }
                         int skip_check = 0;
-                        if (resolve_typeof_interpolation(vname, table, arg.line, arg.col, resolved, &rlen)) {
+                        if (resolve_typeof_interpolation(vname, table, arg.line, arg.col, &resolved, &rlen, &resolved_cap)) {
                             skip_check = 1;
                         }
                         if (!skip_check) {
@@ -846,7 +846,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                                     free(errmsg);
                                 }
                             } else {
-                                int check_cap = 65536;
+                                int check_cap = 256;
                                 char *check = (char*)malloc(check_cap); if(check) check[0]=0;
                                 parse_expression_from_string(vname, table, &check, &check_cap);
                             }
@@ -881,7 +881,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             /* write(func(...)) */
             lexer_next(lexer); /* consume ( */
             ASTNode *call = parse_call_node(lexer, table, arg.value, arg.line, arg.col, NULL);
-            char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+            char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; int cexpr_cap = 256;
             build_call_cexpr(call, &cexpr, &cexpr_cap);
             node = create_node(NODE_WRITE, "", cexpr);
             node->is_variable = 0;
@@ -902,7 +902,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     /* Value-consumed context (write arg): keep receiver intact, use return value */
                     call->is_base_assign = 0;
                 }
-                char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+                char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; int cexpr_cap = 256;
                 build_call_cexpr(call, &cexpr, &cexpr_cap);
                 node = create_node(NODE_WRITE, "", cexpr);
                 node->is_variable = 0;
@@ -1239,8 +1239,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
             ASTNode *args = NULL, *last = NULL;
             if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                 while (1) {
-                    char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                    VarType at = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                    char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                    VarType at = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                     ASTNode *an = create_node(NODE_PARAM, "", arg_expr);
                     an->var_type = at; an->is_expr = 1;
                     an->v_sl = g_expr_sl; an->v_sc = g_expr_sc; an->v_el = g_expr_el; an->v_ec = g_expr_ec;
@@ -1257,7 +1257,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
             }
             lexer_next(lexer); /* consume ) */
             int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
-            char *next_expr = (char*)malloc(65536); if(next_expr) next_expr[0]=0; int next_expr_cap = 65536; int p = 0;
+            char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
             static int _chain_id = 0; int cid = _chain_id++;
             STMT_APPEND(next_expr, next_expr_cap, p,
                 "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
@@ -1317,8 +1317,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         /* copy is no-op on temp (already a copy), but keep as temp */
                         if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                             lexer_next(lexer);
-                            char *_ix=(char*)malloc(65536); if(_ix)_ix[0]=0;
-                            collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            char *_ix=(char*)malloc(256); if(_ix)_ix[0]=0;
+                            collect_expression(lexer,table,&_ix,&(int){256},1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
                             SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
@@ -1327,7 +1327,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"slice")==0) {
-                        char *s0=(char*)malloc(65536); char *s1=(char*)malloc(65536); if(s0)s0[0]=0; if(s1)s1[0]=0;
+                        char *s0=(char*)malloc(256); char *s1=(char*)malloc(256); if(s0)s0[0]=0; if(s1)s1[0]=0;
                         collect_expression(lexer,table,&s0, &(int){sizeof(s0)},1,1,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_COMMA){chain_err=1;break;} lexer_next(lexer);
                         collect_expression(lexer,table,&s1, &(int){sizeof(s1)},1,0,NULL,NULL,NULL,NULL);
@@ -1335,8 +1335,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         STMT_APPEND(prefix,prefix_cap,pp,"{ char **__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td%d,__tl%d,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); __td%d=__ns; __tl%d=__nl; __tc%d=__nc; } ",aid,aid,s0,s1,aid,aid,aid,aid,aid,aid,aid);
                         if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                             lexer_next(lexer);
-                            char *_ix=(char*)malloc(65536); if(_ix)_ix[0]=0;
-                            collect_expression(lexer,table,&_ix,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            char *_ix=(char*)malloc(256); if(_ix)_ix[0]=0;
+                            collect_expression(lexer,table,&_ix,&(int){256},1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
                             SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
@@ -1345,7 +1345,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"push")==0) {
-                        char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        char *ae = (char*)malloc(256); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
@@ -1353,18 +1353,18 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%s\",__td%d[__tl%d-1]?__td%d[__tl%d-1]:\"\"); })",aid,aid,aid,aid);
                     } else if (strcmp(cm.value,"pop")==0) {
                         if(lexer_peek(lexer).type==TOKEN_RPAREN){ lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop(__td%d,&__tl%d); ",aid,step,aid,aid); SNPRINTF_FULL(final_expr,"__pv%d_%d",aid,step); }
-                        else { char *ie = (char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){65536},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie); SNPRINTF_FULL(final_expr,"__pv%d_%d",aid,step); }
+                        else { char *ie = (char*)malloc(256); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){256},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie); SNPRINTF_FULL(final_expr,"__pv%d_%d",aid,step); }
                     } else if (strcmp(cm.value,"insert")==0) {
-                        char *ie = (char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){65536},1,1,NULL,NULL,NULL,NULL);
+                        char *ie = (char*)malloc(256); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){256},1,1,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_COMMA){chain_err=1;break;} lexer_next(lexer);
-                        char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        char *ae = (char*)malloc(256); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__iv%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&__td%d,&__tl%d,&__tc%d,(int)(%s),__iv%d_%d); free(__iv%d_%d); ",aid,step,fmt,cast,ae,aid,aid,aid,ie,aid,step,aid,step);
                         SNPRINTF_FULL(final_expr,"({ int __ii=(int)(%s); if(__ii<0)__ii=__tl%d+__ii; if(__ii<0)__ii=0; if(__ii>__tl%d)__ii=__tl%d; _ltng_retbuf_fmt(\"%%s\",__td%d[__ii]?__td%d[__ii]:\"\"); })",ie,aid,aid,aid,aid,aid);
                     } else if (strcmp(cm.value,"remove")==0) {
-                        char *ie = (char*)malloc(65536); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        char *ie = (char*)malloc(256); if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__rv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie);
                         SNPRINTF_FULL(final_expr,"__rv%d_%d",aid,step);
@@ -1377,14 +1377,14 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         STMT_APPEND(prefix,prefix_cap,pp,"_ltng_arr_reverse(__td%d,__tl%d); ",aid,aid);
                         SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"true\"); })");
                     } else if (strcmp(cm.value,"contains")==0) {
-                        char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        char *ae = (char*)malloc(256); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__cv%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d_%d=_ltng_arr_contains(__td%d,__tl%d,__cv%d_%d); free(__cv%d_%d); ",aid,step,fmt,cast,ae,aid,step,aid,aid,aid,step,aid,step);
                         SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%s\",__cr%d_%d?\"true\":\"false\"); })",aid,step);
                     } else if (strcmp(cm.value,"indexof")==0) {
-                        char *ae = (char*)malloc(65536); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){65536},1,0,NULL,NULL,NULL,NULL);
+                        char *ae = (char*)malloc(256); if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &(int){256},1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
@@ -1530,7 +1530,7 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
     }
 
     /* handle chained immediate calls: expr()(args)... */
-    char *cur_expr = (char*)malloc(65536); if(cur_expr) cur_expr[0]=0; int cur_expr_cap = 65536;
+    char *cur_expr = (char*)malloc(256); if(cur_expr) cur_expr[0]=0; int cur_expr_cap = 256;
     build_call_cexpr(call, &cur_expr, &cur_expr_cap);
     int chain = 0;
     while (lexer_peek(lexer).type == TOKEN_LPAREN) {
@@ -1542,8 +1542,8 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
         ASTNode *args = NULL, *last = NULL;
         if (lexer_peek(lexer).type != TOKEN_RPAREN) {
             while (1) {
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType at = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType at = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                 ASTNode *an = create_node(NODE_PARAM, "", arg_expr);
                 an->var_type = at;
                 an->is_expr = 1;
@@ -1557,7 +1557,7 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
         if (lexer_peek(lexer).type != TOKEN_RPAREN) { lexer->current = saved; return 0; }
         lexer_next(lexer); /* consume ) */
         int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
-        char *next_expr = (char*)malloc(65536); if(next_expr) next_expr[0]=0; int next_expr_cap = 65536;
+        char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256;
         int p = 0;
         static int _scid = 0; int cid = _scid++;
         STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
@@ -1806,7 +1806,7 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
         if (is_array_method) {
             lexer_next(lexer); /* consume ( */
             if (strcmp(mname.value, "push") == 0) {
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
                 VarType arg_type = TYPE_NULL;
                 if (lexer_peek(lexer).type == TOKEN_LBRACE) {
                     static int _push_obj_ctr = 0;
@@ -1819,7 +1819,7 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                     arg_type = TYPE_OBJECT;
                     free(_tm);
                 } else {
-                    arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                    arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 }
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after push argument");
@@ -1848,15 +1848,15 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 ASTNode *node = create_node(NODE_ARRAY_PUSH, (char *)target_rm, arg_expr);
                 node->var_type = arg_type; node->is_expr = 1; emit(node);
             } else if (strcmp(mname.value, "insert") == 0) {
-                char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_COMMA) {
                     error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ',' after insert index");
                     skip_to_newline(lexer); return;
                 }
                 lexer_next(lexer);
-                char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after insert argument");
                     skip_to_newline(lexer); return;
@@ -1885,8 +1885,8 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 { free(node->array_index); node->array_index = ltng_strdup(arg_expr); }
                 node->var_type = arg_type; node->is_expr = 1; emit(node);
             } else if (strcmp(mname.value, "remove") == 0) {
-                char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                     error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after remove index");
                     skip_to_newline(lexer); return;
@@ -1916,8 +1916,8 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                     ASTNode *node = create_node(NODE_ARRAY_POP, (char *)target_rm, "");
                     node->var_type = TYPE_STRING; node->is_expr = 1; emit(node);
                 } else {
-                    char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                    collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                    char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                    collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                     if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                         error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after pop index");
                         skip_to_newline(lexer); return;
@@ -1931,8 +1931,8 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 if (lexer_peek(lexer).type == TOKEN_RPAREN) {
                     lexer_next(lexer);
                 } else {
-                    char *dummy = (char*)malloc(65536); if(dummy) dummy[0]=0;
-                    collect_expression(lexer, table, &dummy, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                    char *dummy = (char*)malloc(256); if(dummy) dummy[0]=0;
+                    collect_expression(lexer, table, &dummy, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                     if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
                 }
             }
@@ -2031,12 +2031,12 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 symbol_table_set_func_ref(table, mangled, fn->name, pc);
             }
             const char *cname = symbol_table_get_cname(table, mangled);
-            char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+            char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 SNPRINTF_FULL(expr, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
-                    char *tmp = (char*)malloc(65536); if(tmp) tmp[0]=0;
+                    char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
                     SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
                     SNPRINTF_FULL(expr, "%s", tmp);
                 }
@@ -2066,7 +2066,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 symbol_table_add(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(table, mangled);
-                char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+                char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_LET, cname, fval);
                 node->var_type = TYPE_STRING;
@@ -2201,8 +2201,8 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                             return;
                         }
                         lexer_next(lexer); /* consume ( */
-                        char *start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
-                        collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                        char *start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
+                        collect_expression(lexer, table, &start_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_COMMA) {
                             error_state_add(parser_errors, lexer_peek(lexer).line,
                                 lexer_peek(lexer).col, "Expected ',' after slice start");
@@ -2210,8 +2210,8 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                             return;
                         }
                         lexer_next(lexer); /* consume , */
-                        char *end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
-                        collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                        char *end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
+                        collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                             error_state_add(parser_errors, lexer_peek(lexer).line,
                                 lexer_peek(lexer).col, "Expected ')' after slice end");
@@ -2229,7 +2229,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         node->is_expr = 0;
                         emit(node);
                         /* Build slice range string "start,end" */
-                        char *slrange = (char*)malloc(65536); if(slrange) slrange[0]=0;
+                        char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
                         SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, dcname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
@@ -2267,8 +2267,8 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* name */
                 lexer_next(lexer); /* ( */
                 ASTNode *_ac_call = parse_call_node(lexer, table, _ac.value, _ac.line, _ac.col, NULL);
-                char *_ac_cexpr = (char*)malloc(65536); if(_ac_cexpr) _ac_cexpr[0]=0;
-                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){65536});
+                char *_ac_cexpr = (char*)malloc(256); if(_ac_cexpr) _ac_cexpr[0]=0;
+                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){256});
                 /* expect .copy() or .slice(...) producing array */
                 Token _ac_dot = lexer_peek(lexer);
                 if (_ac_dot.type == TOKEN_DOT) {
@@ -2280,11 +2280,11 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         lexer_next(lexer); /* ( */
                         char *_ac_se=NULL,*_ac_ee=NULL;
                         if (strcmp(_ac_mn.value,"slice")==0) {
-                            _ac_se=(char*)malloc(65536); if(_ac_se)_ac_se[0]=0;
-                            collect_expression(lexer,table,&_ac_se,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                            _ac_se=(char*)malloc(256); if(_ac_se)_ac_se[0]=0;
+                            collect_expression(lexer,table,&_ac_se,&(int){256},1,1,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
-                            _ac_ee=(char*)malloc(65536); if(_ac_ee)_ac_ee[0]=0;
-                            collect_expression(lexer,table,&_ac_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            _ac_ee=(char*)malloc(256); if(_ac_ee)_ac_ee[0]=0;
+                            collect_expression(lexer,table,&_ac_ee,&(int){256},1,0,NULL,NULL,NULL,NULL);
                         }
                         if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                         Token _ac_end = lexer_peek(lexer);
@@ -2389,7 +2389,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             Token conv = lexer_next(lexer); /* conversion name */
             lexer_next(lexer); /* ( */
             /* Collect full argument for complex cases */
-            int inner_raw_cap = 65536;
+            int inner_raw_cap = 256;
             char *inner_raw = (char*)calloc(1, inner_raw_cap);
             int irpos = 0, depth = 1;
             int arg_start = lexer->current;
@@ -2409,7 +2409,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             }
             Token arg = lexer->tokens[arg_start];
             int arg_tok_count = arg_end - arg_start;
-            char *expr = (char*)malloc(65536); if(expr) SNPRINTF_FULL(expr, "%s", "0");
+            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, "%s", "0");
             VarType expr_type = TYPE_STRING;
             int handled = 0;
             /* Simple argument: single literal or identifier */
@@ -2502,9 +2502,9 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             }
             if (!handled) {
                 /* Complex/runtime arg: compile conversion expression via general path, then adapt for typed storage */
-                char *conv_expr_src = (char*)malloc(65536); if(conv_expr_src) conv_expr_src[0]=0;
+                char *conv_expr_src = (char*)malloc(256); if(conv_expr_src) conv_expr_src[0]=0;
                 SNPRINTF_FULL(conv_expr_src, "%s(%s)", conv.value, inner_raw);
-                int compiled_cap = 65536;
+                int compiled_cap = 256;
                 char *compiled = (char*)malloc(compiled_cap); if(compiled) compiled[0]=0; compiled[0] = '\0';
                 VarType ctype = parse_expression_from_string(conv_expr_src, table, &compiled, &compiled_cap);
                 if (compiled[0] == '\0') SNPRINTF_FULL(compiled, "0");
@@ -2549,8 +2549,8 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             emit(node);
             return;
         }
-        char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-        VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+        VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
         symbol_table_add(table, mangled, expr_type);
         const char *cname = symbol_table_get_cname(table, mangled);
         if (expr_type == TYPE_ARRAY) {
@@ -2585,7 +2585,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             }
         }
         if (use_expr) {
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
             /* Skip try_parse_sole_call_expr for array.push/pop - let
                collect_expression handle them as inline C expressions */
             if (!(lexer->current + 2 < lexer->count &&
@@ -2595,7 +2595,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                    strcmp(lexer->tokens[lexer->current + 2].value, "pop") == 0))) {
                 VarType call_type = TYPE_STRING;
                 char *call_cname = NULL;
-                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){65536}, 1, &call_type, &call_cname)) {
+                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){256}, 1, &call_type, &call_cname)) {
                     VarType store_type = (call_type == TYPE_VOID) ? TYPE_STRING : call_type;
                     ObjSchema *ret_sc = NULL;
                     if (store_type == TYPE_OBJECT && call_cname[0]) {
@@ -2661,7 +2661,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     return;
                 }
             }
-            VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+            VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
             symbol_table_add(table, mangled, expr_type);
             const char *cname = symbol_table_get_cname(table, mangled);
             if (expr_type == TYPE_ARRAY) {
@@ -2779,12 +2779,12 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 symbol_table_set_func_ref(table, mangled, fn->name, pc);
             }
             const char *cname = symbol_table_get_cname(table, mangled);
-            char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+            char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 SNPRINTF_FULL(expr, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
-                    char *tmp = (char*)malloc(65536); if(tmp) tmp[0]=0;
+                    char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
                     SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
                     SNPRINTF_FULL(expr, "%s", tmp);
                 }
@@ -2814,7 +2814,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 symbol_table_add_locked(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(table, mangled);
-                char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+                char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_CONST, cname, fval);
                 node->var_type = TYPE_STRING;
@@ -2847,8 +2847,8 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         if (_al_next.type == TOKEN_DOT || _al_next.type == TOKEN_LBRACKET) {
             free_node_list(arr);
             lexer->current = _al_saved;
-            char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
-            VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+            char *_expr = (char*)malloc(256); if(_expr) _expr[0]=0;
+            VarType _etype = collect_expression(lexer, table, &_expr, &(int){256}, 0, 0, NULL,NULL,NULL,NULL);
             symbol_table_add_locked(table, mangled, _etype);
             symbol_table_set_const(table, mangled, 1);
             const char *_cac = symbol_table_get_cname(table, mangled);
@@ -2954,15 +2954,15 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                             skip_to_newline(lexer); return;
                         }
                         lexer_next(lexer); /* consume ( */
-                        char *start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
-                        collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                        char *start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
+                        collect_expression(lexer, table, &start_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_COMMA) {
                             error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ',' after slice start");
                             skip_to_newline(lexer); return;
                         }
                         lexer_next(lexer); /* consume , */
-                        char *end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
-                        collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                        char *end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
+                        collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                             error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' after slice end");
                             skip_to_newline(lexer); return;
@@ -2978,7 +2978,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
                         node->is_expr = 0;
                         emit(node);
-                        char *slrange = (char*)malloc(65536); if(slrange) slrange[0]=0;
+                        char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
                         SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, dcname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
@@ -3010,8 +3010,8 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 int _ac_saved = lexer->current;
                 lexer_next(lexer); lexer_next(lexer);
                 ASTNode *_ac_call = parse_call_node(lexer, table, _ac.value, _ac.line, _ac.col, NULL);
-                char *_ac_cexpr = (char*)malloc(65536); if(_ac_cexpr) _ac_cexpr[0]=0;
-                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){65536});
+                char *_ac_cexpr = (char*)malloc(256); if(_ac_cexpr) _ac_cexpr[0]=0;
+                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){256});
                 Token _ac_dot = lexer_peek(lexer);
                 if (_ac_dot.type == TOKEN_DOT) {
                     int _ac_sd = lexer->current;
@@ -3022,11 +3022,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         lexer_next(lexer);
                         char *_ac_se=NULL,*_ac_ee=NULL;
                         if (strcmp(_ac_mn.value,"slice")==0) {
-                            _ac_se=(char*)malloc(65536); if(_ac_se)_ac_se[0]=0;
-                            collect_expression(lexer,table,&_ac_se,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                            _ac_se=(char*)malloc(256); if(_ac_se)_ac_se[0]=0;
+                            collect_expression(lexer,table,&_ac_se,&(int){256},1,1,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
-                            _ac_ee=(char*)malloc(65536); if(_ac_ee)_ac_ee[0]=0;
-                            collect_expression(lexer,table,&_ac_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            _ac_ee=(char*)malloc(256); if(_ac_ee)_ac_ee[0]=0;
+                            collect_expression(lexer,table,&_ac_ee,&(int){256},1,0,NULL,NULL,NULL,NULL);
                         }
                         if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                         Token _ac_end = lexer_peek(lexer);
@@ -3082,8 +3082,8 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         return;
     } else if (is_type_conv_call) {
         /* Type conversion call: const x = int("3.14") */
-        char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-        VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+        VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
         symbol_table_add_locked(table, mangled, expr_type);
         symbol_table_set_const(table, mangled, 1);
         ASTNode *node = create_node(NODE_CONST, mangled, expr);
@@ -3106,7 +3106,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             }
         }
         if (use_expr) {
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
             /* Skip try_parse_sole_call_expr for array.push/pop - let
                collect_expression handle them as inline C expressions */
             if (!(lexer->current + 2 < lexer->count &&
@@ -3116,7 +3116,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                    strcmp(lexer->tokens[lexer->current + 2].value, "pop") == 0))) {
                 VarType call_type = TYPE_STRING;
                 char *call_cname = NULL;
-                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){65536}, 1, &call_type, &call_cname)) {
+                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){256}, 1, &call_type, &call_cname)) {
                     VarType store_type = (call_type == TYPE_VOID) ? TYPE_STRING : call_type;
                     ObjSchema *ret_sc = NULL;
                     if (store_type == TYPE_OBJECT && call_cname[0]) {
@@ -3183,7 +3183,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     return;
                 }
             }
-            VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+            VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
             symbol_table_add_locked(table, mangled, expr_type);
             symbol_table_set_const(table, mangled, 1);
             if (expr_type == TYPE_ARRAY) {
@@ -3407,7 +3407,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 if (!nb) { for(int _i=0;_i<index_count;_i++) free(index_exprs[_i]); free(index_exprs); skip_to_newline(lexer); return; }
                 index_exprs = nb; idx_cap_ie = nc;
             }
-            index_exprs[index_count] = (char*)malloc(65536);
+            index_exprs[index_count] = (char*)malloc(256);
             if (!index_exprs[index_count]) { for(int _i=0;_i<index_count;_i++) free(index_exprs[_i]); free(index_exprs); skip_to_newline(lexer); return; }
             index_exprs[index_count][0] = 0;
             {
@@ -3428,7 +3428,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     }
                 }
             }
-            VarType _idx_ts = collect_expression(lexer, table, &index_exprs[index_count], &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+            VarType _idx_ts = collect_expression(lexer, table, &index_exprs[index_count], &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
             if (_idx_ts == TYPE_ARRAY) {
                 Token _rb2 = lexer_peek(lexer);
                 error_state_add(parser_errors, _rb2.line, _rb2.col, "Array index must be numeric");
@@ -3478,7 +3478,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             return;
         }
         /* Parse RHS expression */
-        char *rhs_expr = (char*)malloc(65536); if(rhs_expr) rhs_expr[0]=0;
+        char *rhs_expr = (char*)malloc(256); if(rhs_expr) rhs_expr[0]=0;
         VarType rhs_type = TYPE_NULL;
         if (lexer_peek(lexer).type == TOKEN_LBRACE) {
             static int _aset_obj_ctr = 0;
@@ -3491,7 +3491,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             rhs_type = TYPE_OBJECT;
             free(_tm);
         } else {
-            rhs_type = collect_expression(lexer, table, &rhs_expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+            rhs_type = collect_expression(lexer, table, &rhs_expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
         }
         VarType assign_type = rhs_type;
         if (_is_field_set) {
@@ -3508,7 +3508,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 free(index_exprs); free(rhs_expr); free(lenname);
                 return;
             }
-            char *idx_code = (char*)malloc(65536); if(idx_code) idx_code[0]=0; int idx_code_cap = 65536; int ipos = 0;
+            char *idx_code = (char*)malloc(256); if(idx_code) idx_code[0]=0; int idx_code_cap = 256; int ipos = 0;
             STMT_APPEND(idx_code, idx_code_cap, ipos, "({ ");
             for (int d = 0; d < index_count; d++) {
                 if (dim_count == 1) {
@@ -3554,7 +3554,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
             char *clenname = _ltng_cfmt("%s__ah->len", mangled);
             char *carrname = _ltng_cfmt("%s__ah->d", mangled);
-            char *cidx = (char*)malloc(65536); if(cidx)cidx[0]=0; int cidx_cap = 65536;
+            char *cidx = (char*)malloc(256); if(cidx)cidx[0]=0; int cidx_cap = 256;
             int cpos = 0; SNPRINTF_FULL(cidx, "({ "); cpos = (int)strlen(cidx);
             for (int d = 0; d < index_count; d++) {
                 if (ccount == 1)
@@ -3572,7 +3572,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             STMT_APPEND(cidx, cidx_cap, cpos, "; __cidx; })");
             if (!chave) free(cdims);
 
-            char *curexpr=(char*)malloc(65536); char *combined=(char*)malloc(65536); if(curexpr)curexpr[0]=0; if(combined)combined[0]=0;
+            char *curexpr=(char*)malloc(256); char *combined=(char*)malloc(256); if(curexpr)curexpr[0]=0; if(combined)combined[0]=0;
             if (cet == TYPE_INT) {
                 SNPRINTF_FULL(curexpr,
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); atoll(__ltng_cur ? __ltng_cur : \"\"); })",
@@ -3626,7 +3626,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         {
             VarType cur_et = symbol_table_get_array_elem_type(table, mangled);
             if (cur_et == TYPE_INT || cur_et == TYPE_FLOAT || cur_et == TYPE_BOOL) {
-                char *coerced = (char*)malloc(65536); if(coerced) coerced[0]=0;
+                char *coerced = (char*)malloc(256); if(coerced) coerced[0]=0;
                 int rhs_is_text = (rhs_type == TYPE_STRING || rhs_type == TYPE_CHAR ||
                                    rhs_type == TYPE_OBJECT || rhs_type == TYPE_ARRAY ||
                                    rhs_type == TYPE_NULL || rhs_type == TYPE_VOID);
@@ -3680,7 +3680,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         }
 
         /* Build index computation C code into array_index field */
-        char *idx_code = (char*)malloc(65536); if(idx_code) idx_code[0]=0; int idx_code_cap = 65536;
+        char *idx_code = (char*)malloc(256); if(idx_code) idx_code[0]=0; int idx_code_cap = 256;
         int ipos = 0;
         STMT_APPEND(idx_code, idx_code_cap, ipos, "({ ");
         for (int d = 0; d < index_count; d++) {
@@ -3719,7 +3719,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                        op_tok.type == TOKEN_STAR_EQUALS ? '*' :
                        op_tok.type == TOKEN_SLASH_EQUALS ? '/' : '%';
         /* collect raw RHS source (not C-ified) to avoid double-parse issues */
-        int expr_rhs_src_cap = 65536;
+        int expr_rhs_src_cap = 256;
         char *expr_rhs_src = (char*)malloc(expr_rhs_src_cap); if(expr_rhs_src) expr_rhs_src[0]=0;
         int rpos = 0;
         int _rhs_paren=0, _rhs_brack=0, _rhs_brace=0;
@@ -3738,9 +3738,9 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             lexer->current++;
         }
         expr_rhs_src[rpos] = '\0';
-        char *full_expr = (char*)malloc(65536); if(full_expr) full_expr[0]=0;
+        char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
         SNPRINTF_FULL(full_expr, "%s %c (%s)", name.value, opchar, expr_rhs_src);
-        int expr_out_cap = 65536;
+        int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
         if (!check_set_type_immutable(table, mangled, etype, set_tok.line, set_tok.col, lexer))
@@ -3771,8 +3771,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         while (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                             lexer_next(lexer); /* [ */
                             if (ic >= icap) { icap*=2; iexprs=(char**)realloc(iexprs,icap*sizeof(char*)); }
-                            iexprs[ic]=(char*)malloc(65536); if(iexprs[ic])iexprs[ic][0]=0;
-                            collect_expression(lexer,table,&iexprs[ic],&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            iexprs[ic]=(char*)malloc(256); if(iexprs[ic])iexprs[ic][0]=0;
+                            collect_expression(lexer,table,&iexprs[ic],&(int){256},1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
                             ic++;
                         }
@@ -3782,9 +3782,9 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             for(int i=0;i<ic;i++) free(iexprs[i]);
                             free(iexprs); free(fv); free(rm); return;
                         }
-                        char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
-                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
-                        char *ce = (char*)malloc(65536); if(ce)ce[0]=0; int cp=0, cc=65536;
+                        char *rhs = (char*)malloc(256); if(rhs)rhs[0]=0;
+                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){256},0,0,NULL,NULL,NULL,NULL);
+                        char *ce = (char*)malloc(256); if(ce)ce[0]=0; int cp=0, cc = 256;
                         #define OFAS(...) do{ int _n=snprintf(ce+cp,cc-cp,__VA_ARGS__); if(_n>0){ if(cp+_n>=cc){int nc2=cc*2+_n; char *nb=realloc(ce,nc2); if(nb){ce=nb;cc=nc2;_n=snprintf(ce+cp,cc-cp,__VA_ARGS__);} } cp+=_n; if(cp>cc)cp=cc; } }while(0)
                         OFAS("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __idx=(int)(%s); if(__idx>0)__idx--; else if(__idx<0)__idx=__ah->len+__idx; if(__idx>=0){ ", fv, iexprs[0]);
                         if (rtype==TYPE_INT||rtype==TYPE_BOOL) OFAS("char *__v=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); ", rhs);
@@ -3799,8 +3799,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     } else if (lexer_peek(lexer).type == TOKEN_EQUALS || lexer_peek(lexer).type == TOKEN_TO) {
                         /* set x.a = <array expr> */
                         lexer_next(lexer); /* = / to */
-                        char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
-                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
+                        char *rhs = (char*)malloc(256); if(rhs)rhs[0]=0;
+                        VarType rtype = collect_expression(lexer,table,&rhs,&(int){256},0,0,NULL,NULL,NULL,NULL);
                         if (rtype == TYPE_ARRAY) {
                             /* rhs is ah handle string */
                             ASTNode *sn = create_node(NODE_SET, fv, rhs);
@@ -3848,8 +3848,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 /* Postfix on array literal - parse as general expression */
                 free_node_list(arr);
                 lexer->current = _al_saved;
-                char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
-                VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+                char *_expr = (char*)malloc(256); if(_expr) _expr[0]=0;
+                VarType _etype = collect_expression(lexer, table, &_expr, &(int){256}, 0, 0, NULL,NULL,NULL,NULL);
                 if (_etype == TYPE_ARRAY) {
                     ASTNode *node = create_node(NODE_SET, cname, _expr);
                     node->var_type = TYPE_ARRAY;
@@ -3947,8 +3947,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             return;
                         }
                         lexer_next(lexer); /* consume ( */
-                        char *start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
-                        collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                        char *start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
+                        collect_expression(lexer, table, &start_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_COMMA) {
                             error_state_add(parser_errors, lexer_peek(lexer).line,
                                 lexer_peek(lexer).col, "Expected ',' after slice start");
@@ -3956,8 +3956,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             return;
                         }
                         lexer_next(lexer); /* consume , */
-                        char *end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
-                        collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                        char *end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
+                        collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                         if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                             error_state_add(parser_errors, lexer_peek(lexer).line,
                                 lexer_peek(lexer).col, "Expected ')' after slice end");
@@ -3967,7 +3967,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         lexer_next(lexer); /* consume ) */
                         const char *scname = symbol_table_get_cname(table, sm);
                         symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
-                        char *slrange = (char*)malloc(65536); if(slrange) slrange[0]=0;
+                        char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
                         SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, (char *)cname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
@@ -4002,8 +4002,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 int _ac_saved = lexer->current;
                 lexer_next(lexer); lexer_next(lexer);
                 ASTNode *_ac_call = parse_call_node(lexer, table, _ac.value, _ac.line, _ac.col, NULL);
-                char *_ac_cexpr = (char*)malloc(65536); if(_ac_cexpr) _ac_cexpr[0]=0;
-                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){65536});
+                char *_ac_cexpr = (char*)malloc(256); if(_ac_cexpr) _ac_cexpr[0]=0;
+                build_call_cexpr(_ac_call, &_ac_cexpr, &(int){256});
                 Token _ac_dot = lexer_peek(lexer);
                 if (_ac_dot.type == TOKEN_DOT) {
                     int _ac_sd = lexer->current;
@@ -4014,11 +4014,11 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         lexer_next(lexer);
                         char *_ac_se=NULL,*_ac_ee=NULL;
                         if (strcmp(_ac_mn.value,"slice")==0) {
-                            _ac_se=(char*)malloc(65536); if(_ac_se)_ac_se[0]=0;
-                            collect_expression(lexer,table,&_ac_se,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                            _ac_se=(char*)malloc(256); if(_ac_se)_ac_se[0]=0;
+                            collect_expression(lexer,table,&_ac_se,&(int){256},1,1,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
-                            _ac_ee=(char*)malloc(65536); if(_ac_ee)_ac_ee[0]=0;
-                            collect_expression(lexer,table,&_ac_ee,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                            _ac_ee=(char*)malloc(256); if(_ac_ee)_ac_ee[0]=0;
+                            collect_expression(lexer,table,&_ac_ee,&(int){256},1,0,NULL,NULL,NULL,NULL);
                         }
                         if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                         Token _ac_end = lexer_peek(lexer);
@@ -4073,12 +4073,12 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             } else {
                 symbol_table_set_func_ref(table, mangled, "", -1);
             }
-            char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+            char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
-                char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 SNPRINTF_FULL(expr, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
-                    char *tmp = (char*)malloc(65536); if(tmp) tmp[0]=0;
+                    char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
                     SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
                     SNPRINTF_FULL(expr, "%s", tmp);
                 }
@@ -4108,7 +4108,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     return;
                 symbol_table_update(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
-                char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+                char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_SET, cname, fval);
                 node->var_type = TYPE_STRING;
@@ -4146,7 +4146,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
 
         Token peek_val2 = lexer_peek(lexer);
         {
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
             /* Skip try_parse_sole_call_expr for array.push/pop */
             if (!(lexer->current + 2 < lexer->count &&
                   lexer->tokens[lexer->current + 1].type == TOKEN_DOT &&
@@ -4155,7 +4155,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                    strcmp(lexer->tokens[lexer->current + 2].value, "pop") == 0))) {
                 VarType call_type = TYPE_STRING;
                 char *call_cname = NULL;
-                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){65536}, 1, &call_type, &call_cname)) {
+                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){256}, 1, &call_type, &call_cname)) {
                     VarType store_type = (call_type == TYPE_VOID) ? TYPE_STRING : call_type;
                     ObjSchema *ret_sc = NULL;
                     if (store_type == TYPE_OBJECT && call_cname[0]) {
@@ -4214,8 +4214,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         }
         if (has_operator_ahead(lexer) || peek_val2.type == TOKEN_MINUS ||
             peek_val2.type == TOKEN_BANG || peek_val2.type == TOKEN_LPAREN) {
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-            VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+            VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
             vtype = expr_type;
             if (!check_set_type_immutable(table, mangled, vtype, type_tok.line, type_tok.col, lexer))
                 return;
@@ -4278,7 +4278,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             Token conv = lexer_next(lexer);
             lexer_next(lexer); /* ( */
             /* Collect full argument for complex cases */
-            int inner_raw_cap = 65536;
+            int inner_raw_cap = 256;
             char *inner_raw = (char*)calloc(1,inner_raw_cap);
             int irpos = 0, depth = 1;
             int arg_start = lexer->current;
@@ -4298,7 +4298,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
             Token arg = lexer->tokens[arg_start];
             int arg_tok_count = arg_end - arg_start;
-            char *expr = (char*)malloc(65536); if(expr) SNPRINTF_FULL(expr, "%s", "0");
+            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, "%s", "0");
             VarType expr_type = TYPE_STRING;
             int handled = 0;
             if (arg_tok_count == 1 && (arg.type == TOKEN_STRING || arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT ||
@@ -4389,9 +4389,9 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 }
             }
             if (!handled) {
-                char *conv_expr_src = (char*)malloc(65536); if(conv_expr_src) conv_expr_src[0]=0;
+                char *conv_expr_src = (char*)malloc(256); if(conv_expr_src) conv_expr_src[0]=0;
                 SNPRINTF_FULL(conv_expr_src, "%s(%s)", conv.value, inner_raw);
-                int compiled_cap = 65536;
+                int compiled_cap = 256;
                 char *compiled = (char*)malloc(compiled_cap); if(compiled) compiled[0]=0; compiled[0] = '\0';
                 VarType ctype = parse_expression_from_string(conv_expr_src, table, &compiled, &compiled_cap);
                 if (compiled[0] == '\0') SNPRINTF_FULL(compiled, "0");
@@ -4434,8 +4434,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             emit(node);
             return;
         }
-        char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-        VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+        VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
         if (!check_set_type_immutable(table, mangled, expr_type, set_tok.line, set_tok.col, lexer))
             return;
         symbol_table_update(table, mangled, expr_type);
@@ -4459,7 +4459,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
         }
         if (use_expr) {
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
             /* Skip try_parse_sole_call_expr for array.push/pop - let
                collect_expression handle them as inline C expressions */
             if (!(lexer->current + 2 < lexer->count &&
@@ -4469,7 +4469,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                    strcmp(lexer->tokens[lexer->current + 2].value, "pop") == 0))) {
                 VarType call_type = TYPE_STRING;
                 char *call_cname = NULL;
-                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){65536}, 1, &call_type, &call_cname)) {
+                if (try_parse_sole_call_expr(lexer, table, &expr, &(int){256}, 1, &call_type, &call_cname)) {
                     VarType store_type = (call_type == TYPE_VOID) ? TYPE_STRING : call_type;
                     ObjSchema *ret_sc = NULL;
                     if (store_type == TYPE_OBJECT && call_cname[0]) {
@@ -4538,7 +4538,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     return;
                 }
             }
-            VarType expr_type = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+            VarType expr_type = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
             vtype = expr_type;
             if (!check_set_type_immutable(table, mangled, vtype, set_tok.line, set_tok.col, lexer))
                 return;
@@ -4612,9 +4612,9 @@ ASTNode *parse_switch(Lexer *lexer, SymbolTable *table) {
         return NULL;
     }
 
-    char *cond = (char*)malloc(65536); if(cond) cond[0]=0;
+    char *cond = (char*)malloc(256); if(cond) cond[0]=0;
     int csl=0,csc=0,cel=0,cec=0;
-    VarType ctype = collect_expression(lexer, table, &cond, &(int){65536}, 1, 0, &csl,&csc,&cel,&cec);
+    VarType ctype = collect_expression(lexer, table, &cond, &(int){256}, 1, 0, &csl,&csc,&cel,&cec);
 
     Token rp = lexer_next(lexer);
     if (rp.type != TOKEN_RPAREN) {
@@ -4658,8 +4658,8 @@ ASTNode *parse_switch(Lexer *lexer, SymbolTable *table) {
 
                 if (t.type == TOKEN_CASE) {
             lexer_next(lexer);
-            char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0;
-            int cexpr_cap = 65536;
+            char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0;
+            int cexpr_cap = 256;
             VarType cvt = collect_expression_ex(lexer, table, &cexpr, &cexpr_cap, 1, 0, NULL, NULL, NULL, NULL, 1);
             Token colon = lexer_next(lexer);
             if (colon.type != TOKEN_COLON) {
@@ -4759,9 +4759,9 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
         if (!symbol_table_has(table, mangled)) {
             /* add if missing? maybe not - but try to proceed */
         }
-        char *full_expr = (char*)malloc(65536); if(full_expr) full_expr[0]=0;
+        char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
         SNPRINTF_FULL(full_expr, "%s + 1", name.value);
-        int expr_out_cap = 65536;
+        int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
         if (!symbol_table_has(table, mangled)) {
@@ -4781,9 +4781,9 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
         if (!token_is_name(name)) { skip_to_newline(lexer); return; }
         char *mangled = mangle_name_alloc(name.value);
         if (symbol_table_is_const(table, mangled)) { skip_to_newline(lexer); return; }
-        char *full_expr = (char*)malloc(65536); if(full_expr) full_expr[0]=0;
+        char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
         SNPRINTF_FULL(full_expr, "%s - 1", name.value);
-        int expr_out_cap = 65536;
+        int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
         if (!symbol_table_has(table, mangled)) {
@@ -4807,9 +4807,9 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
             if (is_ltng_reserved(name.value)) { lexer->current = saved; return; }
             char *mangled = mangle_name_alloc(name.value);
             if (!symbol_table_has(table, mangled) || symbol_table_is_const(table, mangled)) { lexer->current = saved; return; }
-            char *full_expr = (char*)malloc(65536); if(full_expr) full_expr[0]=0;
+            char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
             SNPRINTF_FULL(full_expr, "%s + 1", name.value);
-            int expr_out_cap = 65536;
+            int expr_out_cap = 256;
             char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
             VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
             symbol_table_update(table, mangled, etype);
@@ -4825,9 +4825,9 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
             if (is_ltng_reserved(name.value)) { lexer->current = saved; return; }
             char *mangled = mangle_name_alloc(name.value);
             if (!symbol_table_has(table, mangled) || symbol_table_is_const(table, mangled)) { lexer->current = saved; return; }
-            char *full_expr = (char*)malloc(65536); if(full_expr) full_expr[0]=0;
+            char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
             SNPRINTF_FULL(full_expr, "%s - 1", name.value);
-            int expr_out_cap = 65536;
+            int expr_out_cap = 256;
             char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
             VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
             symbol_table_update(table, mangled, etype);
@@ -4856,7 +4856,7 @@ ASTNode *parse_while(Lexer *lexer, SymbolTable *table) {
         return NULL;
     }
 
-    char *cond = (char*)malloc(65536); if(cond) cond[0]=0;
+    char *cond = (char*)malloc(256); if(cond) cond[0]=0;
     int csl=0,csc=0,cel=0,cec=0;
     cond[0] = '\0';
     VarType ctype = TYPE_INT;
@@ -4884,7 +4884,7 @@ ASTNode *parse_while(Lexer *lexer, SymbolTable *table) {
         }
     }
     if (cond[0] == '\0') {
-        ctype = collect_expression(lexer, table, &cond, &(int){65536}, 1, 0, &csl,&csc,&cel,&cec);
+        ctype = collect_expression(lexer, table, &cond, &(int){256}, 1, 0, &csl,&csc,&cel,&cec);
         if (ctype == TYPE_STRING || ctype == TYPE_CHAR || ctype == TYPE_OBJECT || ctype == TYPE_NULL) {
             char *_tc = _ltng_cfmt("_ltng_str_truthy(%s)", cond);
             if(_tc){ free(cond); cond = _tc; }
@@ -4965,7 +4965,7 @@ ASTNode *parse_do_while(Lexer *lexer, SymbolTable *table) {
         return node;
     }
 
-    char *cond = (char*)malloc(65536); if(cond) cond[0]=0;
+    char *cond = (char*)malloc(256); if(cond) cond[0]=0;
     int csl=0,csc=0,cel=0,cec=0;
     cond[0] = '\0';
     VarType ctype = TYPE_INT;
@@ -4993,7 +4993,7 @@ ASTNode *parse_do_while(Lexer *lexer, SymbolTable *table) {
         }
     }
     if (cond[0] == '\0') {
-        ctype = collect_expression(lexer, table, &cond, &(int){65536}, 1, 0, &csl,&csc,&cel,&cec);
+        ctype = collect_expression(lexer, table, &cond, &(int){256}, 1, 0, &csl,&csc,&cel,&cec);
         if (ctype == TYPE_STRING || ctype == TYPE_CHAR || ctype == TYPE_OBJECT || ctype == TYPE_NULL) {
             char *_tc = _ltng_cfmt("_ltng_str_truthy(%s)", cond);
             if(_tc){ free(cond); cond = _tc; }
@@ -5088,11 +5088,11 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     lexer_next(lexer); /* ( */
                     char *start_expr = NULL; char *end_expr = NULL;
                     if (strcmp(mname.value, "slice") == 0) {
-                        start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
-                        collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 1, NULL,NULL,NULL,NULL);
+                        start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
+                        collect_expression(lexer, table, &start_expr, &(int){256}, 1, 1, NULL,NULL,NULL,NULL);
                         if (lexer_peek(lexer).type == TOKEN_COMMA) lexer_next(lexer);
-                        end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
-                        collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, NULL,NULL,NULL,NULL);
+                        end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
+                        collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, NULL,NULL,NULL,NULL);
                     }
                     if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
                     /* create temp array */
@@ -5157,7 +5157,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                 Token fname = lexer_next(lexer);
                 lexer_next(lexer); /* consume ( */
                 ASTNode *call = parse_call_node(lexer, table, fname.value, fname.line, fname.col, NULL);
-                char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+                char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; int cexpr_cap = 256;
                 build_call_cexpr(call, &cexpr, &cexpr_cap);
                 /* Handle chained calls like f()() */
                 while (lexer_peek(lexer).type == TOKEN_LPAREN) {
@@ -5166,8 +5166,8 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     ASTNode *args = NULL, *last = NULL;
                     if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                         while (1) {
-                            char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                            char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                             ASTNode *argn = create_node(NODE_PARAM, "", arg_expr);
                             argn->var_type = arg_type; argn->is_expr = 1;
                             if (!args) { args = argn; last = argn; } else { last->next = argn; last = argn; }
@@ -5179,12 +5179,12 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     ASTNode *chain = create_node(NODE_CALL, "", "");
                     chain->args = args; chain->line = cline; chain->col = ccol;
                     char *inner = cexpr;
-                    cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; cexpr_cap = 65536;
+                    cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; cexpr_cap = 256;
                     build_call_cexpr(chain, &cexpr, &cexpr_cap);
                     /* build_call_cexpr for NODE_CALL with empty name uses chain->name; we need to wrap inner */
                     /* rebuild as inner(args...) */
                     free(cexpr);
-                    cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; cexpr_cap = 65536;
+                    cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; cexpr_cap = 256;
                     {
                         int pos = 0;
                         { char *_ic = ltng_strdup(inner ? inner : ""); pos += snprintf(cexpr + pos, cexpr_cap - pos, "(%s)(", _ic); free(_ic); }
@@ -5237,8 +5237,8 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
         } else {
             /* General array expression fallback: for (x in (make().copy())) etc. */
             int _fi_saved = lexer->current;
-            char *_fi_expr = (char*)malloc(65536); if(_fi_expr) _fi_expr[0]=0;
-            VarType _fi_et = collect_expression(lexer, table, &_fi_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+            char *_fi_expr = (char*)malloc(256); if(_fi_expr) _fi_expr[0]=0;
+            VarType _fi_et = collect_expression(lexer, table, &_fi_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
             if (_fi_et == TYPE_ARRAY && lexer_peek(lexer).type == TOKEN_RPAREN) {
                 static int _fi_gen = 0; _fi_gen++;
                 char *tmpname = _ltng_cfmt("__fi_gen%d", _fi_gen);
@@ -5325,9 +5325,9 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
     lexer_next(lexer); /* consume 'from' */
 
     /* Start expression */
-    char *start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
+    char *start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
     int ssl=0,ssc=0,sel=0,sec=0;
-    VarType start_type = collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 0, &ssl,&ssc,&sel,&sec);
+    VarType start_type = collect_expression(lexer, table, &start_expr, &(int){256}, 1, 0, &ssl,&ssc,&sel,&sec);
 
     Token to_tok = lexer_next(lexer);
     if (to_tok.type != TOKEN_TO) {
@@ -5338,12 +5338,12 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
     }
 
     /* End expression - stop at step or ) */
-    char *end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
+    char *end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
     int esl=0,esc=0,eel=0,eec=0;
-    VarType end_type = collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, &esl,&esc,&eel,&eec);
+    VarType end_type = collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, &esl,&esc,&eel,&eec);
 
     /* Optional step */
-    char *step_expr = (char*)malloc(65536); if(step_expr) SNPRINTF_FULL(step_expr, "%s", "1");
+    char *step_expr = (char*)malloc(256); if(step_expr) SNPRINTF_FULL(step_expr, "%s", "1");
     int stsl=0,stsc=0,stel=0,stec=0;
     char step_op = '+';
     Token next = lexer_peek(lexer);
@@ -5367,7 +5367,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
             /* plain number/expression means additive */
             step_op = '+';
         }
-        collect_expression(lexer, table, &step_expr, &(int){65536}, 1, 0, &stsl,&stsc,&stel,&stec);
+        collect_expression(lexer, table, &step_expr, &(int){256}, 1, 0, &stsl,&stsc,&stel,&stec);
         if (step_expr[0] == '\0') {
             strcpy(step_expr, "1");
         }
@@ -5461,7 +5461,7 @@ ASTNode *parse_if_core(Lexer *lexer, SymbolTable *table) {
         return NULL;
     }
 
-    char *cond = (char*)malloc(65536); if(cond) cond[0]=0;
+    char *cond = (char*)malloc(256); if(cond) cond[0]=0;
     int csl=0,csc=0,cel=0,cec=0;
     cond[0] = '\0';
     VarType ctype = TYPE_INT;
@@ -5489,7 +5489,7 @@ ASTNode *parse_if_core(Lexer *lexer, SymbolTable *table) {
         }
     }
     if (cond[0] == '\0') {
-        ctype = collect_expression(lexer, table, &cond, &(int){65536}, 1, 0, &csl,&csc,&cel,&cec);
+        ctype = collect_expression(lexer, table, &cond, &(int){256}, 1, 0, &csl,&csc,&cel,&cec);
         if (ctype == TYPE_STRING || ctype == TYPE_CHAR || ctype == TYPE_OBJECT || ctype == TYPE_NULL) {
             char *_tc = _ltng_cfmt("_ltng_str_truthy(%s)", cond);
             if(_tc){ free(cond); cond = _tc; }
@@ -5892,8 +5892,8 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
         return;
     }
 
-    char *type_expr = (char*)malloc(65536); if(type_expr) type_expr[0]=0;
-    char *msg_expr = (char*)malloc(65536); if(msg_expr) msg_expr[0]=0;
+    char *type_expr = (char*)malloc(256); if(type_expr) type_expr[0]=0;
+    char *msg_expr = (char*)malloc(256); if(msg_expr) msg_expr[0]=0;
     char *exc_obj_cname = NULL;
     SNPRINTF_FULL(type_expr, "\"Error\"");
     msg_expr[0] = '\0';
@@ -5914,8 +5914,8 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
             lexer_next(lexer); /* name */
             lexer_next(lexer); /* ( */
 
-            char *first = (char*)malloc(65536); if(first) first[0]=0;
-            VarType ftype = collect_expression(lexer, table, &first, &(int){65536}, 1, 1,
+            char *first = (char*)malloc(256); if(first) first[0]=0;
+            VarType ftype = collect_expression(lexer, table, &first, &(int){256}, 1, 1,
                                                NULL, NULL, NULL, NULL);
 
             if (is_error_fn) {
@@ -5926,8 +5926,8 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
                     skip_to_newline(lexer);
                     return;
                 }
-                char *second = (char*)malloc(65536); if(second) second[0]=0;
-                VarType stype = collect_expression(lexer, table, &second, &(int){65536}, 1, 0,
+                char *second = (char*)malloc(256); if(second) second[0]=0;
+                VarType stype = collect_expression(lexer, table, &second, &(int){256}, 1, 0,
                                                    NULL, NULL, NULL, NULL);
                 if (ftype != TYPE_STRING && ftype != TYPE_CHAR && ftype != TYPE_OBJECT) {
                     error_state_add(parser_errors, kw.line, kw.col,
@@ -6041,7 +6041,7 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
     }
 
     if (!handled) {
-        mtype = collect_expression(lexer, table, &msg_expr, &(int){65536}, 0, 0,
+        mtype = collect_expression(lexer, table, &msg_expr, &(int){256}, 0, 0,
                                    NULL, NULL, NULL, NULL);
     }
 
@@ -6747,8 +6747,8 @@ ASTNode *expand_call_args(Lexer *lexer, SymbolTable *table, FuncInfo *fi,
                         { char *_s = _ltng_cfmt("%s", param_node[p]->value); free(outn->value); outn->value = _s ? _s : ltng_strdup(""); }
                         outn->var_type = param_node[p]->var_type;
                     } else {
-                        char *defexpr = (char*)malloc(65536); if(defexpr) defexpr[0]=0;
-                        int defexpr_cap = 65536;
+                        char *defexpr = (char*)malloc(256); if(defexpr) defexpr[0]=0;
+                        int defexpr_cap = 256;
                         VarType dvt = TYPE_STRING;
                         eval_default_tokens(lexer, table, fi->def_start[p], fi->def_end[p],
                                             &defexpr, &defexpr_cap, &dvt);
@@ -6898,8 +6898,8 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     if (!args) args = alast = an; else { alast->next = an; alast = an; }
                 } else {
                     /* named function ref not supported as expression here; fall through */
-                    char *aexpr = (char*)malloc(65536); if(aexpr) aexpr[0]=0;
-                    VarType avt = collect_expression(lexer, table, &aexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                    char *aexpr = (char*)malloc(256); if(aexpr) aexpr[0]=0;
+                    VarType avt = collect_expression(lexer, table, &aexpr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                     ASTNode *an = create_node(NODE_PARAM, "", aexpr);
                     an->var_type = avt;
                     an->is_expr = 1;
@@ -6915,9 +6915,9 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 if (!args) args = alast = an; else { alast->next = an; alast = an; }
             } else if (!named_arg && at.type == TOKEN_IDENT && is_callable_ident(table, at.value)) {
                 /* function call argument - pass result as string buffer */
-                char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0;
+                char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0;
                 VarType carg_type = TYPE_STRING;
-                if (try_parse_call_arg(lexer, table, &cexpr, &(int){65536}, &carg_type)) {
+                if (try_parse_call_arg(lexer, table, &cexpr, &(int){256}, &carg_type)) {
                     ASTNode *an = create_node(NODE_PARAM, "", cexpr);
                     an->var_type = carg_type;
                     an->is_expr = 1;
@@ -6925,7 +6925,7 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     if (!args) args = alast = an; else { alast->next = an; alast = an; }
                 } else {
                     /* complex expression involving call, or plain variable (since is_callable_ident now includes vars) */
-                    VarType avt = collect_expression(lexer, table, &cexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                    VarType avt = collect_expression(lexer, table, &cexpr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                     ASTNode *an = create_node(NODE_PARAM, "", cexpr);
                     an->var_type = avt;
                     an->is_expr = 1;
@@ -6962,8 +6962,8 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     free_node_list(arr); free(tmpm);
                     lexer->current = _al_saved;
                     /* fall through to general expression arg */
-                    char *aexpr = (char*)malloc(65536); if(aexpr) aexpr[0]=0;
-                    VarType avt = collect_expression(lexer, table, &aexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                    char *aexpr = (char*)malloc(256); if(aexpr) aexpr[0]=0;
+                    VarType avt = collect_expression(lexer, table, &aexpr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                     ASTNode *an = create_node(NODE_PARAM, "", aexpr);
                     an->var_type = avt;
                     an->is_expr = 1;
@@ -6991,8 +6991,8 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 free(tmpm);
             } else {
                 /* Parse as expression (or named arg value) */
-                char *aexpr = (char*)malloc(65536); if(aexpr) aexpr[0]=0;
-                VarType avt = collect_expression(lexer, table, &aexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                char *aexpr = (char*)malloc(256); if(aexpr) aexpr[0]=0;
+                VarType avt = collect_expression(lexer, table, &aexpr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                 ASTNode *an = create_node(NODE_PARAM, "", aexpr);
                 an->var_type = avt;
                 an->is_expr = 1;
@@ -7087,7 +7087,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
         skip_to_newline(lexer);
         return;
     }
-    char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+    char *expr = (char*)malloc(256); if(expr) expr[0]=0;
     expr[0] = '\0';
     VarType etype = TYPE_INT;
     Token next = lexer_peek(lexer);
@@ -7098,12 +7098,12 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             if (after_fn.type == TOKEN_LPAREN) {
                 ASTNode *fn = parse_function(lexer, table, g_enclosing_cname);
                 if (fn && g_program_ref) { fn->next = g_program_ref->functions; g_program_ref->functions = fn; }
-                char *fval = (char*)malloc(65536); if(fval) fval[0]=0;
+                char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 if (fn && fn->capture_count > 0) {
-                    char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+                    char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                     SNPRINTF_FULL(expr, "\"%s\"", fn->name);
                     for (int ci = 0; ci < fn->capture_count; ci++) {
-                        char *tmp = (char*)malloc(65536); if(tmp) tmp[0]=0;
+                        char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
                         SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
                         SNPRINTF_FULL(expr, "%s", tmp);
                     }
@@ -7128,7 +7128,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 char *ref_cname = NULL; int ref_pc = -1;
                 if (!is_var && resolve_func_ref_info(table, next.value, &ref_cname, &ref_pc)) {
                     lexer_next(lexer);
-                    char *fval = (char*)malloc(65536); if(fval) fval[0]=0; SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
+                    char *fval = (char*)malloc(256); if(fval) fval[0]=0; SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
                     ASTNode *node = create_node(NODE_RETURN, "", fval);
                     node->line = kw.line; node->col = kw.col;
                     node->var_type = TYPE_STRING;
@@ -7299,7 +7299,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                strcmp(lexer->tokens[lexer->current + 2].value, "pop") == 0))) {
             char *sole_call_cname = NULL;
             VarType sole_call_type = TYPE_STRING;
-            if (try_parse_sole_call_expr(lexer, table, &expr, &(int){65536}, 1, &sole_call_type, &sole_call_cname)) {
+            if (try_parse_sole_call_expr(lexer, table, &expr, &(int){256}, 1, &sole_call_type, &sole_call_cname)) {
                 etype = sole_call_type;
                 if (etype == TYPE_NULL || etype == TYPE_VOID) etype = TYPE_STRING;
                 if (etype == TYPE_ARRAY && (g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
@@ -7356,8 +7356,8 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 free_node_list(arr);
                 free(temp_mangled);
                 lexer->current = _al_saved;
-                char *_expr = (char*)malloc(65536); if(_expr) _expr[0]=0;
-                VarType _etype = collect_expression(lexer, table, &_expr, &(int){65536}, 0, 0, NULL,NULL,NULL,NULL);
+                char *_expr = (char*)malloc(256); if(_expr) _expr[0]=0;
+                VarType _etype = collect_expression(lexer, table, &_expr, &(int){256}, 0, 0, NULL,NULL,NULL,NULL);
                 if (_etype == TYPE_ARRAY) {
                     if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                         FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
@@ -7417,11 +7417,11 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* ( */
                 char *start_expr = NULL; char *end_expr = NULL;
                 if (strcmp(mname_r.value, "slice") == 0) {
-                    start_expr = (char*)malloc(65536); if(start_expr) start_expr[0]=0;
-                    collect_expression(lexer, table, &start_expr, &(int){65536}, 1, 1, NULL,NULL,NULL,NULL);
+                    start_expr = (char*)malloc(256); if(start_expr) start_expr[0]=0;
+                    collect_expression(lexer, table, &start_expr, &(int){256}, 1, 1, NULL,NULL,NULL,NULL);
                     if (lexer_peek(lexer).type == TOKEN_COMMA) lexer_next(lexer);
-                    end_expr = (char*)malloc(65536); if(end_expr) end_expr[0]=0;
-                    collect_expression(lexer, table, &end_expr, &(int){65536}, 1, 0, NULL,NULL,NULL,NULL);
+                    end_expr = (char*)malloc(256); if(end_expr) end_expr[0]=0;
+                    collect_expression(lexer, table, &end_expr, &(int){256}, 1, 0, NULL,NULL,NULL,NULL);
                 }
                 if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
                 /* only if this is the sole expression */
@@ -7499,7 +7499,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             }
         }
         int _esl=0,_esc=0,_eel=0,_eec=0;
-        etype = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+        etype = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
         _esl=g_expr_sl; _esc=g_expr_sc; _eel=g_expr_el; _eec=g_expr_ec;
         ASTNode *node = create_node(NODE_RETURN, "", expr);
         node->v_sl=_esl; node->v_sc=_esc; node->v_el=_eel; node->v_ec=_eec;
@@ -7520,7 +7520,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
 
 void parse_exit(Lexer *lexer, SymbolTable *table) {
     Token kw = lexer_next(lexer);
-    char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
+    char *expr = (char*)malloc(256); if(expr) expr[0]=0;
     expr[0] = '\0';
     Token next = lexer_peek(lexer);
     if (next.type == TOKEN_NEWLINE || next.type == TOKEN_EOF || next.type == TOKEN_RBRACE) {
@@ -7529,7 +7529,7 @@ void parse_exit(Lexer *lexer, SymbolTable *table) {
         skip_to_newline(lexer);
         return;
     }
-    VarType etype = collect_expression(lexer, table, &expr, &(int){65536}, 0, 0, NULL, NULL, NULL, NULL);
+    VarType etype = collect_expression(lexer, table, &expr, &(int){256}, 0, 0, NULL, NULL, NULL, NULL);
     int esl=g_expr_sl,esc=g_expr_sc,eel=g_expr_el,eec=g_expr_ec;
     if (etype != TYPE_INT && etype != TYPE_FLOAT) {
         error_state_add(parser_errors, kw.line, kw.col,
@@ -7774,8 +7774,8 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
             if (lexer_peek(lexer).type == TOKEN_EQUALS) {
                 /* Default parameter value: name = expr */
                 lexer_next(lexer); /* = */
-                char *defexpr = (char*)malloc(65536); if(defexpr) defexpr[0]=0;
-                VarType dvt = collect_expression(lexer, table, &defexpr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                char *defexpr = (char*)malloc(256); if(defexpr) defexpr[0]=0;
+                VarType dvt = collect_expression(lexer, table, &defexpr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                 pn->has_default = 1;
                 pn->var_type = dvt;
                 { char *_s = _ltng_cfmt("%s", defexpr); free(pn->value); pn->value = _s ? _s : ltng_strdup(""); }
@@ -8063,7 +8063,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
             ASTNode *call = parse_call_node(lexer, table, fname.value, fname.line, fname.col, NULL);
             /* handle chained immediate calls: f()()... */
             if (lexer_peek(lexer).type == TOKEN_LPAREN) {
-                char *cexpr = (char*)malloc(65536); if(cexpr) cexpr[0]=0; int cexpr_cap = 65536;
+                char *cexpr = (char*)malloc(256); if(cexpr) cexpr[0]=0; int cexpr_cap = 256;
                 build_call_cexpr(call, &cexpr, &cexpr_cap);
                 while (lexer_peek(lexer).type == TOKEN_LPAREN) {
                     int cline = lexer_peek(lexer).line, ccol = lexer_peek(lexer).col;
@@ -8071,8 +8071,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     ASTNode *args = NULL, *last = NULL;
                     if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                         while (1) {
-                            char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                            VarType at = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                            char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                            VarType at = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                             ASTNode *an = create_node(NODE_PARAM, "", arg_expr);
                             an->var_type = at; an->is_expr = 1;
                             an->v_sl=g_expr_sl; an->v_sc=g_expr_sc; an->v_el=g_expr_el; an->v_ec=g_expr_ec;
@@ -8085,7 +8085,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     if (lexer_peek(lexer).type != TOKEN_RPAREN) { error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' in chained call"); skip_to_newline(lexer); return; }
                     lexer_next(lexer);
                     int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
-                    char *next_expr = (char*)malloc(65536); if(next_expr) next_expr[0]=0; int next_expr_cap = 65536; int p = 0;
+                    char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
                     static int _stcid = 0; int cid = _stcid++;
                     STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
                         cid,cexpr,cid,cid,cline>0?cline:1,ccol>0?ccol:1,argc);
@@ -8157,30 +8157,30 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 if (strcmp(cm2.value,"push")==0) {
                                     if (lexer_peek(lexer).type == TOKEN_RPAREN) { error_state_add(parser_errors, cm2.line, cm2.col, "push() requires at least one argument"); lexer_next(lexer); }
                                     else {
-                                        char *ae = (char*)malloc(65536); if(ae)ae[0]=0;
-                                        VarType at = collect_expression(lexer, table, &ae, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                                        char *ae = (char*)malloc(256); if(ae)ae[0]=0;
+                                        VarType at = collect_expression(lexer, table, &ae, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                                         if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
                                         ASTNode *n = create_node(NODE_ARRAY_PUSH, symbol_table_get_cname(table,tmpm), ae);
                                         n->var_type = at; n->is_expr = 1; emit(n);
                                     }
                                 } else if (strcmp(cm2.value,"pop")==0) {
                                     if (lexer_peek(lexer).type == TOKEN_RPAREN) { lexer_next(lexer); ASTNode *n = create_node(NODE_ARRAY_POP, symbol_table_get_cname(table,tmpm), ""); n->is_expr=0; emit(n); }
-                                    else { char *ie = (char*)malloc(65536); if(ie)ie[0]=0; collect_expression(lexer,table,&ie,&(int){65536},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); ASTNode *n=create_node(NODE_ARRAY_POP,symbol_table_get_cname(table,tmpm),ie); n->is_expr=1; n->var_type=TYPE_INT; emit(n); }
+                                    else { char *ie = (char*)malloc(256); if(ie)ie[0]=0; collect_expression(lexer,table,&ie,&(int){256},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); ASTNode *n=create_node(NODE_ARRAY_POP,symbol_table_get_cname(table,tmpm),ie); n->is_expr=1; n->var_type=TYPE_INT; emit(n); }
                                 } else if (strcmp(cm2.value,"insert")==0) {
-                                    char *ie=(char*)malloc(65536); char *ae=(char*)malloc(65536); if(ie)ie[0]=0; if(ae)ae[0]=0;
-                                    collect_expression(lexer,table,&ie,&(int){65536},1,1,NULL,NULL,NULL,NULL);
+                                    char *ie=(char*)malloc(256); char *ae=(char*)malloc(256); if(ie)ie[0]=0; if(ae)ae[0]=0;
+                                    collect_expression(lexer,table,&ie,&(int){256},1,1,NULL,NULL,NULL,NULL);
                                     if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
-                                    VarType at=collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    VarType at=collect_expression(lexer,table,&ae,&(int){256},1,0,NULL,NULL,NULL,NULL);
                                     if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                                     ASTNode *n=create_node(NODE_ARRAY_INSERT,symbol_table_get_cname(table,tmpm),ie); { free(n->array_index); n->array_index = ltng_strdup(ae); } n->var_type=at; n->is_expr=1; emit(n); free(ae);
                                 } else if (strcmp(cm2.value,"remove")==0) {
-                                    char *ie=(char*)malloc(65536); if(ie)ie[0]=0; collect_expression(lexer,table,&ie,&(int){65536},1,0,NULL,NULL,NULL,NULL);
+                                    char *ie=(char*)malloc(256); if(ie)ie[0]=0; collect_expression(lexer,table,&ie,&(int){256},1,0,NULL,NULL,NULL,NULL);
                                     if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
                                     ASTNode *n=create_node(NODE_ARRAY_REMOVE,symbol_table_get_cname(table,tmpm),ie); n->is_expr=1; emit(n);
                                 } else if (strcmp(cm2.value,"sort")==0) { if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); ASTNode *n=create_node(NODE_ARRAY_SORT,symbol_table_get_cname(table,tmpm),""); emit(n); }
                                 else if (strcmp(cm2.value,"reverse")==0) { if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); ASTNode *n=create_node(NODE_ARRAY_REVERSE,symbol_table_get_cname(table,tmpm),""); emit(n); }
-                                else if (strcmp(cm2.value,"contains")==0) { char *ae=(char*)malloc(65536); if(ae)ae[0]=0; collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); free(ae); }
-                                else if (strcmp(cm2.value,"indexof")==0) { char *ae=(char*)malloc(65536); if(ae)ae[0]=0; collect_expression(lexer,table,&ae,&(int){65536},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); free(ae); }
+                                else if (strcmp(cm2.value,"contains")==0) { char *ae=(char*)malloc(256); if(ae)ae[0]=0; collect_expression(lexer,table,&ae,&(int){256},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); free(ae); }
+                                else if (strcmp(cm2.value,"indexof")==0) { char *ae=(char*)malloc(256); if(ae)ae[0]=0; collect_expression(lexer,table,&ae,&(int){256},1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer); free(ae); }
                                 /* chaining */
                                 if (lexer_peek(lexer).type == TOKEN_DOT) {
                                     int _sd2 = lexer->current; lexer_next(lexer); Token _nm = lexer_next(lexer);
@@ -8306,7 +8306,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     if (is_array_method) {
                         if (strcmp(mname.value, "push") == 0) {
                             /* push(value) */
-                            char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
+                            char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
                             VarType arg_type = TYPE_NULL;
                             if (lexer_peek(lexer).type == TOKEN_LBRACE) {
                                 static int _push_obj_ctr2 = 0;
@@ -8319,7 +8319,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 arg_type = TYPE_OBJECT;
                                 free(_tm);
                             } else {
-                                arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                                arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                             }
                             if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                                 error_state_add(parser_errors, lexer_peek(lexer).line,
@@ -8354,8 +8354,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             emit(node);
                         } else if (strcmp(mname.value, "insert") == 0) {
                             /* insert(index, value) */
-                            char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                            collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 1, NULL, NULL, NULL, NULL);
+                            char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                            collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 1, NULL, NULL, NULL, NULL);
                             if (lexer_peek(lexer).type != TOKEN_COMMA) {
                                 error_state_add(parser_errors, lexer_peek(lexer).line,
                                     lexer_peek(lexer).col, "Expected ',' after insert index");
@@ -8363,8 +8363,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 return;
                             }
                             lexer_next(lexer); /* consume , */
-                            char *arg_expr = (char*)malloc(65536); if(arg_expr) arg_expr[0]=0;
-                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                            char *arg_expr = (char*)malloc(256); if(arg_expr) arg_expr[0]=0;
+                            VarType arg_type = collect_expression(lexer, table, &arg_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                             if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                                 error_state_add(parser_errors, lexer_peek(lexer).line,
                                     lexer_peek(lexer).col, "Expected ')' after insert argument");
@@ -8399,8 +8399,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             emit(node);
                         } else if (strcmp(mname.value, "remove") == 0) {
                             /* remove(index) */
-                            char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                            collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                            char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                            collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                             if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                                 error_state_add(parser_errors, lexer_peek(lexer).line,
                                     lexer_peek(lexer).col, "Expected ')' after remove index");
@@ -8449,8 +8449,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 emit(node);
                             } else {
                                 /* pop(index) */
-                                char *idx_expr = (char*)malloc(65536); if(idx_expr) idx_expr[0]=0;
-                                collect_expression(lexer, table, &idx_expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                                char *idx_expr = (char*)malloc(256); if(idx_expr) idx_expr[0]=0;
+                                collect_expression(lexer, table, &idx_expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                                 if (lexer_peek(lexer).type != TOKEN_RPAREN) {
                                     error_state_add(parser_errors, lexer_peek(lexer).line,
                                         lexer_peek(lexer).col, "Expected ')' after pop index");
@@ -8468,8 +8468,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             if (lexer_peek(lexer).type == TOKEN_RPAREN) {
                                 lexer_next(lexer); /* consume ) */
                             } else {
-                                char *dummy = (char*)malloc(65536); if(dummy) dummy[0]=0;
-                                collect_expression(lexer, table, &dummy, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+                                char *dummy = (char*)malloc(256); if(dummy) dummy[0]=0;
+                                collect_expression(lexer, table, &dummy, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
                                 if (lexer_peek(lexer).type == TOKEN_RPAREN) lexer_next(lexer);
                             }
                         }
@@ -8600,8 +8600,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
         if (t2.type == TOKEN_LBRACKET) {
             /* Parse indexed expression like a[1].push(3) as statement */
             lexer->current = saved2;
-            char *expr = (char*)malloc(65536); if(expr) expr[0]=0;
-            VarType et = collect_expression(lexer, table, &expr, &(int){65536}, 1, 0, NULL, NULL, NULL, NULL);
+            char *expr = (char*)malloc(256); if(expr) expr[0]=0;
+            VarType et = collect_expression(lexer, table, &expr, &(int){256}, 1, 0, NULL, NULL, NULL, NULL);
             ASTNode *node = create_node(NODE_CALL, "", expr);
             node->is_expr = 1;
             node->var_type = et;
@@ -8882,10 +8882,10 @@ Program *parse(Lexer *lexer, ErrorState *errors) {
 
 VarType parse_expression_from_string(const char *expr, SymbolTable *table,
                                      char **out, int *out_cap) {
-    char *buf = (char*)malloc(65536); if(buf) buf[0]=0;
+    char *buf = (char*)malloc(256); if(buf) buf[0]=0;
     SNPRINTF_FULL(buf, "%s\n", expr);
-    int cap = (out_cap && *out_cap > 0) ? *out_cap : 65536;
-    if (!out || !*out) { cap = 65536; if (out) *out = (char*)malloc(cap); }
+    int cap = (out_cap && *out_cap > 0) ? *out_cap : 256;
+    if (!out || !*out) { cap = 256; if (out) *out = (char*)malloc(cap); }
     if (!out || !*out) { free(buf); return TYPE_INT; }
     (*out)[0] = '\0';
     for (int attempt = 0; attempt < 8; attempt++) {

@@ -1,6 +1,6 @@
 #include "parser_internal.h"
 
-#define BUF_SET(bufp,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(*(bufp)); *(bufp)=_sf; *(cap)=(int)strlen(_sf)+1; if(*(cap)<65536){char*_sg=(char*)realloc(*(bufp),65536); if(_sg){*(bufp)=_sg; *(cap)=65536;} } } }while(0)
+#define BUF_SET(bufp,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(*(bufp)); *(bufp)=_sf; *(cap)=(int)strlen(_sf)+1; } }while(0)
 
 ErrorState *parser_errors = NULL;
 int g_break_depth = 0;
