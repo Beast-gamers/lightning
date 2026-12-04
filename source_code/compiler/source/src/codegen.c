@@ -3122,11 +3122,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
 
     /* Indirect call dispatcher for dynamic function values */
     fprintf(out, "static char *__ltng_call_indirect(const char *target, char *_ret, int _ltng_cl, int _ltng_cc, int argc, ...) {\n");
-    fprintf(out, "    const char *_argv[64] = {");
-    for (int _ai = 0; _ai < 64; _ai++) fprintf(out, "%s\"\"", _ai ? "," : "");
-    fprintf(out, "};\n");
+    fprintf(out, "    int _acap = argc > 0 ? argc : 1;\n");
+    fprintf(out, "    const char **_argv = (const char**)malloc(sizeof(const char*) * (size_t)_acap);\n");
+    fprintf(out, "    if (!_argv) { _ltng_throw_value(\"Error\", \"Out of memory in indirect call\", _ltng_cl, _ltng_cc); return _ltng_ds_new(\"\"); }\n");
+    fprintf(out, "    for (int i = 0; i < _acap; i++) _argv[i] = \"\";\n");
     fprintf(out, "    va_list ap; va_start(ap, argc);\n");
-    fprintf(out, "    for (int i = 0; i < argc && i < 64; i++) { const char *v = va_arg(ap, const char*); _argv[i] = v ? v : \"\"; }\n");
+    fprintf(out, "    for (int i = 0; i < argc && i < _acap; i++) { const char *v = va_arg(ap, const char*); _argv[i] = v ? v : \"\"; }\n");
     fprintf(out, "    va_end(ap);\n");
     fprintf(out, "    if (!target) target = \"\";\n");
     fprintf(out, "    char *_tname_buf = _ltng_ds_new(target);\n");
@@ -3145,8 +3146,9 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             int _ret_arr = (fn->return_type == TYPE_ARRAY);
             if (fn->is_variadic) {
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
-                fprintf(out, "        int __rn = argc - %d; if (__rn < 0) __rn = 0; if (__rn > 64 - %d) __rn = 64 - %d;\n", pc, pc, pc);
-                fprintf(out, "        const char *__rv[64];\n");
+                fprintf(out, "        int __rn = argc - %d; if (__rn < 0) __rn = 0;\n", pc);
+                fprintf(out, "        const char **__rv = (const char**)malloc(sizeof(const char*) * ((size_t)__rn > 0 ? (size_t)__rn : 1));\n");
+                fprintf(out, "        if (!__rv) { free(_tname_buf); free(_argv); _ltng_throw_value(\"Error\", \"Out of memory in indirect call\", _ltng_cl, _ltng_cc); return _ltng_ds_new(\"\"); }\n");
                 fprintf(out, "        for (int __i = 0; __i < __rn; __i++) __rv[__i] = _argv[%d + __i];\n", pc);
                 if (_ret_arr)
                     fprintf(out, "        char *_ir = _ltng_ah_box(%s(NULL, _ltng_cl, _ltng_cc", fn->name);
@@ -3164,7 +3166,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, ", __rn, (const char**)__rv));\n");
                 else
                     fprintf(out, ", __rn, (const char**)__rv);\n");
-                fprintf(out, "        free(_tname_buf); return _ir;\n");
+                fprintf(out, "        free(__rv); free(_tname_buf); free(_argv); return _ir;\n");
                 fprintf(out, "    }\n");
             } else {
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
@@ -3184,13 +3186,13 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "));\n");
                 else
                     fprintf(out, ");\n");
-                fprintf(out, "        free(_tname_buf); return _ir;\n");
+                fprintf(out, "        free(_tname_buf); free(_argv); return _ir;\n");
                 fprintf(out, "    }\n");
             }
         }
         free(fns_d);
     }
-    fprintf(out, "    free(_tname_buf);\n");
+    fprintf(out, "    free(_tname_buf); free(_argv);\n");
     fprintf(out, "    _ltng_throw_value(\"Error\", \"Unknown function in indirect call\", _ltng_cl, _ltng_cc);\n");
     fprintf(out, "    return _ltng_ds_new(\"\");\n");
     fprintf(out, "}\n\n");
