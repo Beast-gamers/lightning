@@ -2,7 +2,7 @@
 #include "parser_internal.h"
 
 
-#define SNPRINTF_FULL(buf,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ size_t _sn=strlen(_sf)+1; if(_sn<256){ char *_sg=(char*)realloc(_sf,256); if(_sg){_sf=_sg;} } free(buf); buf=_sf; } }while(0)
+#define SNPRINTF_FULL(buf,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(buf); buf=_sf; (cap)=(int)strlen(_sf)+1; } else { (cap)=(buf)?(int)strlen(buf)+1:0; } }while(0)
 #define STMT_APPEND(buf,cap,pos,...) do{ int _sa_n; for(;;){ _sa_n=snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); if(_sa_n<0){(buf)[pos]=0;break;} if(_sa_n>=(cap)-(pos)){int _sa_nc=(cap)*2; if(_sa_nc<(pos)+_sa_n+1)_sa_nc=(pos)+_sa_n+1; char*_sa_nb=(char*)realloc((buf),_sa_nc); if(!_sa_nb)break; (buf)=_sa_nb; (cap)=_sa_nc; continue;} (pos)+=_sa_n; break;} }while(0)
 
 
@@ -337,7 +337,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 } else {
                     fmt = "%s";
                 }
-                SNPRINTF_FULL(expr,
+                SNPRINTF_FULL(expr, (int){0},
                     "({ char *__apv = _ltng_ds_fmt(\"%s\", %s); _ltng_arr_push(&%s, &%s, &%s, __apv); char *__r = _ltng_retbuf_fmt(\"%%s\", __apv); free(__apv); __r; })",
                     fmt, arg_expr, arrname, lenname, capname);
                 ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -377,7 +377,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 } else {
                     fmt = "%s";
                 }
-                SNPRINTF_FULL(expr,
+                SNPRINTF_FULL(expr, (int){0},
                     "({ char *__apv = _ltng_ds_fmt(\"%s\", %s); _ltng_arr_insert(&%s, &%s, &%s, (int)(%s), __apv); char *__r = _ltng_retbuf_fmt(\"%%s\", __apv); free(__apv); __r; })",
                     fmt, arg_expr, arrname, lenname, capname, idx_expr);
                 ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -398,7 +398,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* consume remove's ) */
                 lexer_next(lexer); /* consume write's ) */
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                SNPRINTF_FULL(expr,
+                SNPRINTF_FULL(expr, (int){0},
                     "({ char *__r = _ltng_arr_pop_index(%s, &%s, (int)(%s)); __r; })",
                     arrname, lenname, idx_expr);
                 ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -420,15 +420,15 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* consume write's ) */
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 if (arg_type == TYPE_INT) {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__cv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
                         arg_expr, arrname, lenname);
                 } else if (arg_type == TYPE_FLOAT) {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__cv = _ltng_ds_fmt(\"%%g\", (double)(%s)); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
                         arg_expr, arrname, lenname);
                 } else {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__cv = _ltng_ds_fmt(\"%%s\", %s); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
                         arg_expr, arrname, lenname);
                 }
@@ -451,15 +451,15 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* consume write's ) */
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
                 if (arg_type == TYPE_INT) {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__iv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
                         arg_expr, arrname, lenname);
                 } else if (arg_type == TYPE_FLOAT) {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__iv = _ltng_ds_fmt(\"%%g\", (double)(%s)); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
                         arg_expr, arrname, lenname);
                 } else {
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__iv = _ltng_ds_fmt(\"%%s\", %s); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
                         arg_expr, arrname, lenname);
                 }
@@ -522,7 +522,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 }
                 lexer_next(lexer); /* consume write's ) */
                 char *expr = (char*)malloc(256*2+1); if(expr) expr[0]=0;
-                SNPRINTF_FULL(expr,
+                SNPRINTF_FULL(expr, (int){0},
                     "({ %s_ltng_retbuf_fmt(\"true\"); })",
                     chain_ops);
                 ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -539,7 +539,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     lexer_next(lexer); /* consume pop's ) */
                     lexer_next(lexer); /* consume write's ) */
                     char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__r = _ltng_arr_pop(%s, &%s); __r; })",
                         arrname, lenname);
                     ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -561,7 +561,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     lexer_next(lexer); /* consume pop index's ) */
                     lexer_next(lexer); /* consume write's ) */
                     char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                    SNPRINTF_FULL(expr,
+                    SNPRINTF_FULL(expr, (int){0},
                         "({ char *__r = _ltng_arr_pop_index(%s, &%s, (int)(%s)); __r; })",
                         arrname, lenname, idx_expr);
                     ASTNode *node = create_node(NODE_WRITE, "", expr);
@@ -628,17 +628,17 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     error_state_add(parser_errors, cline, ccol, "Chained call expression too deep/complex");
                     lexer->current = saved_call; goto _write_call_fallback;
                 }
-                SNPRINTF_FULL(cexpr, "%s", next_expr);
+                SNPRINTF_FULL(cexpr, (int){0}, "%s", next_expr);
             }
             if (lexer_peek(lexer).type == TOKEN_RPAREN) {
                 lexer_next(lexer); /* consume write's ) */
                 VarType _wct = chained ? TYPE_STRING : infer_call_result_type(call);
                 if (_wct == TYPE_ARRAY) {
                     char *_fmt = (char*)malloc(256); if(_fmt) _fmt[0]=0;
-                    SNPRINTF_FULL(_fmt,
+                    SNPRINTF_FULL(_fmt, (int){0},
                         "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } _ltng_arena_push(__r); })",
                         cexpr);
-                    SNPRINTF_FULL(cexpr, "%s", _fmt);
+                    SNPRINTF_FULL(cexpr, (int){0}, "%s", _fmt);
                 }
                 ASTNode *node = create_node(NODE_WRITE, "", cexpr);
                 node->is_variable = 0;
@@ -1280,7 +1280,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
             }
             STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
             if (p < next_expr_cap) next_expr[p] = 0;
-            SNPRINTF_FULL(*cexpr, "%s", next_expr);
+            SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", next_expr);
             continue;
         } else if (lexer_peek(lexer).type == TOKEN_DOT) {
             int saved_dot = lexer->current;
@@ -1295,16 +1295,16 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                 ((strcmp(mname.value,"length")==0) && (lexer->current + 1 >= lexer->count || lexer->tokens[lexer->current + 1].type != TOKEN_LPAREN))) {
                 lexer_next(lexer); /* consume method name */
                 static int _ahc_id = 0; int aid = _ahc_id++;
-                char *prefix = (char*)malloc(16384); int prefix_cap = 16384; if(!prefix){SNPRINTF_FULL(*cexpr, "%s", "");chained=1;continue;} prefix[0]=0; int pp = 0;
+                char *prefix = (char*)malloc(16384); int prefix_cap = 16384; if(!prefix){SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "");chained=1;continue;} prefix[0]=0; int pp = 0;
                 STMT_APPEND(prefix,prefix_cap,pp,
                     "char *__ahsrc%d=_ltng_ds_new(%s); _ltng_ah *__ah%d=_ltng_ah_unpack(__ahsrc%d); char **__td%d=NULL; int __tl%d=0,__tc%d=0; if(__ah%d){ _ltng_arr_copy(__ah%d->d,&__td%d,&__tl%d,&__tc%d,__ah%d->len); } ",
                     aid,*cexpr,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid);
-                char *final_expr = (char*)malloc(4096); if(!final_expr){SNPRINTF_FULL(*cexpr, "%s", "\"\"");chained=1;continue;} strcpy(final_expr,"\"\""); int chain_err=0; int has_scalar=0; int step=0; int result_is_array=0;
+                char *final_expr = (char*)malloc(4096); if(!final_expr){SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "\"\"");chained=1;continue;} strcpy(final_expr,"\"\""); int chain_err=0; int has_scalar=0; int step=0; int result_is_array=0;
                 Token cm = mname; int has_chain=1;
                 while (has_chain && !chain_err) {
                     step++; result_is_array=0;
                     if (strcmp(cm.value,"length")==0) {
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%d\", (int)(__tl%d)); })", aid);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%d\", (int)(__tl%d)); })", aid);
                         has_scalar = 1;
                         has_chain = 0;
                         break;
@@ -1320,10 +1320,10 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             char *_ix=(char*)malloc(256); int _ix_cap256 = 256; if(_ix)_ix[0]=0;
                             collect_expression(lexer,table,&_ix,&_ix_cap256,1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
-                            SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
-                            SNPRINTF_FULL(final_expr,"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
                             result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"slice")==0) {
@@ -1338,10 +1338,10 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             char *_ix=(char*)malloc(256); int _ix_cap256 = 256; if(_ix)_ix[0]=0;
                             collect_expression(lexer,table,&_ix,&_ix_cap256,1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
-                            SNPRINTF_FULL(final_expr,"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
-                            SNPRINTF_FULL(final_expr,"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
                             result_is_array = 1; has_scalar = 0;
                         }
                     } else if (strcmp(cm.value,"push")==0) {
@@ -1350,10 +1350,10 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__v%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&__td%d,&__tl%d,&__tc%d,__v%d_%d); free(__v%d_%d); ",aid,step,fmt,cast,ae,aid,aid,aid,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%s\",__td%d[__tl%d-1]?__td%d[__tl%d-1]:\"\"); })",aid,aid,aid,aid);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%s\",__td%d[__tl%d-1]?__td%d[__tl%d-1]:\"\"); })",aid,aid,aid,aid);
                     } else if (strcmp(cm.value,"pop")==0) {
-                        if(lexer_peek(lexer).type==TOKEN_RPAREN){ lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop(__td%d,&__tl%d); ",aid,step,aid,aid); SNPRINTF_FULL(final_expr,"__pv%d_%d",aid,step); }
-                        else { char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie); SNPRINTF_FULL(final_expr,"__pv%d_%d",aid,step); }
+                        if(lexer_peek(lexer).type==TOKEN_RPAREN){ lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop(__td%d,&__tl%d); ",aid,step,aid,aid); SNPRINTF_FULL(final_expr, (int){0},"__pv%d_%d",aid,step); }
+                        else { char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie); SNPRINTF_FULL(final_expr, (int){0},"__pv%d_%d",aid,step); }
                     } else if (strcmp(cm.value,"insert")==0) {
                         char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,1,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_COMMA){chain_err=1;break;} lexer_next(lexer);
@@ -1362,47 +1362,47 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__iv%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&__td%d,&__tl%d,&__tc%d,(int)(%s),__iv%d_%d); free(__iv%d_%d); ",aid,step,fmt,cast,ae,aid,aid,aid,ie,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr,"({ int __ii=(int)(%s); if(__ii<0)__ii=__tl%d+__ii; if(__ii<0)__ii=0; if(__ii>__tl%d)__ii=__tl%d; _ltng_retbuf_fmt(\"%%s\",__td%d[__ii]?__td%d[__ii]:\"\"); })",ie,aid,aid,aid,aid,aid);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ int __ii=(int)(%s); if(__ii<0)__ii=__tl%d+__ii; if(__ii<0)__ii=0; if(__ii>__tl%d)__ii=__tl%d; _ltng_retbuf_fmt(\"%%s\",__td%d[__ii]?__td%d[__ii]:\"\"); })",ie,aid,aid,aid,aid,aid);
                     } else if (strcmp(cm.value,"remove")==0) {
                         char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__rv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie);
-                        SNPRINTF_FULL(final_expr,"__rv%d_%d",aid,step);
+                        SNPRINTF_FULL(final_expr, (int){0},"__rv%d_%d",aid,step);
                     } else if (strcmp(cm.value,"sort")==0) {
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"_ltng_arr_sort(__td%d,__tl%d); ",aid,aid);
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"true\"); })");
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"true\"); })");
                     } else if (strcmp(cm.value,"reverse")==0) {
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         STMT_APPEND(prefix,prefix_cap,pp,"_ltng_arr_reverse(__td%d,__tl%d); ",aid,aid);
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"true\"); })");
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"true\"); })");
                     } else if (strcmp(cm.value,"contains")==0) {
                         char *ae = (char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &ae_cap256,1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__cv%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d_%d=_ltng_arr_contains(__td%d,__tl%d,__cv%d_%d); free(__cv%d_%d); ",aid,step,fmt,cast,ae,aid,step,aid,aid,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%s\",__cr%d_%d?\"true\":\"false\"); })",aid,step);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%s\",__cr%d_%d?\"true\":\"false\"); })",aid,step);
                     } else if (strcmp(cm.value,"indexof")==0) {
                         char *ae = (char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &ae_cap256,1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__ix%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); int __ir%d_%d=_ltng_arr_indexof(__td%d,__tl%d,__ix%d_%d); free(__ix%d_%d); ",aid,step,fmt,cast,ae,aid,step,aid,aid,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr,"({ _ltng_retbuf_fmt(\"%%d\",__ir%d_%d); })",aid,step);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%d\",__ir%d_%d); })",aid,step);
                     } else { chain_err=1; break; }
                     has_chain=0;
                     if(lexer_peek(lexer).type==TOKEN_DOT){ int sd=lexer->current; lexer_next(lexer); Token nm=lexer_peek(lexer); if((nm.type==TOKEN_IDENT||token_is_name(nm)) && (strcmp(nm.value,"push")==0||strcmp(nm.value,"pop")==0||strcmp(nm.value,"insert")==0||strcmp(nm.value,"remove")==0||strcmp(nm.value,"contains")==0||strcmp(nm.value,"indexof")==0||strcmp(nm.value,"sort")==0||strcmp(nm.value,"reverse")==0||strcmp(nm.value,"copy")==0||strcmp(nm.value,"slice")==0||strcmp(nm.value,"length")==0)){ lexer_next(lexer); cm=nm; has_chain=1; } else lexer->current=sd; }
                 }
-                if (chain_err) { SNPRINTF_FULL(*cexpr, "%s", "\"\""); free(prefix); free(final_expr); }
+                if (chain_err) { SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "\"\""); free(prefix); free(final_expr); }
                 else {
                     int _fres_ap = (strstr(final_expr, "_ltng_ah_pack(") == NULL && strstr(final_expr, "_ltng_arena_push(") == NULL);
                     char *buf = _ltng_cfmt(_fres_ap
                         ? "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); _ltng_arena_push_once(__fres%d); })"
                         : "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); __fres%d; })",
                         prefix,aid,final_expr,aid,aid,aid,aid,aid,aid,aid);
-                    if(buf){ SNPRINTF_FULL(*cexpr, "%s", buf); free(buf); }
-                    else SNPRINTF_FULL(*cexpr, "%s", "");
+                    if(buf){ SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", buf); free(buf); }
+                    else SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "");
                     free(prefix); free(final_expr);
                     if (out_type) *out_type = result_is_array ? TYPE_ARRAY : TYPE_STRING;
                 }
@@ -1580,14 +1580,14 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
         }
         STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
         if (p < next_expr_cap) next_expr[p] = 0;
-        SNPRINTF_FULL(cur_expr, "%s", next_expr);
+        SNPRINTF_FULL(cur_expr, (int){0}, "%s", next_expr);
     }
 
     Token after = lexer_peek(lexer);
     if (after.type != TOKEN_NEWLINE && after.type != TOKEN_EOF && after.type != TOKEN_RBRACE) {
         lexer->current = saved; return 0;
     }
-    SNPRINTF_FULL(*cexpr, "%s", cur_expr);
+    SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", cur_expr);
     if (out_type) {
         if (chain) *out_type = TYPE_STRING; /* chained indirect/dynamic result */
         else if (strcmp(call->name, "__ltng_indirect") == 0) *out_type = TYPE_STRING;
@@ -1815,7 +1815,7 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                     lexer_next(lexer); /* consume { */
                     parse_object_literal(lexer, table, _tm, 0, 0);
                     const char *_cn = symbol_table_get_cname(table, _tm);
-                    SNPRINTF_FULL(arg_expr, "%s", _cn);
+                    SNPRINTF_FULL(arg_expr, (int){0}, "%s", _cn);
                     arg_type = TYPE_OBJECT;
                     free(_tm);
                 } else {
@@ -2034,15 +2034,15 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                SNPRINTF_FULL(expr, "\"%s\"", fn->name);
+                SNPRINTF_FULL(expr, (int){0}, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
                     char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
-                    SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
-                    SNPRINTF_FULL(expr, "%s", tmp);
+                    SNPRINTF_FULL(tmp, (int){0}, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
+                    SNPRINTF_FULL(expr, (int){0}, "%s", tmp);
                 }
-                SNPRINTF_FULL(fval, "%s", expr);
+                SNPRINTF_FULL(fval, (int){0}, "%s", expr);
             } else {
-                SNPRINTF_FULL(fval, "\"%s\"", fn ? fn->name : "");
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", fn ? fn->name : "");
             }
             ASTNode *node = create_node(NODE_LET, cname, fval);
             node->var_type = TYPE_STRING;
@@ -2067,7 +2067,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(table, mangled);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_LET, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
@@ -2230,7 +2230,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         emit(node);
                         /* Build slice range string "start,end" */
                         char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
-                        SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
+                        SNPRINTF_FULL(slrange, (int){0}, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, dcname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
                         sl->is_expr = 1;
@@ -2409,7 +2409,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             }
             Token arg = lexer->tokens[arg_start];
             int arg_tok_count = arg_end - arg_start;
-            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, "%s", "0");
+            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, (int){0}, "%s", "0");
             VarType expr_type = TYPE_STRING;
             int handled = 0;
             /* Simple argument: single literal or identifier */
@@ -2423,17 +2423,17 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 }
                 if (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0) {
                     expr_type = TYPE_INT;
-                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, "(long long)atoll(\"%s\")", arg.value);
-                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, "%lld", (long long)atoll(arg.value));
-                    else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, "%lld", (long long)(unsigned char)arg.value[0]);
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"0"); }
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(long long)atoll(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)atoll(arg.value));
+                    else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
                 } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, "(double)atof(\"%s\")", arg.value);
-                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, "%.17g", atof(arg.value));
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"0.0"); }
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0.0"); }
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {
                     if (arg.type == TOKEN_IDENT && !is_bool_value(arg.value)) {
                         handled = 0; /* runtime variable: handle below */
@@ -2441,13 +2441,13 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         expr_type = TYPE_BOOL;
                         if (arg.type == TOKEN_STRING) {
                             int is_false = (arg.value[0]=='\0' || strcmp(arg.value,"0")==0 || strcmp(arg.value,"false")==0 || strcmp(arg.value,"f")==0);
-                            SNPRINTF_FULL(expr,"%s", is_false?"false":"true");
+                            SNPRINTF_FULL(expr, (int){0},"%s", is_false?"false":"true");
                         } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) {
-                            SNPRINTF_FULL(expr,"%s", (atof(arg.value)!=0.0)?"true":"false");
+                            SNPRINTF_FULL(expr, (int){0},"%s", (atof(arg.value)!=0.0)?"true":"false");
                         } else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) {
-                            SNPRINTF_FULL(expr,"%s", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
+                            SNPRINTF_FULL(expr, (int){0},"%s", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
                         } else {
-                            SNPRINTF_FULL(expr,"false");
+                            SNPRINTF_FULL(expr, (int){0},"false");
                         }
                     }
                 } else if (strcmp(conv.value, "tostring") == 0 || strcmp(conv.value, "string") == 0) {
@@ -2465,68 +2465,68 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                             else expr[p++] = c;
                         }
                         expr[p++] = '"'; expr[p] = '\0';
-                    } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr,"\"%s\"", arg.value);
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr,"\"%s\"", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"%s", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"\"\""); }
+                    } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0},"\"%s\"", arg.value);
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0},"\"%s\"", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"%s", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"\"\""); }
                 } else { /* tochar/char */
                     expr_type = TYPE_CHAR;
                     if (arg.type == TOKEN_STRING) {
                         unsigned char ch = (unsigned char)(arg.value[0]?arg.value[0]:0);
-                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr,"\"\\%c\"", arg.value[1]);
-                        else if (ch=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (ch=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (ch=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (ch=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (ch=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else SNPRINTF_FULL(expr,"\"%c\"", ch);
+                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr, (int){0},"\"\\%c\"", arg.value[1]);
+                        else if (ch=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (ch=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (ch=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (ch=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (ch=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else SNPRINTF_FULL(expr, (int){0},"\"%c\"", ch);
                     } else if (arg.type == TOKEN_INT_LIT) {
                         int iv = (int)atoi(arg.value);
-                        if (iv=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (iv=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (iv=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (iv=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (iv=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else if (iv>=32 && iv<=126) SNPRINTF_FULL(expr,"\"%c\"", (char)iv);
-                        else SNPRINTF_FULL(expr, "({ char *_tc=_ltng_ds_new(\"\"); int _cv=%d; if(_cv=='\\n') _ltng_ds_set(&_tc,\"\\n\"); else if(_cv=='\\t') _ltng_ds_set(&_tc,\"\\t\"); else if(_cv=='\\r') _ltng_ds_set(&_tc,\"\\r\"); else if(_cv=='\\\\') _ltng_ds_set(&_tc,\"\\\\\"); else if(_cv=='\\\"') _ltng_ds_set(&_tc,\"\\\"\"); else _ltng_ds_setfmt(&_tc,\"%%c\",(char)_cv); char *_r=_ltng_as(_tc); free(_tc); _r; })", iv);
+                        if (iv=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (iv=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (iv=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (iv=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (iv=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else if (iv>=32 && iv<=126) SNPRINTF_FULL(expr, (int){0},"\"%c\"", (char)iv);
+                        else SNPRINTF_FULL(expr, (int){0}, "({ char *_tc=_ltng_ds_new(\"\"); int _cv=%d; if(_cv=='\\n') _ltng_ds_set(&_tc,\"\\n\"); else if(_cv=='\\t') _ltng_ds_set(&_tc,\"\\t\"); else if(_cv=='\\r') _ltng_ds_set(&_tc,\"\\r\"); else if(_cv=='\\\\') _ltng_ds_set(&_tc,\"\\\\\"); else if(_cv=='\\\"') _ltng_ds_set(&_tc,\"\\\"\"); else _ltng_ds_setfmt(&_tc,\"%%c\",(char)_cv); char *_r=_ltng_as(_tc); free(_tc); _r; })", iv);
                     } else if (arg.type == TOKEN_CHAR) {
                         /* token value for char literal is the char content (possibly escaped like n or \\) */
-                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr,"\"\\%c\"", arg.value[1]);
-                        else if (arg.value[0]=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (arg.value[0]=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (arg.value[0]=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (arg.value[0]=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (arg.value[0]=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else SNPRINTF_FULL(expr,"\"%c\"", arg.value[0]?arg.value[0]:'\0');
-                    } else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) { const char *cn=symbol_table_get_cname(table,m); SNPRINTF_FULL(expr,"(_ltng_is_num_str(%s)?((char[]){(char)atoll(%s),0}):((char[]){(%s)[0]? (%s)[0]:0,0}))",cn,cn,cn,cn);} else SNPRINTF_FULL(expr,"\"\""); }
+                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr, (int){0},"\"\\%c\"", arg.value[1]);
+                        else if (arg.value[0]=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (arg.value[0]=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (arg.value[0]=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (arg.value[0]=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (arg.value[0]=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else SNPRINTF_FULL(expr, (int){0},"\"%c\"", arg.value[0]?arg.value[0]:'\0');
+                    } else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) { const char *cn=symbol_table_get_cname(table,m); SNPRINTF_FULL(expr, (int){0},"(_ltng_is_num_str(%s)?((char[]){(char)atoll(%s),0}):((char[]){(%s)[0]? (%s)[0]:0,0}))",cn,cn,cn,cn);} else SNPRINTF_FULL(expr, (int){0},"\"\""); }
                 }
             }
             if (!handled) {
                 /* Complex/runtime arg: compile conversion expression via general path, then adapt for typed storage */
                 char *conv_expr_src = (char*)malloc(256); if(conv_expr_src) conv_expr_src[0]=0;
-                SNPRINTF_FULL(conv_expr_src, "%s(%s)", conv.value, inner_raw);
+                SNPRINTF_FULL(conv_expr_src, (int){0}, "%s(%s)", conv.value, inner_raw);
                 int compiled_cap = 256;
                 char *compiled = (char*)malloc(compiled_cap); if(compiled) compiled[0]=0; compiled[0] = '\0';
                 VarType ctype = parse_expression_from_string(conv_expr_src, table, &compiled, &compiled_cap);
-                if (compiled[0] == '\0') SNPRINTF_FULL(compiled, "0");
+                if (compiled[0] == '\0') SNPRINTF_FULL(compiled, (int){0}, "0");
                 if (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0) {
                     expr_type = TYPE_INT;
-                    if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"(long long)(%s)", compiled);
-                    else SNPRINTF_FULL(expr,"(long long)atoll(%s)", compiled);
+                    if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
                 } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr,"(double)(%s)", compiled);
-                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"(double)(%s)", compiled);
-                    else SNPRINTF_FULL(expr,"(double)atof(%s)", compiled);
+                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {
                     expr_type = TYPE_BOOL;
-                    if (ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"%s", compiled);
-                    else SNPRINTF_FULL(expr,"(((%s)[0]!='\\0'&&strcmp(%s,\"0\")!=0&&strcmp(%s,\"false\")!=0&&strcmp(%s,\"f\")!=0)?\"true\":\"false\")", compiled, compiled, compiled, compiled);
+                    if (ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"%s", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(((%s)[0]!='\\0'&&strcmp(%s,\"0\")!=0&&strcmp(%s,\"false\")!=0&&strcmp(%s,\"f\")!=0)?\"true\":\"false\")", compiled, compiled, compiled, compiled);
                 } else if (strcmp(conv.value, "tochar") == 0 || strcmp(conv.value, "char") == 0) {
                     expr_type = TYPE_CHAR;
-                    SNPRINTF_FULL(expr,"%s", compiled);
+                    SNPRINTF_FULL(expr, (int){0},"%s", compiled);
                 } else {
                     expr_type = TYPE_STRING;
-                    SNPRINTF_FULL(expr,"%s", compiled);
+                    SNPRINTF_FULL(expr, (int){0},"%s", compiled);
                 }
             }
             VarType _let_vt = expr_type;
@@ -2782,15 +2782,15 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                SNPRINTF_FULL(expr, "\"%s\"", fn->name);
+                SNPRINTF_FULL(expr, (int){0}, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
                     char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
-                    SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
-                    SNPRINTF_FULL(expr, "%s", tmp);
+                    SNPRINTF_FULL(tmp, (int){0}, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
+                    SNPRINTF_FULL(expr, (int){0}, "%s", tmp);
                 }
-                SNPRINTF_FULL(fval, "%s", expr);
+                SNPRINTF_FULL(fval, (int){0}, "%s", expr);
             } else {
-                SNPRINTF_FULL(fval, "\"%s\"", fn ? fn->name : "");
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", fn ? fn->name : "");
             }
             ASTNode *node = create_node(NODE_CONST, cname, fval);
             node->var_type = TYPE_STRING;
@@ -2815,7 +2815,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(table, mangled);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_CONST, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
@@ -2979,7 +2979,7 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         node->is_expr = 0;
                         emit(node);
                         char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
-                        SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
+                        SNPRINTF_FULL(slrange, (int){0}, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, dcname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
                         sl->is_expr = 1;
@@ -3487,7 +3487,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             lexer_next(lexer);
             parse_object_literal(lexer, table, _tm, 0, 0);
             const char *_cn = symbol_table_get_cname(table, _tm);
-            SNPRINTF_FULL(rhs_expr, "%s", _cn);
+            SNPRINTF_FULL(rhs_expr, (int){0}, "%s", _cn);
             rhs_type = TYPE_OBJECT;
             free(_tm);
         } else {
@@ -3555,7 +3555,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             char *clenname = _ltng_cfmt("%s__ah->len", mangled);
             char *carrname = _ltng_cfmt("%s__ah->d", mangled);
             char *cidx = (char*)malloc(256); if(cidx)cidx[0]=0; int cidx_cap = 256;
-            int cpos = 0; SNPRINTF_FULL(cidx, "({ "); cpos = (int)strlen(cidx);
+            int cpos = 0; SNPRINTF_FULL(cidx, cidx_cap, "({ "); cpos = (int)strlen(cidx);
             for (int d = 0; d < index_count; d++) {
                 if (ccount == 1)
                     STMT_APPEND(cidx, cidx_cap, cpos,
@@ -3574,39 +3574,39 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
 
             char *curexpr=(char*)malloc(256); char *combined=(char*)malloc(256); if(curexpr)curexpr[0]=0; if(combined)combined[0]=0;
             if (cet == TYPE_INT) {
-                SNPRINTF_FULL(curexpr,
+                SNPRINTF_FULL(curexpr, (int){0},
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); atoll(__ltng_cur ? __ltng_cur : \"\"); })",
                     carrname, clenname, cidx);
             } else if (cet == TYPE_FLOAT) {
-                SNPRINTF_FULL(curexpr,
+                SNPRINTF_FULL(curexpr, (int){0},
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); atof(__ltng_cur ? __ltng_cur : \"\"); })",
                     carrname, clenname, cidx);
             } else if (cet == TYPE_BOOL) {
-                SNPRINTF_FULL(curexpr,
+                SNPRINTF_FULL(curexpr, (int){0},
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); (__ltng_cur && (__ltng_cur[0]=='t' || __ltng_cur[0]=='T' || __ltng_cur[0]=='1')) ? 1 : 0; })",
                     carrname, clenname, cidx);
             } else {
-                SNPRINTF_FULL(curexpr, "_ltng_arr_get(%s, %s, %s)", carrname, clenname, cidx);
+                SNPRINTF_FULL(curexpr, (int){0}, "_ltng_arr_get(%s, %s, %s)", carrname, clenname, cidx);
             }
             if (cet == TYPE_STRING && compound_op == '+') {
-                SNPRINTF_FULL(combined, "_ltng_add_sn(%s, %s)", curexpr, rhs_expr);
+                SNPRINTF_FULL(combined, (int){0}, "_ltng_add_sn(%s, %s)", curexpr, rhs_expr);
             } else if (compound_op == '/' || compound_op == '%') {
                 if (cet == TYPE_FLOAT && compound_op == '%')
-                    SNPRINTF_FULL(combined,
+                    SNPRINTF_FULL(combined, (int){0},
                         "fmod(%s, (%s) == 0.0 ? 1.0 : (%s))", curexpr, rhs_expr, rhs_expr);
                 else if (cet == TYPE_FLOAT)
-                    SNPRINTF_FULL(combined,
+                    SNPRINTF_FULL(combined, (int){0},
                         "((%s) == 0.0 ? 0.0 : (%s) / (%s))", rhs_expr, curexpr, rhs_expr);
                 else if (compound_op == '%')
-                    SNPRINTF_FULL(combined,
+                    SNPRINTF_FULL(combined, (int){0},
                         "((%s) == 0 ? 0 : ((long long)(%s) %% (long long)(%s)))", rhs_expr, curexpr, rhs_expr);
                 else
-                    SNPRINTF_FULL(combined,
+                    SNPRINTF_FULL(combined, (int){0},
                         "((%s) == 0 ? 0 : ((long long)(%s) / (long long)(%s)))", rhs_expr, curexpr, rhs_expr);
             } else {
-                SNPRINTF_FULL(combined, "(%s %c %s)", curexpr, compound_op, rhs_expr);
+                SNPRINTF_FULL(combined, (int){0}, "(%s %c %s)", curexpr, compound_op, rhs_expr);
             }
-            SNPRINTF_FULL(rhs_expr, "%s", combined);
+            SNPRINTF_FULL(rhs_expr, (int){0}, "%s", combined);
         }
         /* Schema/type check before coercion */
         {
@@ -3632,24 +3632,24 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                                    rhs_type == TYPE_NULL || rhs_type == TYPE_VOID);
                 if (cur_et == TYPE_INT) {
                     if (rhs_is_text)
-                        SNPRINTF_FULL(coerced,
+                        SNPRINTF_FULL(coerced, (int){0},
                                  "({ const char *__ltng_rhs = (%s); atoll(__ltng_rhs ? __ltng_rhs : \"\"); })", rhs_expr);
                     else
-                        SNPRINTF_FULL(coerced, "(long long)(%s)", rhs_expr);
+                        SNPRINTF_FULL(coerced, (int){0}, "(long long)(%s)", rhs_expr);
                 } else if (cur_et == TYPE_FLOAT) {
                     if (rhs_is_text)
-                        SNPRINTF_FULL(coerced,
+                        SNPRINTF_FULL(coerced, (int){0},
                                  "({ const char *__ltng_rhs = (%s); atof(__ltng_rhs ? __ltng_rhs : \"\"); })", rhs_expr);
                     else
-                        SNPRINTF_FULL(coerced, "(double)(%s)", rhs_expr);
+                        SNPRINTF_FULL(coerced, (int){0}, "(double)(%s)", rhs_expr);
                 } else { /* TYPE_BOOL */
                     if (rhs_is_text)
-                        SNPRINTF_FULL(coerced,
+                        SNPRINTF_FULL(coerced, (int){0},
                                  "({ const char *__ltng_rhs = (%s); (__ltng_rhs && (__ltng_rhs[0]=='t' || __ltng_rhs[0]=='T' || __ltng_rhs[0]=='1')) ? 1 : 0; })", rhs_expr);
                     else
-                        SNPRINTF_FULL(coerced, "((%s) ? 1 : 0)", rhs_expr);
+                        SNPRINTF_FULL(coerced, (int){0}, "((%s) ? 1 : 0)", rhs_expr);
                 }
-                SNPRINTF_FULL(rhs_expr, "%s", coerced);
+                SNPRINTF_FULL(rhs_expr, (int){0}, "%s", coerced);
                 assign_type = cur_et;
             } else {
                 /* Dynamic array: preserve numeric/bool formatting when known. */
@@ -3739,7 +3739,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         }
         expr_rhs_src[rpos] = '\0';
         char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
-        SNPRINTF_FULL(full_expr, "%s %c (%s)", name.value, opchar, expr_rhs_src);
+        SNPRINTF_FULL(full_expr, (int){0}, "%s %c (%s)", name.value, opchar, expr_rhs_src);
         int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
@@ -3968,7 +3968,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         const char *scname = symbol_table_get_cname(table, sm);
                         symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
                         char *slrange = (char*)malloc(256); if(slrange) slrange[0]=0;
-                        SNPRINTF_FULL(slrange, "%s,%s", start_expr, end_expr);
+                        SNPRINTF_FULL(slrange, (int){0}, "%s,%s", start_expr, end_expr);
                         ASTNode *sl = create_node(NODE_ARRAY_SLICE, (char *)cname, (char *)scname);
                         { free(sl->array_index); sl->array_index = ltng_strdup(slrange); }
                         sl->is_expr = 1;
@@ -4076,15 +4076,15 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                SNPRINTF_FULL(expr, "\"%s\"", fn->name);
+                SNPRINTF_FULL(expr, (int){0}, "\"%s\"", fn->name);
                 for (int ci = 0; ci < fn->capture_count; ci++) {
                     char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
-                    SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
-                    SNPRINTF_FULL(expr, "%s", tmp);
+                    SNPRINTF_FULL(tmp, (int){0}, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
+                    SNPRINTF_FULL(expr, (int){0}, "%s", tmp);
                 }
-                SNPRINTF_FULL(fval, "%s", expr);
+                SNPRINTF_FULL(fval, (int){0}, "%s", expr);
             } else {
-                SNPRINTF_FULL(fval, "\"%s\"", fn ? fn->name : "");
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", fn ? fn->name : "");
             }
             ASTNode *node = create_node(NODE_SET, cname, fval);
             node->var_type = TYPE_STRING;
@@ -4109,7 +4109,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 symbol_table_update(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
+                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_SET, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
@@ -4298,7 +4298,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             }
             Token arg = lexer->tokens[arg_start];
             int arg_tok_count = arg_end - arg_start;
-            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, "%s", "0");
+            char *expr = (char*)malloc(256); if(expr) SNPRINTF_FULL(expr, (int){0}, "%s", "0");
             VarType expr_type = TYPE_STRING;
             int handled = 0;
             if (arg_tok_count == 1 && (arg.type == TOKEN_STRING || arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT ||
@@ -4311,17 +4311,17 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 }
                 if (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0) {
                     expr_type = TYPE_INT;
-                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, "(long long)atoll(\"%s\")", arg.value);
-                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, "%lld", (long long)atoll(arg.value));
-                    else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, "%lld", (long long)(unsigned char)arg.value[0]);
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"0"); }
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(long long)atoll(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)atoll(arg.value));
+                    else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
                 } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, "(double)atof(\"%s\")", arg.value);
-                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, "%.17g", atof(arg.value));
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"0.0"); }
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0.0"); }
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {
                     if (arg.type == TOKEN_IDENT && !is_bool_value(arg.value)) {
                         handled = 0;
@@ -4329,13 +4329,13 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         expr_type = TYPE_BOOL;
                         if (arg.type == TOKEN_STRING) {
                             int is_false = (arg.value[0]=='\0' || strcmp(arg.value,"0")==0 || strcmp(arg.value,"false")==0 || strcmp(arg.value,"f")==0);
-                            SNPRINTF_FULL(expr,"%s", is_false?"false":"true");
+                            SNPRINTF_FULL(expr, (int){0},"%s", is_false?"false":"true");
                         } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) {
-                            SNPRINTF_FULL(expr,"%s", (atof(arg.value)!=0.0)?"true":"false");
+                            SNPRINTF_FULL(expr, (int){0},"%s", (atof(arg.value)!=0.0)?"true":"false");
                         } else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) {
-                            SNPRINTF_FULL(expr,"%s", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
+                            SNPRINTF_FULL(expr, (int){0},"%s", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
                         } else {
-                            SNPRINTF_FULL(expr,"false");
+                            SNPRINTF_FULL(expr, (int){0},"false");
                         }
                     }
                 } else if (strcmp(conv.value, "tostring") == 0 || strcmp(conv.value, "string") == 0) {
@@ -4353,67 +4353,67 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             else expr[p++] = c;
                         }
                         expr[p++] = '"'; expr[p] = '\0';
-                    } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr,"\"%s\"", arg.value);
-                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr,"\"%s\"", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
-                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr,"%s", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr,"\"\""); }
+                    } else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0},"\"%s\"", arg.value);
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0},"\"%s\"", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?"true":"false");
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"%s", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"\"\""); }
                 } else { /* tochar/char */
                     expr_type = TYPE_CHAR;
                     if (arg.type == TOKEN_STRING) {
                         unsigned char ch = (unsigned char)(arg.value[0]?arg.value[0]:0);
-                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr,"\"\\%c\"", arg.value[1]);
-                        else if (ch=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (ch=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (ch=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (ch=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (ch=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else SNPRINTF_FULL(expr,"\"%c\"", ch);
+                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr, (int){0},"\"\\%c\"", arg.value[1]);
+                        else if (ch=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (ch=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (ch=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (ch=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (ch=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else SNPRINTF_FULL(expr, (int){0},"\"%c\"", ch);
                     } else if (arg.type == TOKEN_INT_LIT) {
                         int iv = (int)atoi(arg.value);
-                        if (iv=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (iv=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (iv=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (iv=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (iv=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else if (iv>=32 && iv<=126) SNPRINTF_FULL(expr,"\"%c\"", (char)iv);
-                        else SNPRINTF_FULL(expr, "({ char *_tc=_ltng_ds_new(\"\"); int _cv=%d; if(_cv=='\\n') _ltng_ds_set(&_tc,\"\\n\"); else if(_cv=='\\t') _ltng_ds_set(&_tc,\"\\t\"); else if(_cv=='\\r') _ltng_ds_set(&_tc,\"\\r\"); else if(_cv=='\\\\') _ltng_ds_set(&_tc,\"\\\\\"); else if(_cv=='\\\"') _ltng_ds_set(&_tc,\"\\\"\"); else _ltng_ds_setfmt(&_tc,\"%%c\",(char)_cv); char *_r=_ltng_as(_tc); free(_tc); _r; })", iv);
+                        if (iv=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (iv=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (iv=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (iv=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (iv=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else if (iv>=32 && iv<=126) SNPRINTF_FULL(expr, (int){0},"\"%c\"", (char)iv);
+                        else SNPRINTF_FULL(expr, (int){0}, "({ char *_tc=_ltng_ds_new(\"\"); int _cv=%d; if(_cv=='\\n') _ltng_ds_set(&_tc,\"\\n\"); else if(_cv=='\\t') _ltng_ds_set(&_tc,\"\\t\"); else if(_cv=='\\r') _ltng_ds_set(&_tc,\"\\r\"); else if(_cv=='\\\\') _ltng_ds_set(&_tc,\"\\\\\"); else if(_cv=='\\\"') _ltng_ds_set(&_tc,\"\\\"\"); else _ltng_ds_setfmt(&_tc,\"%%c\",(char)_cv); char *_r=_ltng_as(_tc); free(_tc); _r; })", iv);
                     } else if (arg.type == TOKEN_CHAR) {
                         /* token value for char literal is the char content (possibly escaped like n or \\) */
-                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr,"\"\\%c\"", arg.value[1]);
-                        else if (arg.value[0]=='\n') SNPRINTF_FULL(expr,"\"\\n\"");
-                        else if (arg.value[0]=='\t') SNPRINTF_FULL(expr,"\"\\t\"");
-                        else if (arg.value[0]=='\r') SNPRINTF_FULL(expr,"\"\\r\"");
-                        else if (arg.value[0]=='\\') SNPRINTF_FULL(expr,"\"\\\\\"");
-                        else if (arg.value[0]=='\"') SNPRINTF_FULL(expr,"\"\\\"\"");
-                        else SNPRINTF_FULL(expr,"\"%c\"", arg.value[0]?arg.value[0]:'\0');
-                    } else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) { const char *cn=symbol_table_get_cname(table,m); SNPRINTF_FULL(expr,"(_ltng_is_num_str(%s)?((char[]){(char)atoll(%s),0}):((char[]){(%s)[0]? (%s)[0]:0,0}))",cn,cn,cn,cn);} else SNPRINTF_FULL(expr,"\"\""); }
+                        if (arg.value[0]=='\\' && arg.value[1]) SNPRINTF_FULL(expr, (int){0},"\"\\%c\"", arg.value[1]);
+                        else if (arg.value[0]=='\n') SNPRINTF_FULL(expr, (int){0},"\"\\n\"");
+                        else if (arg.value[0]=='\t') SNPRINTF_FULL(expr, (int){0},"\"\\t\"");
+                        else if (arg.value[0]=='\r') SNPRINTF_FULL(expr, (int){0},"\"\\r\"");
+                        else if (arg.value[0]=='\\') SNPRINTF_FULL(expr, (int){0},"\"\\\\\"");
+                        else if (arg.value[0]=='\"') SNPRINTF_FULL(expr, (int){0},"\"\\\"\"");
+                        else SNPRINTF_FULL(expr, (int){0},"\"%c\"", arg.value[0]?arg.value[0]:'\0');
+                    } else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) { const char *cn=symbol_table_get_cname(table,m); SNPRINTF_FULL(expr, (int){0},"(_ltng_is_num_str(%s)?((char[]){(char)atoll(%s),0}):((char[]){(%s)[0]? (%s)[0]:0,0}))",cn,cn,cn,cn);} else SNPRINTF_FULL(expr, (int){0},"\"\""); }
                 }
             }
             if (!handled) {
                 char *conv_expr_src = (char*)malloc(256); if(conv_expr_src) conv_expr_src[0]=0;
-                SNPRINTF_FULL(conv_expr_src, "%s(%s)", conv.value, inner_raw);
+                SNPRINTF_FULL(conv_expr_src, (int){0}, "%s(%s)", conv.value, inner_raw);
                 int compiled_cap = 256;
                 char *compiled = (char*)malloc(compiled_cap); if(compiled) compiled[0]=0; compiled[0] = '\0';
                 VarType ctype = parse_expression_from_string(conv_expr_src, table, &compiled, &compiled_cap);
-                if (compiled[0] == '\0') SNPRINTF_FULL(compiled, "0");
+                if (compiled[0] == '\0') SNPRINTF_FULL(compiled, (int){0}, "0");
                 if (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0) {
                     expr_type = TYPE_INT;
-                    if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"(long long)(%s)", compiled);
-                    else SNPRINTF_FULL(expr,"(long long)atoll(%s)", compiled);
+                    if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
                 } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr,"(double)(%s)", compiled);
-                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"(double)(%s)", compiled);
-                    else SNPRINTF_FULL(expr,"(double)atof(%s)", compiled);
+                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {
                     expr_type = TYPE_BOOL;
-                    if (ctype == TYPE_BOOL) SNPRINTF_FULL(expr,"%s", compiled);
-                    else SNPRINTF_FULL(expr,"(((%s)[0]!='\\0'&&strcmp(%s,\"0\")!=0&&strcmp(%s,\"false\")!=0&&strcmp(%s,\"f\")!=0)?\"true\":\"false\")", compiled, compiled, compiled, compiled);
+                    if (ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"%s", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(((%s)[0]!='\\0'&&strcmp(%s,\"0\")!=0&&strcmp(%s,\"false\")!=0&&strcmp(%s,\"f\")!=0)?\"true\":\"false\")", compiled, compiled, compiled, compiled);
                 } else if (strcmp(conv.value, "tochar") == 0 || strcmp(conv.value, "char") == 0) {
                     expr_type = TYPE_CHAR;
-                    SNPRINTF_FULL(expr,"%s", compiled);
+                    SNPRINTF_FULL(expr, (int){0},"%s", compiled);
                 } else {
                     expr_type = TYPE_STRING;
-                    SNPRINTF_FULL(expr,"%s", compiled);
+                    SNPRINTF_FULL(expr, (int){0},"%s", compiled);
                 }
             }
             VarType _set_vt = expr_type;
@@ -4760,7 +4760,7 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
             /* add if missing? maybe not - but try to proceed */
         }
         char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
-        SNPRINTF_FULL(full_expr, "%s + 1", name.value);
+        SNPRINTF_FULL(full_expr, (int){0}, "%s + 1", name.value);
         int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
@@ -4782,7 +4782,7 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
         char *mangled = mangle_name_alloc(name.value);
         if (symbol_table_is_const(table, mangled)) { skip_to_newline(lexer); return; }
         char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
-        SNPRINTF_FULL(full_expr, "%s - 1", name.value);
+        SNPRINTF_FULL(full_expr, (int){0}, "%s - 1", name.value);
         int expr_out_cap = 256;
         char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
         VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
@@ -4808,7 +4808,7 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
             char *mangled = mangle_name_alloc(name.value);
             if (!symbol_table_has(table, mangled) || symbol_table_is_const(table, mangled)) { lexer->current = saved; return; }
             char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
-            SNPRINTF_FULL(full_expr, "%s + 1", name.value);
+            SNPRINTF_FULL(full_expr, (int){0}, "%s + 1", name.value);
             int expr_out_cap = 256;
             char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
             VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
@@ -4826,7 +4826,7 @@ void transform_inc_dec_stmt(Lexer *lexer, SymbolTable *table) {
             char *mangled = mangle_name_alloc(name.value);
             if (!symbol_table_has(table, mangled) || symbol_table_is_const(table, mangled)) { lexer->current = saved; return; }
             char *full_expr = (char*)malloc(256); if(full_expr) full_expr[0]=0;
-            SNPRINTF_FULL(full_expr, "%s - 1", name.value);
+            SNPRINTF_FULL(full_expr, (int){0}, "%s - 1", name.value);
             int expr_out_cap = 256;
             char *expr_out = (char*)malloc(expr_out_cap); if(expr_out) expr_out[0]=0;
             VarType etype = parse_expression_from_string(full_expr, table, &expr_out, &expr_out_cap);
@@ -4877,7 +4877,7 @@ ASTNode *parse_while(Lexer *lexer, SymbolTable *table) {
                 if (_dyn) {
                     lexer_next(lexer);
                     const char *_cn = symbol_table_get_cname(table, _cm);
-                    SNPRINTF_FULL(cond, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
+                    SNPRINTF_FULL(cond, (int){0}, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
                     ctype = TYPE_STRING;
                 }
             }
@@ -4986,7 +4986,7 @@ ASTNode *parse_do_while(Lexer *lexer, SymbolTable *table) {
                 if (_dyn) {
                     lexer_next(lexer);
                     const char *_cn = symbol_table_get_cname(table, _cm);
-                    SNPRINTF_FULL(cond, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
+                    SNPRINTF_FULL(cond, (int){0}, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
                     ctype = TYPE_STRING;
                 }
             }
@@ -5343,7 +5343,7 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
     VarType end_type = collect_expression(lexer, table, &end_expr, &end_expr_cap256, 1, 0, &esl,&esc,&eel,&eec);
 
     /* Optional step */
-    char *step_expr = (char*)malloc(256); int step_expr_cap256 = 256; if(step_expr) SNPRINTF_FULL(step_expr, "%s", "1");
+    char *step_expr = (char*)malloc(256); int step_expr_cap256 = 256; if(step_expr) SNPRINTF_FULL(step_expr, (int){0}, "%s", "1");
     int stsl=0,stsc=0,stel=0,stec=0;
     char step_op = '+';
     Token next = lexer_peek(lexer);
@@ -5482,7 +5482,7 @@ ASTNode *parse_if_core(Lexer *lexer, SymbolTable *table) {
                 if (_dyn) {
                     lexer_next(lexer);
                     const char *_cn = symbol_table_get_cname(table, _cm);
-                    SNPRINTF_FULL(cond, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
+                    SNPRINTF_FULL(cond, (int){0}, "_ltng_str_truthy(%s)", _cn ? _cn : _cm);
                     ctype = TYPE_STRING;
                 }
             }
@@ -5895,7 +5895,7 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
     char *type_expr = (char*)malloc(256); if(type_expr) type_expr[0]=0;
     char *msg_expr = (char*)malloc(256); if(msg_expr) msg_expr[0]=0;
     char *exc_obj_cname = NULL;
-    SNPRINTF_FULL(type_expr, "\"Error\"");
+    SNPRINTF_FULL(type_expr, (int){0}, "\"Error\"");
     msg_expr[0] = '\0';
     VarType mtype = TYPE_STRING;
     int handled = 0;
@@ -5933,12 +5933,12 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
                     error_state_add(parser_errors, kw.line, kw.col,
                         "error(type, message) requires a string error type");
                 }
-                SNPRINTF_FULL(type_expr, "%s", first[0] ? first : "\"Error\"");
-                SNPRINTF_FULL(msg_expr, "%s", second[0] ? second : "\"\"");
+                SNPRINTF_FULL(type_expr, (int){0}, "%s", first[0] ? first : "\"Error\"");
+                SNPRINTF_FULL(msg_expr, (int){0}, "%s", second[0] ? second : "\"\"");
                 mtype = stype;
             } else {
-                SNPRINTF_FULL(type_expr, "\"%s\"", next.value);
-                SNPRINTF_FULL(msg_expr, "%s", first[0] ? first : "\"\"");
+                SNPRINTF_FULL(type_expr, (int){0}, "\"%s\"", next.value);
+                SNPRINTF_FULL(msg_expr, (int){0}, "%s", first[0] ? first : "\"\"");
                 mtype = ftype;
                 /* Tolerate and ignore additional custom-error arguments. */
                 while (lexer_peek(lexer).type != TOKEN_RPAREN &&
@@ -5969,7 +5969,7 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
          lexer->tokens[lexer->current + 1].type == TOKEN_EOF ||
          lexer->tokens[lexer->current + 1].type == TOKEN_RBRACE)) {
         lexer_next(lexer);
-        SNPRINTF_FULL(msg_expr, "\"%s\"", next.value);
+        SNPRINTF_FULL(msg_expr, (int){0}, "\"%s\"", next.value);
         mtype = TYPE_STRING;
         handled = 1;
     }
@@ -5995,8 +5995,8 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer); /* consume ident */
                 char *_tf = obj_resolve_field_alloc(_ec, "type");
                 char *_mf = obj_resolve_field_alloc(_ec, "message");
-                SNPRINTF_FULL(type_expr, "%s", _tf);
-                SNPRINTF_FULL(msg_expr, "%s", _mf);
+                SNPRINTF_FULL(type_expr, (int){0}, "%s", _tf);
+                SNPRINTF_FULL(msg_expr, (int){0}, "%s", _mf);
                 mtype = TYPE_STRING;
                 handled = 2; /* exc rethrow */
                 exc_obj_cname = ltng_strdup(_ec);
@@ -6024,16 +6024,16 @@ void parse_throw(Lexer *lexer, SymbolTable *table) {
         if (_has_type && _has_msg) {
             char *_tf = obj_resolve_field_alloc(temp_mangled, "type");
             char *_mf = obj_resolve_field_alloc(temp_mangled, "message");
-            SNPRINTF_FULL(type_expr, "%s", _tf);
-            SNPRINTF_FULL(msg_expr, "%s", _mf);
+            SNPRINTF_FULL(type_expr, (int){0}, "%s", _tf);
+            SNPRINTF_FULL(msg_expr, (int){0}, "%s", _mf);
             mtype = TYPE_STRING;
             handled = 2;
             exc_obj_cname = ltng_strdup(temp_mangled);
             free(_tf); free(_mf);
         } else {
             /* Object without type/message: throw as value with Error type */
-            SNPRINTF_FULL(type_expr, "\"Error\"");
-            SNPRINTF_FULL(msg_expr, "%s", temp_mangled);
+            SNPRINTF_FULL(type_expr, (int){0}, "\"Error\"");
+            SNPRINTF_FULL(msg_expr, (int){0}, "%s", temp_mangled);
             mtype = TYPE_OBJECT;
             handled = 1;
         }
@@ -7101,15 +7101,15 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 if (fn && fn->capture_count > 0) {
                     char *expr = (char*)malloc(256); if(expr) expr[0]=0;
-                    SNPRINTF_FULL(expr, "\"%s\"", fn->name);
+                    SNPRINTF_FULL(expr, (int){0}, "\"%s\"", fn->name);
                     for (int ci = 0; ci < fn->capture_count; ci++) {
                         char *tmp = (char*)malloc(256); if(tmp) tmp[0]=0;
-                        SNPRINTF_FULL(tmp, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
-                        SNPRINTF_FULL(expr, "%s", tmp);
+                        SNPRINTF_FULL(tmp, (int){0}, "_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", expr, fn->captures[ci]);
+                        SNPRINTF_FULL(expr, (int){0}, "%s", tmp);
                     }
-                    SNPRINTF_FULL(fval, "%s", expr);
+                    SNPRINTF_FULL(fval, (int){0}, "%s", expr);
                 } else {
-                    SNPRINTF_FULL(fval, "\"%s\"", fn ? fn->name : "");
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", fn ? fn->name : "");
                 }
                 ASTNode *node = create_node(NODE_RETURN, "", fval);
                 node->line = kw.line; node->col = kw.col;
@@ -7128,7 +7128,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 char *ref_cname = NULL; int ref_pc = -1;
                 if (!is_var && resolve_func_ref_info(table, next.value, &ref_cname, &ref_pc)) {
                     lexer_next(lexer);
-                    char *fval = (char*)malloc(256); if(fval) fval[0]=0; SNPRINTF_FULL(fval, "\"%s\"", ref_cname);
+                    char *fval = (char*)malloc(256); if(fval) fval[0]=0; SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
                     ASTNode *node = create_node(NODE_RETURN, "", fval);
                     node->line = kw.line; node->col = kw.col;
                     node->var_type = TYPE_STRING;
@@ -7146,7 +7146,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             lexer->current = saved;
             if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_RBRACE) {
                 lexer_next(lexer);
-                SNPRINTF_FULL(expr, "\"%s\"", next.value);
+                SNPRINTF_FULL(expr, (int){0}, "\"%s\"", next.value);
                 etype = TYPE_STRING;
                 ASTNode *node = create_node(NODE_RETURN, "", expr);
     node->line = kw.line; node->col = kw.col;
@@ -7165,7 +7165,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             lexer->current = saved;
             if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_RBRACE) {
                 lexer_next(lexer);
-                SNPRINTF_FULL(expr, "%s", (strcmp(btok.value, "true") == 0 || strcmp(btok.value, "t") == 0) ? "1" : "0");
+                SNPRINTF_FULL(expr, (int){0}, "%s", (strcmp(btok.value, "true") == 0 || strcmp(btok.value, "t") == 0) ? "1" : "0");
                 etype = TYPE_BOOL;
                 ASTNode *node = create_node(NODE_RETURN, "", expr);
                 node->line = kw.line; node->col = kw.col;
@@ -7186,7 +7186,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 lexer_next(lexer);
                 char *m = mangle_name_alloc(id.value);
                 const char *cname = symbol_table_get_cname(table, m);
-                SNPRINTF_FULL(expr, "%s", cname);
+                SNPRINTF_FULL(expr, (int){0}, "%s", cname);
                 if (expr[0]) {} /* growable */
                 VarType vtype2 = TYPE_STRING;
                 if (symbol_table_has(table, m)) vtype2 = symbol_table_get(table, m);
@@ -7197,7 +7197,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                    values of known types, prefer that type for inference/return. */
                 if (vtype2 == TYPE_ARRAY) {
                     etype = TYPE_ARRAY;
-                    SNPRINTF_FULL(expr, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", cname, cname, cname);
+                    SNPRINTF_FULL(expr, (int){0}, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", cname, cname, cname);
                     if ((g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                         FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
                         if (efi) {
@@ -7213,9 +7213,9 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 } else if ((vtype2 == TYPE_INT || vtype2 == TYPE_FLOAT || vtype2 == TYPE_BOOL) &&
                            (symbol_table_get_locked(table, m) || !symbol_table_is_param(table, m))) {
                     etype = vtype2;
-                    if (vtype2 == TYPE_INT) SNPRINTF_FULL(expr, "atoll(%s)", cname);
-                    else if (vtype2 == TYPE_FLOAT) SNPRINTF_FULL(expr, "atof(%s)", cname);
-                    else SNPRINTF_FULL(expr, "(%s[0]=='t'?1:0)", cname);
+                    if (vtype2 == TYPE_INT) SNPRINTF_FULL(expr, (int){0}, "atoll(%s)", cname);
+                    else if (vtype2 == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
+                    else SNPRINTF_FULL(expr, (int){0}, "(%s[0]=='t'?1:0)", cname);
                 } else {
                     /* Try param default type */
                     VarType pdt = TYPE_NULL;
@@ -7232,9 +7232,9 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     }
                     if (pdt == TYPE_INT || pdt == TYPE_FLOAT || pdt == TYPE_BOOL) {
                         etype = pdt;
-                        if (pdt == TYPE_INT) SNPRINTF_FULL(expr, "atoll(%s)", cname);
-                        else if (pdt == TYPE_FLOAT) SNPRINTF_FULL(expr, "atof(%s)", cname);
-                        else SNPRINTF_FULL(expr, "(%s[0]=='t'?1:0)", cname);
+                        if (pdt == TYPE_INT) SNPRINTF_FULL(expr, (int){0}, "atoll(%s)", cname);
+                        else if (pdt == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
+                        else SNPRINTF_FULL(expr, (int){0}, "(%s[0]=='t'?1:0)", cname);
                     } else {
                         etype = TYPE_STRING;
                     }
@@ -8100,7 +8100,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     }
                     STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
                     if (p < next_expr_cap) next_expr[p] = 0;
-                    SNPRINTF_FULL(cexpr, "%s", next_expr);
+                    SNPRINTF_FULL(cexpr, (int){0}, "%s", next_expr);
                 }
                 ASTNode *stmt = create_node(NODE_CALL, "", cexpr);
                 stmt->is_expr = 1;
@@ -8315,7 +8315,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 lexer_next(lexer);
                                 parse_object_literal(lexer, table, _tm, 0, 0);
                                 const char *_cn = symbol_table_get_cname(table, _tm);
-                                SNPRINTF_FULL(arg_expr, "%s", _cn);
+                                SNPRINTF_FULL(arg_expr, (int){0}, "%s", _cn);
                                 arg_type = TYPE_OBJECT;
                                 free(_tm);
                             } else {
@@ -8883,7 +8883,7 @@ Program *parse(Lexer *lexer, ErrorState *errors) {
 VarType parse_expression_from_string(const char *expr, SymbolTable *table,
                                      char **out, int *out_cap) {
     char *buf = (char*)malloc(256); if(buf) buf[0]=0;
-    SNPRINTF_FULL(buf, "%s\n", expr);
+    SNPRINTF_FULL(buf, (int){0}, "%s\n", expr);
     int cap = (out_cap && *out_cap > 0) ? *out_cap : 256;
     if (!out || !*out) { cap = 256; if (out) *out = (char*)malloc(cap); }
     if (!out || !*out) { free(buf); return TYPE_INT; }

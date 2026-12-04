@@ -1,6 +1,6 @@
 #include "parser_internal.h"
 
-#define SNPRINTF_FULL(buf,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ size_t _sn=strlen(_sf)+1; if(_sn<256){ char *_sg=(char*)realloc(_sf,256); if(_sg){_sf=_sg;} } free(buf); buf=_sf; } }while(0)
+#define SNPRINTF_FULL(buf,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(buf); buf=_sf; (cap)=(int)strlen(_sf)+1; } else { (cap)=(buf)?(int)strlen(buf)+1:0; } }while(0)
 #define EXPR_APPEND(buf,cap,pos,...) do{ int _sa_n; for(;;){ _sa_n=snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); if(_sa_n<0){(buf)[pos]=0;break;} if(_sa_n>=(cap)-(pos)){int _sa_nc=(cap)*2; if(_sa_nc<(pos)+_sa_n+1)_sa_nc=(pos)+_sa_n+1; char*_sa_nb=(char*)realloc((buf),_sa_nc); if(!_sa_nb)break; (buf)=_sa_nb; (cap)=_sa_nc; continue;} (pos)+=_sa_n; break;} }while(0)
 
 #define BUF_SET(bufp,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(*(bufp)); *(bufp)=_sf; *(cap)=(int)strlen(_sf)+1; } }while(0)
@@ -104,7 +104,7 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
             const char *_ocname = symbol_table_get_cname(table, _tmpm);
             char *val = (char*)malloc(256);
             if (!val) { free(_tmpm); continue; }
-            SNPRINTF_FULL(val, "%c%s", '\x01', _ocname);
+            SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', _ocname);
             VarType this_elem_type = TYPE_OBJECT;
             free(_tmpm);
             /* fall through to append logic below by jumping past simple/expression parsing */
@@ -156,22 +156,22 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
         if (simple_single) {
             lexer_next(lexer);
             if (t1.type == TOKEN_CHAR) {
-                SNPRINTF_FULL(val, "'%s'", t1.value);
+                SNPRINTF_FULL(val, (int){0}, "'%s'", t1.value);
                 this_elem_type = TYPE_CHAR;
             } else if (t1.type == TOKEN_INT_LIT) {
-                SNPRINTF_FULL(val, "%s", t1.value);
+                SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
                 this_elem_type = TYPE_INT;
             } else if (t1.type == TOKEN_FLOAT_LIT) {
-                SNPRINTF_FULL(val, "%s", t1.value);
+                SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
                 this_elem_type = TYPE_FLOAT;
             } else if (t1.type == TOKEN_STRING) {
-                SNPRINTF_FULL(val, "%s", t1.value);
+                SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
                 this_elem_type = TYPE_STRING;
             } else if (t1.type == TOKEN_IDENT && is_bool_value(t1.value)) {
                 if (strcmp(t1.value, "true") == 0 || strcmp(t1.value, "t") == 0)
-                    SNPRINTF_FULL(val, "true");
+                    SNPRINTF_FULL(val, (int){0}, "true");
                 else
-                    SNPRINTF_FULL(val, "false");
+                    SNPRINTF_FULL(val, (int){0}, "false");
                 this_elem_type = TYPE_BOOL;
             } else if (t1.type == TOKEN_IDENT && is_type_keyword(t1.value)) {
                 /* Type-schema element: [int, float, string, bool, char, obj] */
@@ -192,7 +192,7 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                     const char *symn = symbol_table_has(table, m) ? m : t1.value;
                     const char *cname = symbol_table_get_cname(table, symn);
                     VarType _vt = symbol_table_get(table, symn);
-                    SNPRINTF_FULL(val, "%c%s", '\x01', cname);
+                    SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', cname);
                     if (_vt == TYPE_OBJECT) this_elem_type = TYPE_OBJECT;
                     else if (_vt == TYPE_ARRAY) this_elem_type = TYPE_ARRAY;
                     else this_elem_type = TYPE_NULL;
@@ -203,7 +203,7 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 }
                 free(m);
             } else {
-                SNPRINTF_FULL(val, "%s", t1.value);
+                SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
                 this_elem_type = TYPE_NULL;
             }
         } else {
@@ -217,23 +217,23 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 size_t elen = strlen(expr);
                 if (elen >= 2 && expr[elen-1] == '"') {
                     expr[elen-1] = '\0';
-                    SNPRINTF_FULL(val, "%s", expr + 1);
+                    SNPRINTF_FULL(val, (int){0}, "%s", expr + 1);
                 } else {
-                    SNPRINTF_FULL(val, "%c%s", '\x01', expr);
+                    SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', expr);
                 }
                 this_elem_type = TYPE_STRING;
             } else if (etype == TYPE_STRING || etype == TYPE_OBJECT || etype == TYPE_ARRAY || etype == TYPE_CHAR) {
-                SNPRINTF_FULL(val, "%c%s", '\x01', expr);
+                SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', expr);
                 this_elem_type = TYPE_STRING;
             } else if (etype == TYPE_BOOL) {
                 char *wrapped = _ltng_cfmt("((%s)?\"true\":\"false\")", expr);
-                if (wrapped) { SNPRINTF_FULL(val, "%c%s", '\x01', wrapped); free(wrapped); }
+                if (wrapped) { SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', wrapped); free(wrapped); }
                 this_elem_type = TYPE_BOOL;
             } else {
                 char *wrapped = (etype == TYPE_FLOAT)
                     ? _ltng_cfmt("_ltng_ad((double)(%s))", expr)
                     : _ltng_cfmt("_ltng_ad((double)(long long)(%s))", expr);
-                if (wrapped) { SNPRINTF_FULL(val, "%c%s", '\x01', wrapped); free(wrapped); }
+                if (wrapped) { SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', wrapped); free(wrapped); }
                 this_elem_type = (etype == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
             }
             free(expr);
@@ -1043,7 +1043,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (!need_truthy) { /* nothing */ }
                         else if (cond_type == TYPE_STRING || cond_type == TYPE_CHAR || cond_type == TYPE_OBJECT || cond_type == TYPE_NULL) {
                             char *wrapped = _ltng_cfmt("_ltng_str_truthy(%s)", cond_buf);
-                            if (wrapped) { SNPRINTF_FULL(cond_buf, "%s", wrapped); free(wrapped); }
+                            if (wrapped) { SNPRINTF_FULL(cond_buf, (int){0}, "%s", wrapped); free(wrapped); }
                         }
                     }
 
@@ -1111,8 +1111,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if (symbol_table_has(table, mangled_v)) cname_v = symbol_table_get_cname(table, mangled_v);
                                         else if (symbol_table_has(table, vname)) cname_v = symbol_table_get_cname(table, vname);
                                         if (!cname_v) cname_v = mangled_v;
-                                        if (bi == 0) { SNPRINTF_FULL(true_buf, "%s", cname_v); bufs[0]=true_buf; }
-                                        else { SNPRINTF_FULL(false_buf, "%s", cname_v); bufs[1]=false_buf; }
+                                        if (bi == 0) { SNPRINTF_FULL(true_buf, (int){0}, "%s", cname_v); bufs[0]=true_buf; }
+                                        else { SNPRINTF_FULL(false_buf, (int){0}, "%s", cname_v); bufs[1]=false_buf; }
                                         *types[bi] = TYPE_STRING; /* treat as dynamic/string */
                                     }
                                     free(mangled_v);
