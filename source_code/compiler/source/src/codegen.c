@@ -3132,9 +3132,11 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "    if (!target) target = \"\";\n");
     fprintf(out, "    char *_tname_buf = _ltng_ds_new(target);\n");
     fprintf(out, "    char *_tname = _tname_buf;\n");
-    fprintf(out, "    const char *_caps[8] = {\"\",\"\",\"\",\"\",\"\",\"\",\"\"}; int _ncaps = 0;\n");
+    fprintf(out, "    int _caps_cap = 8; const char **_caps = (const char**)malloc(sizeof(const char*)*(size_t)_caps_cap); int _ncaps = 0;\n");
+    fprintf(out, "    if (!_caps) { free(_tname_buf); free(_argv); _ltng_throw_value(\"Error\", \"Out of memory in indirect call\", _ltng_cl, _ltng_cc); return _ltng_ds_new(\"\"); }\n");
+    fprintf(out, "    for (int _ci=0; _ci<_caps_cap; _ci++) _caps[_ci] = \"\";\n");
     fprintf(out, "    char *_sep = strchr(_tname, 1);\n");
-    fprintf(out, "    if (_sep) { *_sep = 0; char *_p = _sep + 1; while (_p && *_p && _ncaps < 8) { char *_n = strchr(_p, 1); if (_n) { *_n = 0; _caps[_ncaps++] = _p; _p = _n + 1; } else { _caps[_ncaps++] = _p; break; } } }\n");
+    fprintf(out, "    if (_sep) { *_sep = 0; char *_p = _sep + 1; while (_p && *_p) { if (_ncaps >= _caps_cap) { int _nc=_caps_cap*2; const char **_tmp=(const char**)realloc(_caps,sizeof(const char*)*(size_t)_nc); if(!_tmp) break; _caps=_tmp; _caps_cap=_nc; for(int _fi=_ncaps;_fi<_caps_cap;_fi++) _caps[_fi]=\"\"; } char *_n = strchr(_p, 1); if (_n) { *_n = 0; _caps[_ncaps++] = _p; _p = _n + 1; } else { _caps[_ncaps++] = _p; break; } } }\n");
     if (program->functions) {
         int fncount_d = 0; for (ASTNode *fn = program->functions; fn; fn = fn->next) fncount_d++;
         ASTNode **fns_d = (ASTNode**)malloc(sizeof(ASTNode*) * (fncount_d > 0 ? fncount_d : 1));
@@ -3148,7 +3150,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
                 fprintf(out, "        int __rn = argc - %d; if (__rn < 0) __rn = 0;\n", pc);
                 fprintf(out, "        const char **__rv = (const char**)malloc(sizeof(const char*) * ((size_t)__rn > 0 ? (size_t)__rn : 1));\n");
-                fprintf(out, "        if (!__rv) { free(_tname_buf); free(_argv); _ltng_throw_value(\"Error\", \"Out of memory in indirect call\", _ltng_cl, _ltng_cc); return _ltng_ds_new(\"\"); }\n");
+                fprintf(out, "        if (!__rv) { free(_tname_buf); free(_argv); free(_caps); _ltng_throw_value(\"Error\", \"Out of memory in indirect call\", _ltng_cl, _ltng_cc); return _ltng_ds_new(\"\"); }\n");
                 fprintf(out, "        for (int __i = 0; __i < __rn; __i++) __rv[__i] = _argv[%d + __i];\n", pc);
                 if (_ret_arr)
                     fprintf(out, "        char *_ir = _ltng_ah_box(%s(NULL, _ltng_cl, _ltng_cc", fn->name);
@@ -3166,7 +3168,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, ", __rn, (const char**)__rv));\n");
                 else
                     fprintf(out, ", __rn, (const char**)__rv);\n");
-                fprintf(out, "        free(__rv); free(_tname_buf); free(_argv); return _ir;\n");
+                fprintf(out, "        free(__rv); free(_tname_buf); free(_argv); free(_caps); return _ir;\n");
                 fprintf(out, "    }\n");
             } else {
                 fprintf(out, "    if (strcmp(_tname, \"%s\") == 0) {\n", fn->name);
@@ -3186,13 +3188,13 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "));\n");
                 else
                     fprintf(out, ");\n");
-                fprintf(out, "        free(_tname_buf); free(_argv); return _ir;\n");
+                fprintf(out, "        free(_tname_buf); free(_argv); free(_caps); return _ir;\n");
                 fprintf(out, "    }\n");
             }
         }
         free(fns_d);
     }
-    fprintf(out, "    free(_tname_buf); free(_argv);\n");
+    fprintf(out, "    free(_tname_buf); free(_argv); free(_caps);\n");
     fprintf(out, "    _ltng_throw_value(\"Error\", \"Unknown function in indirect call\", _ltng_cl, _ltng_cc);\n");
     fprintf(out, "    return _ltng_ds_new(\"\");\n");
     fprintf(out, "}\n\n");

@@ -1759,15 +1759,19 @@ static int provably_incompatible_array_elem(VarType arr_et, int allowed_types, i
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '"') {
             const char *q = p + 1;
-            char buf[128]; int bi = 0;
-            while (*q && *q != '"' && bi < 127) { buf[bi++] = *q++; }
+            size_t _bl = strlen(q);
+            char *buf = (char*)malloc(_bl + 1); int bi = 0;
+            if (!buf) return 1;
+            while (*q && *q != '"') { buf[bi++] = *q++; }
             buf[bi] = 0;
             if (arr_et == TYPE_BOOL) {
-                if (strcmp(buf,"true")==0||strcmp(buf,"false")==0||strcmp(buf,"t")==0||strcmp(buf,"f")==0||strcmp(buf,"1")==0||strcmp(buf,"0")==0||strcmp(buf,"")==0) return 0;
-                return 1;
+                int _isbool = (strcmp(buf,"true")==0||strcmp(buf,"false")==0||strcmp(buf,"t")==0||strcmp(buf,"f")==0||strcmp(buf,"1")==0||strcmp(buf,"0")==0||strcmp(buf,"")==0);
+                free(buf);
+                return _isbool ? 0 : 1;
             }
             char *endp = NULL; strtod(buf, &endp);
-            if (endp && endp != buf) { while (*endp == ' ' || *endp == '\t') endp++; if (*endp == 0) return 0; }
+            if (endp && endp != buf) { while (*endp == ' ' || *endp == '\t') endp++; if (*endp == 0) { free(buf); return 0; } }
+            free(buf);
             return 1;
         }
     }

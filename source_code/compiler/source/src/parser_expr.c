@@ -3377,7 +3377,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             int _final_cap = 4096;
                             int _chain_err = 0; int _chain_step = 0;
                             Token _cm = _mn;
-                            #define _AL_APP(buf,cap,pos,...) do { char _ab[4096]; int _an=snprintf(_ab,sizeof(_ab),__VA_ARGS__); if((pos)+_an+1 >= (cap)){ int _nc=(cap)*2; if(_nc<(pos)+_an+1)_nc=(pos)+_an+1; char *_nb=realloc((buf),_nc); if(_nb){(buf)=_nb;(cap)=_nc;} } memcpy((buf)+(pos),_ab,_an); (pos)+=_an; (buf)[pos]=0; } while(0)
+                            #define _AL_APP(buf,cap,pos,...) do{ int _an=snprintf(NULL,0,__VA_ARGS__); if(_an>=0){ if((pos)+_an+1>=(cap)){ int _nc=(cap)*2; if(_nc<(pos)+_an+1)_nc=(pos)+_an+1; char *_nb=(char*)realloc((buf),_nc); if(_nb){(buf)=_nb;(cap)=_nc;} } if((pos)+_an+1<(cap)){ snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); (pos)+=_an; } } }while(0)
                             #define _AL_SET(buf,cap,...) do { int _sn=snprintf(NULL,0,__VA_ARGS__); if(_sn+1>(*(cap))){ char*_nb=realloc(*(buf),_sn+1); if(_nb){*(buf)=_nb;*(cap)=_sn+1;} } snprintf(*(buf),*(cap),__VA_ARGS__); } while(0)
                             for (;;) {
                                 _chain_step++;
