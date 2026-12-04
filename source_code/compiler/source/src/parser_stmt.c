@@ -3458,11 +3458,11 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         /* Expect '=' or a compound assignment operator, or .field for object element */
         Token eq = lexer_next(lexer);
         char compound_op = 0;
-        char _field_set_name[128] = "";
+        const char *_field_set_name = "";
         int _is_field_set = 0;
         if (eq.type == TOKEN_DOT) {
             Token fn_tok = lexer_next(lexer);
-            if (token_is_name(fn_tok)) { strncpy(_field_set_name, fn_tok.value, 127); _field_set_name[127]=0; }
+            if (token_is_name(fn_tok) && fn_tok.value) { _field_set_name = fn_tok.value; }
             _is_field_set = 1;
             eq = lexer_next(lexer);
         }

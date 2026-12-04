@@ -2839,14 +2839,13 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     Token _dot_after = lexer_peek(lexer);
                                     int _is_obj_field = (_dot_after.type == TOKEN_DOT);
                                     /* Check for UDM method call on array element: arr[i].method(...) */
-                                    int _is_obj_method = 0; char _omname[128] = "";
+                                    int _is_obj_method = 0;
                                     if (_is_obj_field && lexer->current + 2 < lexer->count) {
                                         Token _mt = lexer->tokens[lexer->current + 1];
                                         Token _mp = lexer->tokens[lexer->current + 2];
                                         if ((_mt.type == TOKEN_IDENT || token_is_name(_mt)) && _mp.type == TOKEN_LPAREN &&
                                             is_function_name_scoped(table, _mt.value)) {
                                             _is_obj_method = 1;
-                                            strncpy(_omname, _mt.value, 127); _omname[127]=0;
                                         }
                                     }
                                     if (_is_obj_method) {
@@ -2911,8 +2910,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     if (_is_obj_field) {
                                         lexer_next(lexer); /* consume . */
                                         Token _fld = lexer_peek(lexer);
-                                        char _fldname[128] = "";
-                                        if (_fld.type == TOKEN_IDENT) { strncpy(_fldname, _fld.value, 127); _fldname[127]=0; lexer_next(lexer); }
+                                        const char *_fldname = "";
+                                        if (_fld.type == TOKEN_IDENT) { _fldname = _fld.value ? _fld.value : ""; lexer_next(lexer); }
                                         int _is_arr_method = 0;
                                         if ((_fld.type == TOKEN_IDENT || token_is_name(_fld)) && lexer_peek(lexer).type == TOKEN_LPAREN &&
                                             (strcmp(_fldname,"copy")==0||strcmp(_fldname,"slice")==0||strcmp(_fldname,"push")==0||strcmp(_fldname,"pop")==0||strcmp(_fldname,"insert")==0||strcmp(_fldname,"remove")==0||strcmp(_fldname,"sort")==0||strcmp(_fldname,"reverse")==0||strcmp(_fldname,"contains")==0||strcmp(_fldname,"indexof")==0))
@@ -3020,12 +3019,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         CE_SNPRINTF_ADD("if (__ii%d >= 0) _ltng_ds_set(&__cur, _ltng_arr_get(__ah%d->d, __ah%d->len, __ii%d)); } ", d, d, d, d);
                                     }
                                     Token _dot_after2 = lexer_peek(lexer);
-                                    int _mut_method = 0; char _mmname[128] = "";
+                                    int _mut_method = 0; const char *_mmname = "";
                                     if (_dot_after2.type == TOKEN_DOT && lexer->current+1 < lexer->count) {
                                         Token _mt2 = lexer->tokens[lexer->current+1];
                                         Token _mp2 = (lexer->current+2 < lexer->count) ? lexer->tokens[lexer->current+2] : _mt2;
                                         if (_mt2.type==TOKEN_IDENT||token_is_name(_mt2)) {
-                                            strncpy(_mmname, _mt2.value, 127); _mmname[127]=0;
+                                            _mmname = _mt2.value ? _mt2.value : "";
                                             if (_mp2.type==TOKEN_LPAREN && (strcmp(_mmname,"push")==0||strcmp(_mmname,"pop")==0||strcmp(_mmname,"insert")==0||strcmp(_mmname,"remove")==0||strcmp(_mmname,"sort")==0||strcmp(_mmname,"reverse")==0||strcmp(_mmname,"contains")==0||strcmp(_mmname,"indexof")==0||strcmp(_mmname,"copy")==0||strcmp(_mmname,"slice")==0))
                                                 _mut_method = 1;
                                             else if (strcmp(_mmname,"length")==0 && _mp2.type!=TOKEN_LPAREN)
@@ -3107,8 +3106,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     } else if (_dot_after2.type == TOKEN_DOT) {
                                         lexer_next(lexer);
                                         Token _fld2 = lexer_peek(lexer);
-                                        char _fldname2[128] = "";
-                                        if (_fld2.type == TOKEN_IDENT) { strncpy(_fldname2, _fld2.value, 127); _fldname2[127]=0; lexer_next(lexer); }
+                                        const char *_fldname2 = "";
+                                        if (_fld2.type == TOKEN_IDENT) { _fldname2 = _fld2.value ? _fld2.value : ""; lexer_next(lexer); }
                                         CE_SNPRINTF_ADD("char *__r = _ltng_objh_unbox(__cur) ? _ltng_objh_field(__cur,\"%s\") : _ltng_str(__cur?__cur:\"\"); free(__cur); __r; })", _fldname2);
                                         result_type = TYPE_STRING;
                                         array_access_used = 1;
@@ -3169,8 +3168,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (_dot_after2.type == TOKEN_DOT) {
                                     lexer_next(lexer);
                                     Token _fld2 = lexer_peek(lexer);
-                                    char _fldname2[128] = "";
-                                    if (_fld2.type == TOKEN_IDENT) { strncpy(_fldname2, _fld2.value, 127); _fldname2[127]=0; lexer_next(lexer); }
+                                    const char *_fldname2 = "";
+                                    if (_fld2.type == TOKEN_IDENT) { _fldname2 = _fld2.value ? _fld2.value : ""; lexer_next(lexer); }
                                     if (lexer_peek(lexer).type == TOKEN_LPAREN && is_function_name_scoped(table, _fldname2)) {
                                         /* UDM method call on dynamic objh element */
                                         lexer_next(lexer); /* ( */
@@ -3224,7 +3223,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (_dafter.type == TOKEN_DOT) {
                                     lexer_next(lexer);
                                     Token _fld2 = lexer_peek(lexer);
-                                    char _fn2[128]=""; if(_fld2.type==TOKEN_IDENT){strncpy(_fn2,_fld2.value,127);_fn2[127]=0;lexer_next(lexer);} 
+                                    const char *_fn2=""; if(_fld2.type==TOKEN_IDENT){_fn2 = _fld2.value ? _fld2.value : ""; lexer_next(lexer);} 
                                     CE_SNPRINTF_ADD("char *__r=_ltng_objh_unbox(__cur)?_ltng_objh_field(__cur,\"%s\"):_ltng_str(__cur?__cur:\"\"); free(__cur); _ltng_arena_push(__r); })", _fn2);
                                 } else {
                                     CE_SNPRINTF_ADD("_ltng_arena_push(__cur); })");
