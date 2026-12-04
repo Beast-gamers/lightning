@@ -2262,12 +2262,12 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             int _ret_arr = (g_codegen_current_fn && g_codegen_current_fn->return_type == TYPE_ARRAY);
             if (g_cleanup_count > 0) {
                 pad(out, indent); fprintf(out, "{\n");
-                if (_ret_arr)
+                if (_ret_arr) {
                     pad(out, indent + 1), fprintf(out, "_ltng_ah *_ltng_rv = NULL;\n");
-                else
+                } else {
                     pad(out, indent + 1), fprintf(out, "char *_ltng_rv = _ltng_ds_new(\"\");\n");
                     pad(out, indent + 1), fprintf(out, "_ltng_locals_track(_ltng_rv);\n");
-                if (g_codegen_current_fn) emit_obj_return_staging(out, g_codegen_current_fn, node, indent + 1);
+                }
                 emit_return_value(out, node, "_ltng_rv", indent + 1);
                 emit_cleanup_unwind(out, table, indent + 1, 0);
                 if (g_codegen_in_function) {

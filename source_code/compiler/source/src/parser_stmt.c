@@ -1963,42 +1963,6 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
 }
 
 
-/* Heuristic lookahead: will this var be set to an array later in same scope? */
-static int var_set_to_array_later(Lexer *lexer, SymbolTable *table, const char *name) {
-    int depth = 0;
-    int i = lexer->current;
-    while (i < lexer->count) {
-        Token t = lexer->tokens[i];
-        if (t.type == TOKEN_LBRACE) { depth++; i++; continue; }
-        if (t.type == TOKEN_RBRACE) { if (depth == 0) break; depth--; i++; continue; }
-        if (depth == 0 && t.type == TOKEN_SET) {
-            Token n = (i+1 < lexer->count) ? lexer->tokens[i+1] : t;
-            Token eq = (i+2 < lexer->count) ? lexer->tokens[i+2] : t;
-            if (n.type == TOKEN_IDENT && strcmp(n.value, name) == 0 && eq.type == TOKEN_EQUALS) {
-                Token rhs = (i+3 < lexer->count) ? lexer->tokens[i+3] : t;
-                if (rhs.type == TOKEN_LBRACKET) return 1; /* [ ... ] */
-                if (rhs.type == TOKEN_IDENT) {
-                    char *rm = mangle_name_alloc(rhs.value);
-                    if (symbol_table_has(table, rm) && symbol_table_get(table, rm) == TYPE_ARRAY) {
-                        Token after = (i+4 < lexer->count) ? lexer->tokens[i+4] : t;
-                        if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_DOT || after.type == TOKEN_LBRACKET) { free(rm); return 1; }
-                    }
-                    /* arr[i] on jagged array */
-                    if (symbol_table_has(table, rm) && symbol_table_get(table, rm) == TYPE_ARRAY) {
-                        Token after = (i+4 < lexer->count) ? lexer->tokens[i+4] : t;
-                        if (after.type == TOKEN_LBRACKET) {
-                            VarType et = symbol_table_get_array_elem_type(table, rm);
-                            if (et == TYPE_ARRAY) { free(rm); return 1; }
-                        }
-                    }
-                    free(rm);
-                }
-            }
-        }
-        i++;
-    }
-    return 0;
-}
 
 void parse_let(Lexer *lexer, SymbolTable *table) {
     Token let_tok = lexer_next(lexer);
@@ -3815,7 +3779,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         Token eq = lexer_next(lexer);
                         if (eq.type != TOKEN_EQUALS && eq.type != TOKEN_TO) {
                             error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in set");
-                            for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(fv); free(rm); return;
+                            for(int i=0;i<ic;i++) free(iexprs[i]);
+                            free(iexprs); free(fv); free(rm); return;
                         }
                         char *rhs = (char*)malloc(65536); if(rhs)rhs[0]=0;
                         VarType rtype = collect_expression(lexer,table,&rhs,&(int){65536},0,0,NULL,NULL,NULL,NULL);
@@ -3828,7 +3793,8 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++) __ah->d[__j]=_ltng_ds_new(\"\"); __ah->len=__idx+1; } _ltng_arr_set_elem(__ah->d,__idx,__v); free(__v); } } \"\"; })");
                         #undef OFAS
                         ASTNode *sn = create_node(NODE_CALL, "", ce); sn->is_expr=1; emit(sn);
-                        for(int i=0;i<ic;i++) free(iexprs[i]); free(iexprs); free(rhs); free(fv); free(rm);
+                        for(int i=0;i<ic;i++) free(iexprs[i]);
+                        free(iexprs); free(rhs); free(fv); free(rm);
                         return;
                     } else if (lexer_peek(lexer).type == TOKEN_EQUALS || lexer_peek(lexer).type == TOKEN_TO) {
                         /* set x.a = <array expr> */
@@ -8629,7 +8595,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
     }
     if (token.type == TOKEN_IDENT) {
         int saved2 = lexer->current;
-        Token t = lexer_next(lexer);
+        lexer_next(lexer);
         Token t2 = lexer_peek(lexer);
         if (t2.type == TOKEN_LBRACKET) {
             /* Parse indexed expression like a[1].push(3) as statement */
