@@ -85,119 +85,22 @@ Generated runtime in `codegen.c` emits fixed frame arrays; push silently no-ops 
 
 ## Status summary (current)
 
-- **Done (confirmed in code):** Token.value / ASTNode.name,value / scope vars+funcs / lexer token array / error state are dynamic (heap-owned/growable). E1/E2 done. E3 done for compiler buffer floors/patterns: SNPRINTF_FULL cap-aware with no 256 floor, all `&(int){256}` collect/call cap sites removed from parser_stmt/parser_expr, 65536 floors removed, dynamic _elem_expr/append_resolved_text/resolve_typeof_interpolation, indirect-call argv/rv/caps dynamic, _AL_APP dynamic, strict toint/tofloat dynamic, fixed name/field scratch truncations removed where found.
-- **Small/semantic fixed sizes left (non-user-data):** generated `_ltng_str_truthy` uses fixed 8-byte token normalize buffer (sufficient for true/false/0/1/f/t semantics), `tmp[2]` char conversion buffers, counter-name snprintf buffers (`__obj_%d` etc.). 
-- **Still to audit/fix if found:** any remaining generated-C fixed-size user-data buffers and any remaining compiler-side fixed-capacity collection/struct limits not yet encountered by tests.
+### Resolved (confirmed in code)
+- **Token/AST/scope/lexer/errors are dynamic:** `Token.value` and `ASTNode.name/value` are heap-owned `char*`; lexer token array grows dynamically; `Scope.vars` and `Scope.funcs` are growable; `ErrorState` errors/messages/source lines are dynamic.
+- **E1 (done):** fixed compiler-side mangled-name/error-message truncation spots removed (`_en` dynamic, generated strict `toint/tofloat` error messages dynamic via `_ltng_ds_fmt`, interpolated string/identifier chunks dynamic). `_AL_APP` 4096 fixed scratch/truncation replaced with dynamic snprintf-sized append.
+- **E2 (done):** generated runtime frame-depth stacks (locals/arena/cap/at) are growable (no fixed 256 frame arrays).
+- **E3 (done/practical):** removed 65536 min-floor patterns in compiler helpers; `BUF_SET` no floor; `SNPRINTF_FULL` is cap-aware `(buf,cap,...)`, updates cap on every write, and has no 256 floor (shared STMT_APPEND buffers pass real caps; non-shared use compound-literal caps). All `&(int){256}` collect-expression/sole-call cap literals removed from `parser_stmt.c`/`parser_expr.c`. `append_resolved_text`/`resolve_typeof_interpolation` grow dynamically; `_elem_expr` builds dynamically; `fr_cname2` no unnecessary 65536 calloc.
+- **Generated-runtime fixed-size limits removed:** indirect-call `_argv[64]`/`__rv[64]` dynamic (argc-sized); indirect-call capture unpacking `_caps[8]`/`_ncaps < 8` dynamic; strict toint/tofloat error buffer dynamic; truthy parsing buffer dynamic.
+- **Parser fixed name/field scratch removed where found:** fixed field/method-name char[128] scratch replaced by token-pointer refs; numeric-string compatibility check `buf[128]` made dynamic.
 
-## Phased implementation plan
+### Remaining (real, but small/semantic or non-user-data)
+- `codegen.c` generated `_ltng_strict_tochar`: `tmp[2]` (single-char buffer by definition; not a truncation limit).
+- Counter/temp-name `snprintf` buffers sized for int IDs (e.g. `_tn[64]`, `_tmpn[64]`, `_cmn[64]`) — bounded by integer text width, not user-controlled data.
+- `parser_expr.c` `l5[6]` boolean-literal normalize for the literal token `"false"` check (semantic fixed size, not user-data truncation).
+- Generated throw formatting `char _ltng_tm[64]` for int/float-to-string in throw-value path (sufficient for `%lld`/`%g`; low-risk).
 
-### Phase 0 — Baseline and safety net (prerequisite for each phase)
+### Not limits (growable initial capacities / by design)
+- Many `256/4096/64` values in compiler source are **initial** capacities for buffers that grow (e.g. malloc(256)+cap vars, vcap doubling, lexer token/string buffers that realloc, compiler_err buffer realloc path). These are not fixed limits.
 
-- Keep a clean baseline and run full tests before/after each chunk.
-- Add/retain targeted stress cases for large inputs (long strings, long identifiers, deep/large expressions, many params/fields/captures, long traces/messages where feasible).
-- Capture current warning hotspots (`snprintf` truncation, unused helpers) but prioritize correctness.
-
-**Validation:** `bash development/tests/run_tests.sh` (must remain green).
-
-### Phase 1 — Replace pervasive stack scratch buffers with growable heap buffers
-
-**Objective:** Remove truncation/stack-pressure risks in parser/codegen without changing public struct layouts yet.
-
-**Steps:**
-1. Introduce small internal dynamic buffer/string-builder utilities (or reusable growable char buffer helpers) for compiler-side temporary construction in `parser.c`/`codegen.c` (and `ir.c` if needed).
-2. Refactor high-risk formatting paths that build large expressions/strings into fixed buffers:
-   - Expression collection/assembly, interpolation expansion, conversion/call argument emission strings, concatenated C fragments.
-   - Replace repeated `char buf[MAX_STRING_LEN]` / `snprintf(buf, sizeof(buf), ...)` patterns with growable buffers where output length is unbounded.
-3. Convert fixed arrays used as temporary argument/name lists where counts can exceed assumptions.
-4. Re-run tests after each logical substep.
-
-**Benefits:** Reduces recurrence quickly, lowers stack-overflow risk, prepares for dynamic struct fields.
-
-**Risks:** Lifetime/ownership bugs for temporary strings passed across functions.
-
-### Phase 2 — Make token text storage dynamic (`Token.value`)
-
-**Objective:** Remove fixed-size token value/lexeme storage limit.
-
-**Steps:**
-1. Change `Token.value` from fixed array to heap-owned pointer (or length+pointer) in `ltng.h`.
-2. Update lexer allocation/initialization/free paths (`lexer.c`): allocate/resize per token text, ensure `lexer_free` releases token strings, define clear ownership semantics.
-3. Audit and update token-copy behavior:
-   - `lexer_peek/lexer_next` return-by-value creates shallow copies; decide and enforce policy (shared/read-only borrows vs deep-clone helpers where mutation/independent lifetime is needed).
-   - Fix temp-lexer/token duplication sites (e.g. default-arg evaluation and any synthetic token construction) to avoid double-free/leaks.
-4. Replace all `token.value[...]` fixed-buffer assumptions and unsafe indexing with null-safe access.
-5. Rebuild and run targeted lexer/parser cases, then full suite.
-
-**Risks:** Double-free/use-after-free due to aliased token values; regressions in parser code that mutates token buffers.
-
-### Phase 3 — Make AST and symbol/identifier storage dynamic
-
-**Objective:** Remove fixed string capacities in AST/symbol/object/function metadata.
-
-**Steps:**
-1. Convert `ASTNode` string fields (`name`, `value`, `for_*`, `array_index`, `variadic_name`, `return_obj_base`, `captures` names, etc.) to dynamic strings/pointers with consistent init/free helpers.
-2. Update AST node creation/cloning/freeing (`parser.c` `create_node`/related helpers, `codegen_free` / AST teardown paths) to allocate/copy/release owned strings.
-3. Convert `VarEntry`/`ObjField`/`ObjSchema`/`FuncBind` identifier/value fields to dynamic storage; update symbol/object registration, lookup, copying, and emission code.
-4. Replace `sizeof(field)`-based formatting and truncating copies with dynamic-safe writes.
-5. Run tests after each struct family migration.
-
-**Risks:** Widespread mechanical changes; missing frees/leaks; incorrect copies when nodes/schemas are duplicated.
-
-### Phase 4 — Remove fixed collection/capacity limits
-
-**Objective:** Eliminate hard caps on counts (not just string lengths).
-
-**Steps:**
-1. **Object fields**: make `ObjSchema.fields` growable (dynamic array + count/cap), remove `MAX_OBJ_FIELDS` checks/limits and fixed copies.
-2. **Function bindings / scope-local function metadata**: make `Scope.funcs` growable; remove `MAX_FUNCBINDS`.
-3. **Captures**: replace fixed `captures[8][...]` with dynamic capture list/count/cap (and dynamic names) in AST/function metadata and closure emission paths.
-4. **Parameters/arguments/signatures/overloads/call-site registries**: audit and convert fixed-size registries/tables in parser/codegen (param arrays, overload/signature storage, call-arg tracking, temp vectors) to growable structures.
-5. **IR structures** (if any fixed arrays remain in `ir.c`) aligned with parser/codegen dynamic forms.
-6. Add stress tests for many params/fields/captures/overloads/args and validate.
-
-**Risks:** ABI/shape assumptions in codegen (loops, indexing, emitted argument/capture marshaling), performance regressions.
-
-### Phase 5 — Make generated runtime limits dynamic
-
-**Objective:** Remove user-visible truncation in emitted program runtime (not only compiler internals).
-
-**Steps:**
-1. Convert emitted exception state fields to dynamic strings/growable buffers:
-   - exception type/message/value/trace/function name
-   - stack-trace construction/appending helpers (replace bounded `snprintf`/fixed arrays)
-2. Make function-call trace stack growable (replace `LTNG_FN_MAX` fixed arrays) or support dynamic expansion while preserving push/pop semantics.
-3. Audit emitted helper temporaries/formatting paths for bounded buffers that can truncate user-visible results (beyond values already made dynamic).
-4. Regenerate/compile representative programs and run full suite.
-
-**Risks:** Generated C complexity, memory management correctness in runtime helpers, behavior differences in trace formatting/truncation.
-
-### Phase 6 — Cleanup, constants, and enforcement
-
-**Steps:**
-1. Remove or repurpose obsolete `MAX_*` macros once no longer authoritative; keep only intentional, documented limits (if any remain).
-2. Replace remaining bounded `snprintf`/fixed-buffer patterns with dynamic-safe equivalents where lengths are unbounded.
-3. Address or triage format-truncation/related warnings introduced or left by refactors.
-4. Update docs/changelog/status to reflect which limits are dynamic and any intentional remaining constraints.
-
-## Testing and validation strategy
-
-- **Per-change targeted checks**: compile/run the specific feature areas touched (strings, functions/closures, objects/params, arrays, exceptions/traces, reads, large expressions).
-- **Regression suite**: `bash development/tests/run_tests.sh` after each phase/substantial substep.
-- **Stress/regression additions** (recommended):
-  - Very long string literals and runtime string results (concat/repeat/interpolation)
-  - Very long identifiers (if language allows) and long member/field names
-  - Large numbers of variables/params/fields/captures/overloads/arguments
-  - Large expression/source lines and deep nesting
-  - Long exception messages/values and deep stack traces
-- **Build validation**: native rebuild (`source_code/compiler && make`), and resync multi-arch/universal artifacts via `source_code/builds/build.sh` when compiler behavior/source changes warrant.
-
-## Suggested execution order (incremental commits)
-
-1. Phase 1 (scratch-buffer hardening in parser/codegen, no struct ABI/layout changes)
-2. Phase 2 (dynamic `Token.value` + lexer/ownership fixes)
-3. Phase 3 (dynamic AST/symbol/object/funcbind string fields)
-4. Phase 4 (dynamic collection capacities: fields/funcbinds/captures/params/signatures)
-5. Phase 5 (generated runtime trace/exception dynamic buffers)
-6. Phase 6 (cleanup/docs/warnings and final validation)
-
-This order minimizes risk by improving buffer safety first, then changing core ownership/layouts, then count-capacity limits, and finally emitted-runtime limits.
+### Audit note
+- This list was refreshed by scanning `source_code/compiler/source/src/*` for fixed `char foo[N]` arrays and fixed-cap patterns. The major user-data truncation/static-capacity limits identified in E1-E3 are resolved; remaining items above are small semantic/counter buffers or growable initial sizes.
