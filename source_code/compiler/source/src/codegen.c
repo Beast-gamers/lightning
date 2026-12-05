@@ -2737,6 +2737,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static char *_ltng_arena_push_once(char *p){ if(!p) return p; for(int i=0;i<_ltng_arena_len;i++){ if(_ltng_arena[i]==p) return p; } return _ltng_arena_push(p); }\n");
     fprintf(out, "static void _ltng_arena_reset(void){ int base=(_ltng_arena_fdepth>0)?_ltng_arena_frames[_ltng_arena_fdepth-1]:0; for(int i=base;i<_ltng_arena_len;i++){ if(_ltng_arena[i]){ char *_ap=_ltng_arena[i]; for(int j=0;j<_ltng_locals_len;j++){ if(_ltng_locals[j]==_ap) _ltng_locals[j]=NULL; } for(int k=i+1;k<_ltng_arena_len;k++){ if(_ltng_arena[k]==_ap) _ltng_arena[k]=NULL; } _ltng_elem_release(_ap); free(_ap); _ltng_arena[i]=NULL; } } _ltng_arena_len=base; }\n");
     fprintf(out, "static void _ltng_arena_cleanup(void){ _ltng_arena_reset(); free(_ltng_arena); _ltng_arena=NULL; _ltng_arena_len=0; _ltng_arena_cap=0; free(_ltng_arena_frames); _ltng_arena_frames=NULL; _ltng_arena_fdepth=0; _ltng_arena_fcap=0; }\n");
+    fprintf(out, "static void _ltng_frame_push(void){ _ltng_arena_push_frame(); _ltng_locals_push_frame(); _ltng_cap_push_frame(); _ltng_at_push_frame(); }\n");
     fprintf(out, "static char *_ltng_arena_dsnew(const char *s){ return _ltng_arena_push(_ltng_ds_new(s?s:\"\")); }\n");
     fprintf(out, "static char *_ltng_arena_dsfmt(const char *fmt,...){ va_list ap; va_start(ap,fmt); char *p=_ltng_ds_vfmt(fmt,ap); va_end(ap); return _ltng_arena_push(p); }\n");
     fprintf(out, "static char *_ltng_concat(char *buf, size_t sz, int n, ...) { (void)buf; (void)sz; va_list ap; va_start(ap,n); size_t total=1; va_list ap2; va_copy(ap2,ap); for(int i=0;i<n;i++){ const char *s=va_arg(ap2,const char*); if(s) total+=strlen(s); } va_end(ap2); char *p=(char*)malloc(total); if(!p){ va_end(ap); return \"\"; } p[0]=0; for(int i=0;i<n;i++){ const char *s=va_arg(ap,const char*); if(s) strcat(p,s); } va_end(ap); return _ltng_arena_push(p); }\n");
@@ -3079,10 +3080,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    _ltng_fn_push(\"");
             write_c_string_raw(out, fn->for_var[0] ? fn->for_var : fn->name);
             fprintf(out, "\", _ltng_cl, _ltng_cc);\n");
-            fprintf(out, "    _ltng_arena_push_frame();\n");
-            fprintf(out, "    _ltng_locals_push_frame();\n");
-            fprintf(out, "    _ltng_cap_push_frame();\n");
-            fprintf(out, "    _ltng_at_push_frame();\n");
+            fprintf(out, "    _ltng_frame_push();\n");
             if (_ret_arr)
                 fprintf(out, "    _ltng_ah *_ltng_retval = NULL;\n");
             else {
@@ -3263,10 +3261,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
 
     fprintf(out, "int main(void) {\n");
     fprintf(out, "    _ltng_fn_push(\"main\", 1, 1);\n");
-    fprintf(out, "    _ltng_arena_push_frame();\n");
-    fprintf(out, "    _ltng_locals_push_frame();\n");
-    fprintf(out, "    _ltng_cap_push_frame();\n");
-    fprintf(out, "    _ltng_at_push_frame();\n");
+    fprintf(out, "    _ltng_frame_push();\n");
     g_cleanup_count = 0;
     g_loop_depth = 0;
     g_codegen_in_function = 0;
