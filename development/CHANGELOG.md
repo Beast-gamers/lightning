@@ -1,3 +1,8 @@
+## 2026-12-05 (Tier 4 item 19 - cleanup sweep UB fix)
+
+### Fixed
+- Fixed UB in `_ltng_handles_cleanup()` (no post-free pointer comparison); cleanup now checks liveness before forced release and relies on release to remove from live registry.
+
 ## 2026-12-05 (Tier 4 item 19 progress - unified handle lifecycle)
 
 ### Changed
