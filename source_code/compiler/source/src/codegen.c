@@ -2714,6 +2714,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_ah_release(_ltng_ah *h);\n");
     fprintf(out, "static void _ltng_elem_release(char *s);\n");
     fprintf(out, "static void _ltng_handle_retain(const char *s);\n");
+    fprintf(out, "static void _ltng_roots_track(void **slot, int kind);\n");
     fprintf(out, "typedef struct _ltng_objh _ltng_objh;\n");
     fprintf(out, "static _ltng_ah *_ltng_ah_unbox(const char *s);\n");
     fprintf(out, "static _ltng_objh *_ltng_objh_retain(_ltng_objh *o);\n");
@@ -2725,7 +2726,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     /* Capture-box sync: captured mutable vars are shared via char** boxes. */
     fprintf(out, "static char ***_ltng_cap_locals=NULL; static char ***_ltng_cap_boxes=NULL; static int _ltng_cap_len=0,_ltng_cap_cap=0; static int *_ltng_cap_frames=NULL; static int _ltng_cap_fdepth=0,_ltng_cap_fcap=0;\n");
     fprintf(out, "static void _ltng_cap_push_frame(void){ if(_ltng_cap_fdepth>=_ltng_cap_fcap){ int nc=_ltng_cap_fcap?_ltng_cap_fcap*2:64; int *nf=(int*)realloc(_ltng_cap_frames,nc*sizeof(int)); if(!nf) return; _ltng_cap_frames=nf; _ltng_cap_fcap=nc; } _ltng_cap_frames[_ltng_cap_fdepth++]=_ltng_cap_len; }\n");
-    fprintf(out, "static void _ltng_cap_track(char **local_slot, char **box){ if(!local_slot||!box) return; if(_ltng_cap_len>=_ltng_cap_cap){ int nc=_ltng_cap_cap?_ltng_cap_cap*2:32; char ***nl=(char***)realloc(_ltng_cap_locals,nc*sizeof(char**)); char ***nb=(char***)realloc(_ltng_cap_boxes,nc*sizeof(char**)); if(!nl||!nb) return; _ltng_cap_locals=nl; _ltng_cap_boxes=nb; _ltng_cap_cap=nc; } _ltng_cap_locals[_ltng_cap_len]=local_slot; _ltng_cap_boxes[_ltng_cap_len]=box; _ltng_cap_len++; }\n");
+    fprintf(out, "static void _ltng_cap_track(char **local_slot, char **box){ if(!local_slot||!box) return; _ltng_roots_track((void**)local_slot, 1); _ltng_roots_track((void**)box, 1); if(_ltng_cap_len>=_ltng_cap_cap){ int nc=_ltng_cap_cap?_ltng_cap_cap*2:32; char ***nl=(char***)realloc(_ltng_cap_locals,nc*sizeof(char**)); char ***nb=(char***)realloc(_ltng_cap_boxes,nc*sizeof(char**)); if(!nl||!nb) return; _ltng_cap_locals=nl; _ltng_cap_boxes=nb; _ltng_cap_cap=nc; } _ltng_cap_locals[_ltng_cap_len]=local_slot; _ltng_cap_boxes[_ltng_cap_len]=box; _ltng_cap_len++; }\n");
     fprintf(out, "static void _ltng_cap_sync_slot(char **slot){ if(!slot) return; for(int i=0;i<_ltng_cap_len;i++){ if(_ltng_cap_locals[i]==slot && _ltng_cap_boxes[i]) *_ltng_cap_boxes[i]=*slot; } }\n");
     fprintf(out, "static void _ltng_cap_pop_frame(void){ int base=0; if(_ltng_cap_fdepth>0){ _ltng_cap_fdepth--; base=_ltng_cap_frames[_ltng_cap_fdepth]; } _ltng_cap_len=base; }\n");
     fprintf(out, "static void _ltng_cap_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_cap_len) len=_ltng_cap_len; _ltng_cap_len=len; _ltng_cap_fdepth=fdepth; }\n");
