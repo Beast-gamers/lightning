@@ -1,3 +1,12 @@
+## 2026-12-05 (Tier 4 item 18 hardening - objh array-element UDM dispatch)
+
+### Fixed
+- Statement-form base-param UDM calls on array elements (`a[i].method(...)`) now write back to the array element (1D and N-D/jagged), matching base-parameter receiver semantics.
+
+### Tests
+- Added `development/tests/runtime/phase5_objh_udm_array_stmt.ltng` (+ `.expected`).
+- Full suite: PASS=256 FAIL=0 SKIP=0
+
 ## 2026-12-02 (Tier 4 item 18 - arrays of objects / jagged dynamic arrays, practical)
 
 ### Changed

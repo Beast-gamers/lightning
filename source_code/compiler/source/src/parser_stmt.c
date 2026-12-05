@@ -8602,6 +8602,105 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
         lexer_next(lexer);
         Token t2 = lexer_peek(lexer);
         if (t2.type == TOKEN_LBRACKET) {
+            /* Base-param UDM on array element as statement: a[i].method(args)
+               Must write back result to the element (statement-form base mutation). */
+            {
+                int _ba_saved = saved2;
+                Token _ba_name = token;
+                char *_ba_rm = mangle_name_alloc(_ba_name.value);
+                int _ba_is_arr = (symbol_table_has(table, _ba_rm) && symbol_table_get(table, _ba_rm) == TYPE_ARRAY);
+                lexer->current = saved2;
+                lexer_next(lexer); /* ident */
+                int _ba_ok = _ba_is_arr;
+                int _ba_dim = 0;
+                int _ba_ic = 0, _ba_ic_cap = 0; char **_ba_iexprs = NULL;
+                while (_ba_ok && lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                    lexer_next(lexer); /* [ */
+                    char *_ix = (char*)malloc(256); int _ixc = 256; if(_ix) _ix[0]=0;
+                    collect_expression(lexer, table, &_ix, &_ixc, 1, 0, NULL, NULL, NULL, NULL);
+                    if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
+                    else { _ba_ok = 0; }
+                    if (_ba_ic >= _ba_ic_cap) { int _nc = _ba_ic_cap ? _ba_ic_cap*2 : 4; char **_nn = (char**)realloc(_ba_iexprs, _nc*sizeof(char*)); if(_nn){ _ba_iexprs=_nn; _ba_ic_cap=_nc; } }
+                    if (_ba_ic < _ba_ic_cap) _ba_iexprs[_ba_ic++] = _ix; else free(_ix);
+                    _ba_dim++;
+                }
+                Token _ba_dot = lexer_peek(lexer);
+                Token _ba_mname = {0}; _ba_mname.type = TOKEN_EOF;
+                if (_ba_ok && _ba_dot.type == TOKEN_DOT && lexer->current + 2 < lexer->count) {
+                    _ba_mname = lexer->tokens[lexer->current + 1];
+                    Token _ba_lp = lexer->tokens[lexer->current + 2];
+                    if (!(((_ba_mname.type == TOKEN_IDENT || token_is_name(_ba_mname))) && _ba_lp.type == TOKEN_LPAREN)) _ba_ok = 0;
+                } else { _ba_ok = 0; }
+                char *_ba_fm = NULL;
+                if (_ba_ok) {
+                    _ba_fm = resolve_func_name(table, _ba_mname.value);
+                    if (!_ba_fm) { char *_mn = mangle_name_alloc(_ba_mname.value); _ba_fm = _mn; }
+                    if (!_ba_fm || !function_first_param_is_base(_ba_fm)) _ba_ok = 0;
+                }
+                if (_ba_ok) {
+                    lexer->current = _ba_saved;
+                    char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
+                    VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                    static int _ba_tmpid = 0; _ba_tmpid++;
+                    char *_tmpn = _ltng_cfmt("__ba_tmp_%d", _ba_tmpid);
+                    char *_tmpm = mangle_name_alloc(_tmpn); free(_tmpn);
+                    symbol_table_add(table, _tmpm, et == TYPE_NULL ? TYPE_STRING : et);
+                    const char *_tmpc = symbol_table_get_cname(table, _tmpm);
+                    ASTNode *_letn = create_node(NODE_LET, _tmpc, expr);
+                    _letn->var_type = et == TYPE_NULL ? TYPE_STRING : et;
+                    _letn->is_expr = 1;
+                    if (et == TYPE_OBJECT) _letn->var_type = TYPE_OBJECT;
+                    emit(_letn);
+                    const char *_acn = symbol_table_get_cname(table, _ba_rm);
+                    const char *_acn2 = _acn ? _acn : _ba_rm;
+                    int *_ba_dims = NULL; int _ba_dim_count = 0;
+                    int _ba_have_dims = symbol_table_get_array_dims(table, _ba_rm, &_ba_dims, &_ba_dim_count);
+                    int *_ba_dims2 = _ba_dims; int _ba_own_dims = 0;
+                    if (!_ba_have_dims || _ba_dim_count <= 0) {
+                        _ba_dim_count = _ba_dim;
+                        _ba_dims2 = (int*)malloc(sizeof(int) * (_ba_dim_count > 0 ? _ba_dim_count : 1));
+                        if (_ba_dims2) { for(int _d=0;_d<_ba_dim_count;_d++) _ba_dims2[_d]=0; _ba_own_dims = 1; }
+                        else { _ba_dims2 = _ba_dims; _ba_dim_count = _ba_dim; }
+                    }
+                    char *_idx_code = (char*)malloc(256); int _idx_code_cap = 256; int _ipos = 0;
+                    if (_idx_code) _idx_code[0] = 0;
+                    STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "({ ");
+                    for (int _d = 0; _d < _ba_dim; _d++) {
+                        if (_ba_dim_count == 1) {
+                            STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
+                                "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s__ah->len); if (__i%d < 0 || __i%d >= %s__ah->len) __i%d = %s__ah->len; ",
+                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _acn2, _d, _d, _acn2, _d, _acn2);
+                        } else {
+                            int _dimv = (_ba_dims2 && _d < _ba_dim_count) ? _ba_dims2[_d] : 0;
+                            STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
+                                "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _dimv);
+                        }
+                    }
+                    STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "int __idx = __i0");
+                    for (int _d = 1; _d < _ba_dim; _d++) {
+                        int _dimv = (_ba_dims2 && _d < _ba_dim_count) ? _ba_dims2[_d] : 0;
+                        STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx = __idx * %d + __i%d", _dimv, _d);
+                    }
+                    STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx; })");
+                    if (_ba_own_dims) free(_ba_dims2);
+                    ASTNode *_setn = create_node(NODE_ARRAY_SET, _acn2, _tmpc ? _tmpc : _tmpm);
+                    _setn->array_index = _idx_code ? _idx_code : ltng_strdup(_ba_iexprs[0]);
+                    _setn->is_expr = 1;
+                    _setn->var_type = (_letn->var_type == TYPE_OBJECT) ? TYPE_STRING : _letn->var_type;
+                    emit(_setn);
+                    for (int _bi=0; _bi<_ba_ic; _bi++) free(_ba_iexprs[_bi]);
+                    free(_ba_iexprs);
+                    free(_ba_fm);
+                    free(_ba_rm);
+                    return;
+                }
+                for (int _bi=0; _bi<_ba_ic; _bi++) free(_ba_iexprs[_bi]);
+                free(_ba_iexprs);
+                free(_ba_fm);
+                free(_ba_rm);
+                lexer->current = _ba_saved;
+            }
             /* Parse indexed expression like a[1].push(3) as statement */
             lexer->current = saved2;
             char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
