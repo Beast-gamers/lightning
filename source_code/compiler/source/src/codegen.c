@@ -726,7 +726,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             if (declare_here) {
                 pad(out, indent);
-                fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+                fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
             }
         }
         ObjSchema *sc = obj_lookup(node->name);
@@ -742,7 +742,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                     pad(out, indent);
                     fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
                     pad(out, indent);
-                    fprintf(out, "_ltng_locals_track(%s);\n", fv);
+                    fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
                 }
                 if (sc->fields[i].type == TYPE_ARRAY) {
                     int _slots = sc->fields[i].array_elem_count; if(_slots<1)_slots=1;
@@ -888,7 +888,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
-            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
         }
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
         if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
@@ -945,7 +945,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
-            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
         }
         codegen_assign_interpolated(out, node->name, node->value, indent);
     } else if ((node->var_type == TYPE_CHAR || node->var_type == TYPE_STRING) &&
@@ -955,7 +955,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
-            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
         }
         pad(out, indent);
         fprintf(out, "%s[0] = '\\0';\n", node->name);
@@ -965,7 +965,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
-            fprintf(out, "_ltng_locals_track(%s);\n", node->name);
+            fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
         }
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
@@ -1190,7 +1190,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                     pad(out, indent);
                     fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
                     pad(out, indent);
-                    fprintf(out, "_ltng_locals_track(%s);\n", fv);
+                    fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
                 }
                 if (sc->fields[i].type == TYPE_ARRAY) {
                     int _slots = sc->fields[i].array_elem_count; if(_slots<1)_slots=1;
@@ -1574,7 +1574,7 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         pad(out, indent + 1);
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", var);
         pad(out, indent + 1);
-        fprintf(out, "_ltng_locals_track(%s);\n", var);
+        fprintf(out, "_ltng_locals_track_slot(&%s);\n", var);
         pad(out, indent + 1);
         fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++) {\n", id, id, start, id);
         pad(out, indent + 2);
@@ -1591,7 +1591,7 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
     pad(out, indent + 1);
     fprintf(out, "char *%s = _ltng_ds_new(\"0\");\n", var);
     pad(out, indent + 1);
-    fprintf(out, "_ltng_locals_track(%s);\n", var);
+    fprintf(out, "_ltng_locals_track_slot(&%s);\n", var);
     pad(out, indent + 1);
     fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)(%s));\n", var, start);
     pad(out, indent + 1);
@@ -1681,7 +1681,7 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
     fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", cname);
     pad(out, indent);
     pad(out, indent);
-    fprintf(out, "_ltng_locals_track(%s);\n", cname);
+    fprintf(out, "_ltng_locals_track_slot(&%s);\n", cname);
     fprintf(out, "_ltng_exc_ensure(); _ltng_ds_setfmt(&%s, \"%%s: %%s\", _ltng_exc_s(_ltng_exc_type), _ltng_exc_s(_ltng_exc_msg));\n",
         cname);
 
@@ -1693,7 +1693,7 @@ static void codegen_catch_bind(FILE *out, ASTNode *node, int indent) {
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
         pad(out, indent);
         pad(out, indent);
-        fprintf(out, "_ltng_locals_track(%s);\n", fv);
+        fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
         if (strcmp(fname, "type") == 0) {
             fprintf(out, "_ltng_ds_set(&%s, _ltng_exc_type);\n", fv);
         } else if (strcmp(fname, "message") == 0) {
@@ -2326,7 +2326,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     pad(out, indent + 1), fprintf(out, "_ltng_ah *_ltng_rv = NULL;\n");
                 } else {
                     pad(out, indent + 1), fprintf(out, "char *_ltng_rv = _ltng_ds_new(\"\");\n");
-                    pad(out, indent + 1), fprintf(out, "_ltng_locals_track(_ltng_rv);\n");
+                    pad(out, indent + 1), fprintf(out, "_ltng_locals_track_slot(&_ltng_rv);\n");
                 }
                 emit_return_value(out, node, "_ltng_rv", indent + 1);
                 emit_cleanup_unwind(out, table, indent + 1, 0);
@@ -2737,6 +2737,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static _LtngRoot *_ltng_roots=NULL; static int _ltng_roots_len=0,_ltng_roots_cap=0; static int *_ltng_roots_frames=NULL; static int _ltng_roots_fdepth=0,_ltng_roots_fcap=0;\n");
     fprintf(out, "static void _ltng_roots_push_frame(void){ if(_ltng_roots_fdepth>=_ltng_roots_fcap){ int nc=_ltng_roots_fcap?_ltng_roots_fcap*2:64; int *nf=(int*)realloc(_ltng_roots_frames,nc*sizeof(int)); if(!nf) return; _ltng_roots_frames=nf; _ltng_roots_fcap=nc; } _ltng_roots_frames[_ltng_roots_fdepth++]=_ltng_roots_len; }\n");
     fprintf(out, "static void _ltng_roots_track(void **slot, int kind){ if(!slot) return; for(int i=0;i<_ltng_roots_len;i++){ if(_ltng_roots[i].slot==slot) return; } if(_ltng_roots_len>=_ltng_roots_cap){ int nc=_ltng_roots_cap?_ltng_roots_cap*2:64; _LtngRoot *nr=(_LtngRoot*)realloc(_ltng_roots,nc*sizeof(_LtngRoot)); if(!nr) return; _ltng_roots=nr; _ltng_roots_cap=nc; } _ltng_roots[_ltng_roots_len].slot=slot; _ltng_roots[_ltng_roots_len].kind=kind; _ltng_roots_len++; }\n");
+    fprintf(out, "static void _ltng_locals_track_slot(char **slot){ if(!slot) return; _ltng_roots_track((void**)slot, 1); _ltng_locals_track(*slot); }\n");
     fprintf(out, "static void _ltng_roots_pop_frame(void){ int base=0; if(_ltng_roots_fdepth>0){ _ltng_roots_fdepth--; base=_ltng_roots_frames[_ltng_roots_fdepth]; } _ltng_roots_len=base; }\n");
     fprintf(out, "static void _ltng_roots_restore(int len, int fdepth){ if(len<0) len=0; if(len>_ltng_roots_len) len=_ltng_roots_len; _ltng_roots_len=len; _ltng_roots_fdepth=fdepth; }\n");
     fprintf(out, "static void _ltng_roots_cleanup(void){ free(_ltng_roots); _ltng_roots=NULL; _ltng_roots_len=0; _ltng_roots_cap=0; free(_ltng_roots_frames); _ltng_roots_frames=NULL; _ltng_roots_fdepth=0; _ltng_roots_fcap=0; }\n");
@@ -3115,7 +3116,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 fprintf(out, "    _ltng_ah *_ltng_retval = NULL;\n");
             else {
                 fprintf(out, "    char *_ltng_retval = _ltng_ds_new(\"\");\n");
-                fprintf(out, "    _ltng_locals_track(_ltng_retval);\n");
+                fprintf(out, "    _ltng_locals_track_slot(&_ltng_retval);\n");
             }
             /* bind captured variables (shared/mutable - decode box pointer) */
             for (int ci = 0; ci < fn->capture_count; ci++) {
@@ -3134,12 +3135,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
                     fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
-                    fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
+                    fprintf(out, "    _ltng_locals_track_slot(&%s);\n", p->name);
                 } else {
                     fprintf(out, "    char *%s = _ltng_ds_new(\"\");\n", p->name);
                     fprintf(out, "    _ltng_ds_set(&%s, _a_%s ? _a_%s : \"\");\n",
                         p->name, p->name, p->name);
-                    fprintf(out, "    _ltng_locals_track(%s);\n", p->name);
+                    fprintf(out, "    _ltng_locals_track_slot(&%s);\n", p->name);
                 }
             }
             /* Build the variadic rest parameter as a dynamic array. */
@@ -3165,7 +3166,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                         fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
                         { const char *v=combined.fields[fi].value; for(;*v;v++){ if(*v=='\\'||*v=='\"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
                         fprintf(out, "\");\n");
-                        fprintf(out, "    _ltng_locals_track(%s);\n", fv);
+                        fprintf(out, "    _ltng_locals_track_slot(&%s);\n", fv);
                         free(fv);
                     }
                 }
@@ -3309,14 +3310,14 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
             write_c_string(out, dv);
             fprintf(out, "\");\n");
-            fprintf(out, "    _ltng_locals_track(%s);\n", table->vars[i].name);
+            fprintf(out, "    _ltng_locals_track_slot(&%s);\n", table->vars[i].name);
             if (sc) {
                 for (int fi = 0; fi < sc->count; fi++) {
                     char *fv = obj_resolve_field_alloc(table->vars[i].name, sc->fields[fi].name);
                     fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
                     write_c_string(out, sc->fields[fi].value);
                     fprintf(out, "\");\n");
-                    fprintf(out, "    _ltng_locals_track(%s);\n", fv);
+                    fprintf(out, "    _ltng_locals_track_slot(&%s);\n", fv);
                     free(fv);
                 }
                 mark_obj_fields_declared(table->vars[i].name);
@@ -3325,7 +3326,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
             write_c_string(out, default_for(table->vars[i].type));
             fprintf(out, "\");\n");
-            fprintf(out, "    _ltng_locals_track(%s);\n", table->vars[i].name);
+            fprintf(out, "    _ltng_locals_track_slot(&%s);\n", table->vars[i].name);
         }
     }
     if (table->count > 0) fprintf(out, "\n");
