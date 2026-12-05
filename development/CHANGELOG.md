@@ -1,3 +1,12 @@
+## 2026-12-05 (Tier 4 item 19 progress - unified handle lifecycle)
+
+### Changed
+- Unified objh lifecycle with ah: added objh live-registry + magic + live checks in retain/release/unbox (prevents stale-handle double-release).
+- Added end-of-program handle sweep cleanup (`_ltng_handles_cleanup`) for remaining live ah/objh handles (GC-like safety net) after locals/at/arena cleanup.
+
+### Notes
+- Refcounting remains the primary ownership model; this is a safety/unification step, not a full cycle-collecting GC.
+
 ## 2026-12-05 (Tier 4 item 18 hardening - obj-field array objh dispatch + ownership)
 
 ### Fixed
