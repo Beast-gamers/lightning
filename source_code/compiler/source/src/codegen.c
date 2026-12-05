@@ -3317,6 +3317,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "    _ltng_locals_cleanup();\n");
     fprintf(out, "    _ltng_at_cleanup();\n");
     fprintf(out, "    _ltng_arena_cleanup();\n");
+    fprintf(out, "    _ltng_handles_cleanup();\n");
     fprintf(out, "    return 0;\n");
     fprintf(out, "}\n");
 }
