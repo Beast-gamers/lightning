@@ -1,0 +1,14 @@
+function greet(base) {
+    return "hi " + base.name
+}
+function id(base) {
+    return base
+}
+let x = {a=[{name="A"}, {name="B"}]}
+write(x.a[1].name)
+write(x.a[2].greet())
+let y = x.a[1].greet()
+write(y)
+for (v in x.a) { write(v.name) }
+x.a[1].id()
+write(x.a[1].name)

@@ -8115,6 +8115,87 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
             return;
         }
         if (t2.type == TOKEN_DOT) {
+            /* Statement-form base-param UDM on object-field array element: x.field[i].method(args) */
+            {
+                int _ba2_saved = saved;
+                Token _ba2_obj = t;
+                lexer_next(lexer); /* DOT */
+                Token _ba2_field = lexer_next(lexer);
+                if (( _ba2_field.type == TOKEN_IDENT || token_is_name(_ba2_field)) && lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                    int _ba2_ok = 1; int _ba2_dim = 0;
+                    int _ba2_ic = 0, _ba2_ic_cap = 0; char **_ba2_iexprs = NULL;
+                    while (_ba2_ok && lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                        lexer_next(lexer); /* [ */
+                        char *_ix = (char*)malloc(256); int _ixc = 256; if(_ix) _ix[0]=0;
+                        collect_expression(lexer, table, &_ix, &_ixc, 1, 0, NULL, NULL, NULL, NULL);
+                        if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer); else { _ba2_ok = 0; }
+                        if (_ba2_ic >= _ba2_ic_cap) { int _nc = _ba2_ic_cap ? _ba2_ic_cap*2 : 4; char **_nn = (char**)realloc(_ba2_iexprs, _nc*sizeof(char*)); if(_nn){ _ba2_iexprs=_nn; _ba2_ic_cap=_nc; } }
+                        if (_ba2_ic < _ba2_ic_cap) _ba2_iexprs[_ba2_ic++] = _ix; else free(_ix);
+                        _ba2_dim++;
+                    }
+                    Token _ba2_mname = {0}; _ba2_mname.type = TOKEN_EOF;
+                    if (_ba2_ok && lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 2 < lexer->count) {
+                        _ba2_mname = lexer->tokens[lexer->current + 1];
+                        Token _ba2_lp = lexer->tokens[lexer->current + 2];
+                        if (!(((_ba2_mname.type == TOKEN_IDENT || token_is_name(_ba2_mname))) && _ba2_lp.type == TOKEN_LPAREN)) _ba2_ok = 0;
+                    } else { _ba2_ok = 0; }
+                    char *_ba2_fm = NULL;
+                    if (_ba2_ok) {
+                        _ba2_fm = resolve_func_name(table, _ba2_mname.value);
+                        if (!_ba2_fm) { char *_mn = mangle_name_alloc(_ba2_mname.value); _ba2_fm = _mn; }
+                        if (!_ba2_fm || !function_first_param_is_base(_ba2_fm)) _ba2_ok = 0;
+                    }
+                    if (_ba2_ok) {
+                        lexer->current = _ba2_saved;
+                        char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
+                        VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                        static int _ba2_tmpid = 0; _ba2_tmpid++;
+                        char *_tmpn = _ltng_cfmt("__ba2_tmp_%d", _ba2_tmpid);
+                        char *_tmpm = mangle_name_alloc(_tmpn); free(_tmpn);
+                        symbol_table_add(table, _tmpm, et == TYPE_NULL ? TYPE_STRING : et);
+                        const char *_tmpc = symbol_table_get_cname(table, _tmpm);
+                        ASTNode *_letn = create_node(NODE_LET, _tmpc, expr);
+                        _letn->var_type = et == TYPE_NULL ? TYPE_STRING : et;
+                        _letn->is_expr = 1;
+                        if (et == TYPE_OBJECT) _letn->var_type = TYPE_OBJECT;
+                        emit(_letn);
+                        char *_objrm = mangle_name_alloc(_ba2_obj.value);
+                        const char *_objcn = symbol_table_get_cname(table, _objrm);
+                        if (!_objcn || !_objcn[0]) _objcn = _objrm;
+                        char *_fv = obj_resolve_field_alloc(_objcn, _ba2_field.value);
+                        char *_idx_code = (char*)malloc(256); int _idx_code_cap = 256; int _ipos = 0;
+                        if (_idx_code) _idx_code[0] = 0;
+                        STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "({ ");
+                        for (int _d = 0; _d < _ba2_dim; _d++) {
+                            if (_ba2_dim == 1) {
+                                STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
+                                    "int __i%d = (int)(%s); _ltng_ah *__ah=_ltng_ah_unbox(%s); int __l=__ah?__ah->len:0; __i%d = __i%d > 0 ? __i%d - 1 : __i%d + __l; if(__i%d < 0 || __i%d >= __l) __i%d = __l; ",
+                                    _d, _ba2_iexprs[_d], _fv, _d, _d, _d, _d, _d, _d, _d);
+                            } else {
+                                STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
+                                    "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d; ",
+                                    _d, _ba2_iexprs[_d], _d, _d, _d, _d);
+                            }
+                        }
+                        STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "int __idx = __i0");
+                        for (int _d = 1; _d < _ba2_dim; _d++) {
+                            STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx = __i%d", _d);
+                        }
+                        STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx; })");
+                        char *_setc = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __aidx = %s; if(__aidx>=0 && __aidx<__ah->len) _ltng_arr_set_elem(__ah->d,__aidx,%s); } 0; })", _fv, _idx_code ? _idx_code : "0", _tmpc);
+                        ASTNode *sn = create_node(NODE_CALL, "", _setc ? _setc : "");
+                        sn->is_expr = 1; emit(sn);
+                        free(_setc); free(_idx_code); free(_fv); free(_objrm);
+                        for (int _bi=0; _bi<_ba2_ic; _bi++) free(_ba2_iexprs[_bi]);
+                        free(_ba2_iexprs); free(_ba2_fm);
+                        return;
+                    }
+                    for (int _bi=0; _bi<_ba2_ic; _bi++) free(_ba2_iexprs[_bi]);
+                    free(_ba2_iexprs); free(_ba2_fm);
+                }
+                lexer->current = _ba2_saved;
+                lexer_next(lexer); /* ident */
+            }
             /* Special: p.lock() / p.unlock() — dtype lock operations.
                These are compile-time only: no runtime code is generated.
                The variable's dtype must not be null. */

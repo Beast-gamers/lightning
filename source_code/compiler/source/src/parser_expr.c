@@ -1934,12 +1934,47 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     char *_idxe = (char*)malloc(256); int _idxe_cap256 = 256; if(_idxe) _idxe[0]=0;
                                     collect_expression(lexer, table, &_idxe, &_idxe_cap256, 1, 0, NULL, NULL, NULL, NULL);
                                     if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
-                                    char *_next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) _ltng_ds_set(&__r,__ah->d[__i]?__ah->d[__i]:\"\"); } _ltng_arena_push(__r); })", _cur, _idxe);
+                                    char *_next = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); const char *__r=\"\"; if(__ah){ int __i=(int)(%s); if(__i>0) __i--; else if(__i<0) __i=__ah->len+__i; if(__i>=0&&__i<__ah->len) __r=__ah->d[__i]?__ah->d[__i]:\"\"; } __r; })", _cur, _idxe);
                                     free(_idxe); free(_cur); _cur = _next;
                                 }
-                                CE_SNPRINTF_ADD("%s", _cur);
-                                free(_cur);
-                                if (!type_locked) result_type = TYPE_STRING;
+                                if (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 2 < lexer->count) {
+                                    Token _mt = lexer->tokens[lexer->current + 1];
+                                    Token _mp = lexer->tokens[lexer->current + 2];
+                                    int _is_m = ((_mt.type == TOKEN_IDENT || token_is_name(_mt)) && _mp.type == TOKEN_LPAREN &&
+                                                 is_function_name_scoped(table, _mt.value));
+                                    if (_is_m) {
+                                        lexer_next(lexer); /* . */
+                                        Token _mn_tok = lexer_next(lexer); /* method */
+                                        lexer_next(lexer); /* ( */
+                                        ASTNode *recv = create_node(NODE_PARAM, "", "");
+                                        recv->is_expr = 1; recv->var_type = TYPE_STRING;
+                                        { free(recv->value); recv->value = _ltng_cfmt("(%s)", _cur); }
+                                        ASTNode *call = parse_call_node(lexer, table, _mn_tok.value, _mn_tok.line, _mn_tok.col, recv);
+                                        if (call->is_base_assign) call->is_base_assign = 0;
+                                        char *ce = (char*)malloc(256); int ce_cap = 256; if(ce) ce[0]=0;
+                                        build_call_cexpr(call, &ce, &ce_cap);
+                                        CE_SNPRINTF_ADD("%s", ce);
+                                        free(ce);
+                                        free(_cur);
+                                        if (!type_locked) result_type = TYPE_STRING;
+                                        array_access_used = 1;
+                                    } else if (_mt.type == TOKEN_IDENT || token_is_name(_mt)) {
+                                        lexer_next(lexer); /* . */
+                                        Token _fn = lexer_next(lexer);
+                                        CE_SNPRINTF_ADD("_ltng_objh_field(%s, \"%s\")", _cur, _fn.value ? _fn.value : "");
+                                        free(_cur);
+                                        if (!type_locked) result_type = TYPE_NULL;
+                                        array_access_used = 1;
+                                    } else {
+                                        CE_SNPRINTF_ADD("%s", _cur);
+                                        free(_cur);
+                                        if (!type_locked) result_type = TYPE_STRING;
+                                    }
+                                } else {
+                                    CE_SNPRINTF_ADD("%s", _cur);
+                                    free(_cur);
+                                    if (!type_locked) result_type = TYPE_STRING;
+                                }
                             } else if (lexer_peek(lexer).type == TOKEN_DOT) {
                                 int _sd = lexer->current; lexer_next(lexer); Token _mn = lexer_next(lexer);
                                 if (token_is_name(_mn) && strcmp(_mn.value, "length") == 0 && lexer_peek(lexer).type != TOKEN_LPAREN) {

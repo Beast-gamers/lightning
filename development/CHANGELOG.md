@@ -1,3 +1,15 @@
+## 2026-12-05 (Tier 4 item 18 hardening - obj-field array objh dispatch + ownership)
+
+### Fixed
+- Object-field array literals with object elements now box elements as objh handles (consistent with normal object arrays), enabling `x.a[i].field` / `x.a[i].method()` dispatch.
+- Added expression dispatch for object-field array element field/method access (`x.a[i].name`, `x.a[i].method()`).
+- Added statement-form base-param UDM write-back for object-field array elements (`x.a[i].method()` as statement, 1D).
+- Fixed ownership: `arr_copy/arr_slice/arr_insert` now retain objh/ah handles after deepcopy (prevents double-free/leak on copied/sliced/inserted handle elements).
+
+### Tests
+- Added `development/tests/runtime/phase5_obj_field_array_obj.ltng` (+ `.expected`).
+- Full suite: PASS=257 FAIL=0 SKIP=0
+
 ## 2026-12-05 (Tier 4 item 18 hardening - objh array-element UDM dispatch)
 
 ### Fixed
