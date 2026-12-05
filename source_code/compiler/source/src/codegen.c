@@ -3340,13 +3340,13 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
 
     emit_block(out, program->head, table, 1);
 
+    fprintf(out, "    _ltng_mem_debug_report(\"before_pop\");\n");
     fprintf(out, "    _ltng_fn_pop();\n");
     fprintf(out, "    _ltng_arena_pop_frame();\n");
     fprintf(out, "    _ltng_locals_pop_frame();\n");
     fprintf(out, "    _ltng_cap_pop_frame();\n");
     fprintf(out, "    _ltng_at_pop_frame();\n");
     fprintf(out, "    _ltng_roots_pop_frame();\n");
-    fprintf(out, "    _ltng_mem_debug_report(\"before_cleanup\");\n");
     fprintf(out, "    _ltng_cap_cleanup();\n");
     fprintf(out, "    _ltng_locals_cleanup();\n");
     fprintf(out, "    _ltng_at_cleanup();\n");
