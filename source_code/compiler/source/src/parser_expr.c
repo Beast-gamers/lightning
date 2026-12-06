@@ -1256,10 +1256,31 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         for (int _i = pos - 1; _i >= 0; _i--) { if (out[_i] == '%') { _mop = _i; break; } }
                     }
                     if (_is_fmod && _mop >= 0 && _mop < pos && out[_mop] == '%') {
-                        int _llen = _mop; char *_left = (char*)malloc(_llen + 1); if(_left){
-                        memcpy(_left, out, _llen); _left[_llen] = 0;
-                        pos = 0;
-                        CE_SNPRINTF_ADD( "_LTNG_FMOD_D(%s, %s, %d, %d)", _left, tok.value, pending_divmod_line, pending_divmod_col); free(_left); }
+                        int _lstart = 0;
+                        {
+                            int _j = _mop - 1;
+                            while (_j >= 0 && (out[_j] == ' ' || out[_j] == '\t')) _j--;
+                            if (_j >= 0 && out[_j] == ')') {
+                                int _d = 1; _j--;
+                                while (_j >= 0 && _d > 0) { if (out[_j] == ')') _d++; else if (out[_j] == '(') _d--; if (_d > 0) _j--; }
+                                int _k = _j - 1;
+                                while (_k >= 0 && (isalnum((unsigned char)out[_k]) || out[_k] == '_')) _k--;
+                                _lstart = _k + 1;
+                            } else {
+                                while (_j >= 0 && (isalnum((unsigned char)out[_j]) || out[_j] == '_' || out[_j] == '.')) _j--;
+                                _lstart = _j + 1;
+                            }
+                            if (_lstart < 0) _lstart = 0;
+                        }
+                        int _llen = _mop - _lstart; char *_left = (char*)malloc(_llen + 1); char *_prefix = (char*)malloc(_lstart + 1);
+                        if (_left && _prefix) {
+                            memcpy(_left, out + _lstart, _llen); _left[_llen] = 0;
+                            memcpy(_prefix, out, _lstart); _prefix[_lstart] = 0;
+                            pos = 0;
+                            CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, tok.value, pending_divmod_line, pending_divmod_col);
+                        }
+                        if (_left) free(_left);
+                        if (_prefix) free(_prefix);
                         if (!type_locked) result_type = TYPE_FLOAT;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
@@ -1280,10 +1301,32 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 if (pending_divmod) {
                     int _is_fmod = pending_divmod_is_mod;
                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
-                        int _llen = pending_mod_op_pos; char *_left = (char*)malloc(_llen + 1); if(_left){
-                        memcpy(_left, out, _llen); _left[_llen] = 0;
-                        pos = 0;
-                        CE_SNPRINTF_ADD( "_LTNG_FMOD_D(%s, %s, %d, %d)", _left, tok.value, pending_divmod_line, pending_divmod_col); free(_left); }
+                        int _mop = pending_mod_op_pos;
+                        int _lstart = 0;
+                        {
+                            int _j = _mop - 1;
+                            while (_j >= 0 && (out[_j] == ' ' || out[_j] == '\t')) _j--;
+                            if (_j >= 0 && out[_j] == ')') {
+                                int _d = 1; _j--;
+                                while (_j >= 0 && _d > 0) { if (out[_j] == ')') _d++; else if (out[_j] == '(') _d--; if (_d > 0) _j--; }
+                                int _k = _j - 1;
+                                while (_k >= 0 && (isalnum((unsigned char)out[_k]) || out[_k] == '_')) _k--;
+                                _lstart = _k + 1;
+                            } else {
+                                while (_j >= 0 && (isalnum((unsigned char)out[_j]) || out[_j] == '_' || out[_j] == '.')) _j--;
+                                _lstart = _j + 1;
+                            }
+                            if (_lstart < 0) _lstart = 0;
+                        }
+                        int _llen = _mop - _lstart; char *_left = (char*)malloc(_llen + 1); char *_prefix = (char*)malloc(_lstart + 1);
+                        if (_left && _prefix) {
+                            memcpy(_left, out + _lstart, _llen); _left[_llen] = 0;
+                            memcpy(_prefix, out, _lstart); _prefix[_lstart] = 0;
+                            pos = 0;
+                            CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, tok.value, pending_divmod_line, pending_divmod_col);
+                        }
+                        if (_left) free(_left);
+                        if (_prefix) free(_prefix);
                         if (!type_locked) result_type = TYPE_FLOAT;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
@@ -2181,10 +2224,32 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (pending_divmod) {
                                     int _is_fmod = (result_type == TYPE_FLOAT && pending_divmod_is_mod);
                                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
-                                        int _llen = pending_mod_op_pos; char *_left = (char*)malloc(_llen + 1); if(_left){
-                                        memcpy(_left, out, _llen); _left[_llen] = 0;
-                                        pos = 0;
-                                        CE_SNPRINTF_ADD( "_LTNG_FMOD_D(%s, %s, %d, %d)", _left, _opnd, pending_divmod_line, pending_divmod_col); free(_left); }
+                                        int _mop = pending_mod_op_pos;
+                                        int _lstart = 0;
+                                        {
+                                            int _j = _mop - 1;
+                                            while (_j >= 0 && (out[_j] == ' ' || out[_j] == '\t')) _j--;
+                                            if (_j >= 0 && out[_j] == ')') {
+                                                int _d = 1; _j--;
+                                                while (_j >= 0 && _d > 0) { if (out[_j] == ')') _d++; else if (out[_j] == '(') _d--; if (_d > 0) _j--; }
+                                                int _k = _j - 1;
+                                                while (_k >= 0 && (isalnum((unsigned char)out[_k]) || out[_k] == '_')) _k--;
+                                                _lstart = _k + 1;
+                                            } else {
+                                                while (_j >= 0 && (isalnum((unsigned char)out[_j]) || out[_j] == '_' || out[_j] == '.')) _j--;
+                                                _lstart = _j + 1;
+                                            }
+                                            if (_lstart < 0) _lstart = 0;
+                                        }
+                                        int _llen = _mop - _lstart; char *_left = (char*)malloc(_llen + 1); char *_prefix = (char*)malloc(_lstart + 1);
+                                        if (_left && _prefix) {
+                                            memcpy(_left, out + _lstart, _llen); _left[_llen] = 0;
+                                            memcpy(_prefix, out, _lstart); _prefix[_lstart] = 0;
+                                            pos = 0;
+                                            CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
+                                        }
+                                        if (_left) free(_left);
+                        if (_prefix) free(_prefix);
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2200,10 +2265,32 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (pending_divmod) {
                                     int _is_fmod = pending_divmod_is_mod;
                                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
-                                        int _llen = pending_mod_op_pos; char *_left = (char*)malloc(_llen + 1); if(_left){
-                                        memcpy(_left, out, _llen); _left[_llen] = 0;
-                                        pos = 0;
-                                        CE_SNPRINTF_ADD( "_LTNG_FMOD_D(%s, %s, %d, %d)", _left, _opnd, pending_divmod_line, pending_divmod_col); free(_left); }
+                                        int _mop = pending_mod_op_pos;
+                                        int _lstart = 0;
+                                        {
+                                            int _j = _mop - 1;
+                                            while (_j >= 0 && (out[_j] == ' ' || out[_j] == '\t')) _j--;
+                                            if (_j >= 0 && out[_j] == ')') {
+                                                int _d = 1; _j--;
+                                                while (_j >= 0 && _d > 0) { if (out[_j] == ')') _d++; else if (out[_j] == '(') _d--; if (_d > 0) _j--; }
+                                                int _k = _j - 1;
+                                                while (_k >= 0 && (isalnum((unsigned char)out[_k]) || out[_k] == '_')) _k--;
+                                                _lstart = _k + 1;
+                                            } else {
+                                                while (_j >= 0 && (isalnum((unsigned char)out[_j]) || out[_j] == '_' || out[_j] == '.')) _j--;
+                                                _lstart = _j + 1;
+                                            }
+                                            if (_lstart < 0) _lstart = 0;
+                                        }
+                                        int _llen = _mop - _lstart; char *_left = (char*)malloc(_llen + 1); char *_prefix = (char*)malloc(_lstart + 1);
+                                        if (_left && _prefix) {
+                                            memcpy(_left, out + _lstart, _llen); _left[_llen] = 0;
+                                            memcpy(_prefix, out, _lstart); _prefix[_lstart] = 0;
+                                            pos = 0;
+                                            CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
+                                        }
+                                        if (_left) free(_left);
+                        if (_prefix) free(_prefix);
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D"), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2227,10 +2314,32 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (pending_divmod) {
                                     int _is_fmod = (result_type == TYPE_FLOAT && pending_divmod_is_mod);
                                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
-                                        int _llen = pending_mod_op_pos; char *_left = (char*)malloc(_llen + 1); if(_left){
-                                        memcpy(_left, out, _llen); _left[_llen] = 0;
-                                        pos = 0;
-                                        CE_SNPRINTF_ADD( "_LTNG_FMOD_D(%s, %s, %d, %d)", _left, _opnd, pending_divmod_line, pending_divmod_col); free(_left); }
+                                        int _mop = pending_mod_op_pos;
+                                        int _lstart = 0;
+                                        {
+                                            int _j = _mop - 1;
+                                            while (_j >= 0 && (out[_j] == ' ' || out[_j] == '\t')) _j--;
+                                            if (_j >= 0 && out[_j] == ')') {
+                                                int _d = 1; _j--;
+                                                while (_j >= 0 && _d > 0) { if (out[_j] == ')') _d++; else if (out[_j] == '(') _d--; if (_d > 0) _j--; }
+                                                int _k = _j - 1;
+                                                while (_k >= 0 && (isalnum((unsigned char)out[_k]) || out[_k] == '_')) _k--;
+                                                _lstart = _k + 1;
+                                            } else {
+                                                while (_j >= 0 && (isalnum((unsigned char)out[_j]) || out[_j] == '_' || out[_j] == '.')) _j--;
+                                                _lstart = _j + 1;
+                                            }
+                                            if (_lstart < 0) _lstart = 0;
+                                        }
+                                        int _llen = _mop - _lstart; char *_left = (char*)malloc(_llen + 1); char *_prefix = (char*)malloc(_lstart + 1);
+                                        if (_left && _prefix) {
+                                            memcpy(_left, out + _lstart, _llen); _left[_llen] = 0;
+                                            memcpy(_prefix, out, _lstart); _prefix[_lstart] = 0;
+                                            pos = 0;
+                                            CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
+                                        }
+                                        if (_left) free(_left);
+                        if (_prefix) free(_prefix);
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }

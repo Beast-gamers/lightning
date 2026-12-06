@@ -7189,6 +7189,18 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_RBRACE) {
                 lexer_next(lexer);
                 char *m = mangle_name_alloc(id.value);
+                if (!symbol_table_has(table, m) && !symbol_table_has(table, id.value)) {
+                    char *errmsg = _ltng_cfmt("Variable '%s' not declared", id.value);
+                    error_state_add(parser_errors, id.line, id.col, errmsg ? errmsg : "");
+                    free(errmsg);
+                    free(m);
+                    ASTNode *node = create_node(NODE_RETURN, "", "0");
+                    node->line = kw.line; node->col = kw.col;
+                    node->var_type = TYPE_INT;
+                    node->is_expr = 1;
+                    emit(node);
+                    return;
+                }
                 const char *cname = symbol_table_get_cname(table, m);
                 SNPRINTF_FULL(expr, (int){0}, "%s", cname);
                 if (expr[0]) {} /* growable */
