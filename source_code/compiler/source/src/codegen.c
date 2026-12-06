@@ -1547,6 +1547,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         if (node->var_type == TYPE_ARRAY || node->array_elem_type == TYPE_ARRAY) {
             /* Jagged: unbox ah handle into data/len/cap, rebox after body */
             pad(out, indent + 1);
+            fprintf(out, "_ltng_roots_push_frame();\n");
+            pad(out, indent + 1);
             fprintf(out, "_ltng_at_push_frame();\n");
             pad(out, indent + 1);
             fprintf(out, "_ltng_ah *%s__ah = _ltng_ah_new(1);\n", var);
@@ -1565,12 +1567,15 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
             fprintf(out, "}\n");
             pad(out, indent + 1);
             fprintf(out, "_ltng_at_pop_frame();\n");
+            pad(out, indent + 1);
             fprintf(out, "_ltng_roots_pop_frame();\n");
             pad(out, indent);
             fprintf(out, "}\n");
             if (g_loop_depth > 0) g_loop_depth--;
             return;
         }
+        pad(out, indent + 1);
+        fprintf(out, "_ltng_roots_push_frame();\n");
         pad(out, indent + 1);
         fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", var);
         pad(out, indent + 1);
@@ -1583,6 +1588,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         if (node->body) emit_block(out, node->body, table, indent + 2);
         pad(out, indent + 1);
         fprintf(out, "}\n");
+        pad(out, indent + 1);
+        fprintf(out, "_ltng_roots_pop_frame();\n");
         pad(out, indent);
         fprintf(out, "}\n");
         if (g_loop_depth > 0) g_loop_depth--;
@@ -3047,7 +3054,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_gc_mark_value(const char *s){ if(!s) return; if(strncmp(s,\"__ltng_ah:\",10)==0){ _ltng_ah *h=_ltng_ah_unbox(s); if(h) _ltng_gc_mark_ah(h); return; } if(strncmp(s,\"__ltng_objh:\",12)==0){ _ltng_objh *o=_ltng_objh_unbox(s); if(o) _ltng_gc_mark_objh(o); return; } }\n");
     fprintf(out, "static void _ltng_gc_mark_roots(void){ for(int i=0;i<_ltng_roots_len;i++){ void **slot=_ltng_roots[i].slot; if(!slot) continue; if(_ltng_roots[i].kind==2){ _ltng_ah *h=*(_ltng_ah**)slot; if(h) _ltng_gc_mark_ah(h); } else { char *v=*(char**)slot; if(v) _ltng_gc_mark_value(v); } } for(int i=0;i<_ltng_locals_len;i++) _ltng_gc_mark_value(_ltng_locals[i]); for(int i=0;i<_ltng_arena_len;i++) _ltng_gc_mark_value(_ltng_arena[i]); for(int i=0;i<_ltng_at_len;i++){ if(_ltng_at[i].slot && *_ltng_at[i].slot){ char *_hs=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)(*_ltng_at[i].slot)); _ltng_gc_mark_value(_hs); free(_hs); } } _ltng_gc_mark_value(_ltng_exc_type); _ltng_gc_mark_value(_ltng_exc_msg); _ltng_gc_mark_value(_ltng_exc_value); _ltng_gc_mark_value(_ltng_exc_trace); _ltng_gc_mark_value(_ltng_exc_func); for(int i=0;i<_ltng_exc_extra_n;i++){ _ltng_gc_mark_value(_ltng_exc_extra_k[i]); _ltng_gc_mark_value(_ltng_exc_extra_v[i]); } }\n");
     fprintf(out, "static void _ltng_gc_report_unreachable(void){ int ua=0,uo=0; for(int i=0;i<_ltng_ah_live_n;i++) if(_ltng_ah_live[i] && !_ltng_ah_live[i]->mark) ua++; for(int i=0;i<_ltng_objh_live_n;i++) if(_ltng_objh_live[i] && !_ltng_objh_live[i]->mark) uo++; if(_ltng_mem_debug_on()) fprintf(stderr, \"[ltng-mem] unreachable_before_cleanup ah=%%d objh=%%d\\n\", ua, uo); }\n");
-    fprintf(out, "static void _ltng_mem_debug_report(const char *phase){ if(!_ltng_mem_debug_on()) return; for(int _i=0;_i<_ltng_ah_live_n;_i++) if(_ltng_ah_live[_i]) _ltng_ah_live[_i]->mark=0; for(int _i=0;_i<_ltng_objh_live_n;_i++) if(_ltng_objh_live[_i]) _ltng_objh_live[_i]->mark=0; _ltng_gc_mark_roots(); int ua=0,uo=0; for(int _i=0;_i<_ltng_ah_live_n;_i++){ _ltng_ah *_h=_ltng_ah_live[_i]; if(_h && !_h->mark){ ua++; fprintf(stderr, \"[ltng-mem]   unmarked_ah ptr=%%p rc=%%d len=%%d cap=%%d v0=%%s\\n\", (void*)_h, _h->rc, _h->len, _h->cap, (_h->len>0&&_h->d&&_h->d[0])?_h->d[0]:\"(null)\"); } } for(int _i=0;_i<_ltng_objh_live_n;_i++){ _ltng_objh *_o=_ltng_objh_live[_i]; if(_o && !_o->mark){ uo++; fprintf(stderr, \"[ltng-mem]   unmarked_objh ptr=%%p rc=%%d n=%%d\\n\", (void*)_o, _o->rc, _o->n); } } fprintf(stderr, \"[ltng-mem] %%s ah_live=%%d objh_live=%%d locals=%%d arena=%%d at=%%d cap_all=%%d roots=%%d unreachable_ah=%%d unreachable_objh=%%d\\n\", phase, _ltng_ah_live_n, _ltng_objh_live_n, _ltng_locals_len, _ltng_arena_len, _ltng_at_len, _ltng_cap_all_n, _ltng_roots_len, ua, uo); }\n");
+    fprintf(out, "static void _ltng_mem_debug_report(const char *phase){ if(!_ltng_mem_debug_on()) return; fprintf(stderr, \"[ltng-mem] %%s ah_live=%%d objh_live=%%d locals=%%d arena=%%d at=%%d cap_all=%%d roots=%%d\\n\", phase, _ltng_ah_live_n, _ltng_objh_live_n, _ltng_locals_len, _ltng_arena_len, _ltng_at_len, _ltng_cap_all_n, _ltng_roots_len); }\n");
     fprintf(out, "static void _ltng_handles_cleanup(void){ while(_ltng_ah_live_n>0){ _ltng_ah *h=_ltng_ah_live[_ltng_ah_live_n-1]; if(!h){ _ltng_ah_live_n--; continue; } if(!_ltng_ah_is_live(h)){ _ltng_ah_live_n--; continue; } h->rc=0; _ltng_ah_release(h); } free(_ltng_ah_live); _ltng_ah_live=NULL; _ltng_ah_live_n=0; _ltng_ah_live_c=0; while(_ltng_objh_live_n>0){ _ltng_objh *o=_ltng_objh_live[_ltng_objh_live_n-1]; if(!o){ _ltng_objh_live_n--; continue; } if(!_ltng_objh_is_live(o)){ _ltng_objh_live_n--; continue; } o->rc=0; _ltng_objh_release(o); } free(_ltng_objh_live); _ltng_objh_live=NULL; _ltng_objh_live_n=0; _ltng_objh_live_c=0; if(_ltng_mem_debug_on()){ fprintf(stderr, \"[ltng-mem] after_cleanup ah_live=%%d objh_live=%%d roots=%%d\\n\", _ltng_ah_live_n, _ltng_objh_live_n, _ltng_roots_len); } }\n");
     fprintf(out, "\n");
 
