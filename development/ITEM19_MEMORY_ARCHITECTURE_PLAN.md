@@ -233,12 +233,13 @@ Expose `_ltng_frame_push()` / `_ltng_frame_pop()` / `_ltng_frame_restore()` to r
 - [x] `LTNG_MEM_DEBUG=2` mark-walk audit: 54 runtime tests unreachable_ah=0 unreachable_objh=0.
 Remaining: continue auditing any newly added codegen temp paths as code evolves.
 
-### Phase 3 — Heap object header unification
-- introduce `LtngHeapObj` header + intrusive list.
-- adapt ah/objh to common header.
-- keep old token API compatibility.
+### Phase 3 — Heap object header unification — DONE (slice 1-2)
+- [x] `LtngHeapObj` header (magic/kind/mark/flags/rc/next) embedded in `_ltng_ah` and `_ltng_objh`.
+- [x] Unified intrusive live-object list (`_ltng_heap_live`) with per-kind counters for debug.
+- [x] Unbox/retain/release/GC sweep/cleanup use shared header + kind-aware dispatch; token API (`__ltng_ah:`/`__ltng_objh:`) unchanged.
+- [x] Fixed inline parser_expr emitted rc check to use `hdr.rc`.
 
-**Gate:** full suite + valgrind + clang ASan.
+**Gate:** build clean; full suite `PASS=257 FAIL=0 SKIP=0`; clang ASan smoke (plain + `LTNG_GC=force`) clean; valgrind smoke no leaks (proot libc-init noise only).
 
 ### Phase 4 — Safe-point cycle collector (opt-in first) — STARTED
 - [x] mark/visit traversal from roots (debug/GC use).
