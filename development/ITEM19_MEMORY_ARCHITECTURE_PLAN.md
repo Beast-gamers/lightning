@@ -251,6 +251,7 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] loop/frame hardening for per-iteration temps (while/do-while/for/for-each, jagged 2-frame); GC counters in mem-debug.
 - [x] broader ASan+leak soak (10k copy/slice/push + 2k for-in copy + 2k cycle iterations) passes plain / `LTNG_GC=1` / `LTNG_GC=force`.
 - [x] added deterministic runtime stress test `development/tests/runtime/phase5_gc_stress.ltng` (copy/slice/for-in/cycle/string churn; also validated under ASan+`LTNG_GC=force`).
+- [x] full runtime suite under `LTNG_GC=force`: `TOTAL=88 PASS=87 FAIL=1` (only known `phase4_propagation` path-format diff).
 - [x] control-flow audit: GC only at statement entry; try/catch saves/restores roots+at+locals+arena+cap; no obvious cross-statement unmanaged temp found.
 - [x] object-return staging globals (`__ltng_oret_*`) marked as GC roots via emitted `_ltng_gc_mark_orets()`.
 - [x] array-return temp (`_ltng_rv`) in try/finally cleanup path tracked as GC root (`_ltng_roots_track`, kind ah) before unwind/finally statements.
