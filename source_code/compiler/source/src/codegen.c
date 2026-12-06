@@ -1883,6 +1883,7 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
             int bi = indent + 3;
 
             if (node->has_finally) {
+                pad(out, bi); fprintf(out, "int _rsl%d_%d=_ltng_roots_len; int _rsf%d_%d=_ltng_roots_fdepth;\n", id, ci, id, ci);
                 codegen_catch_bind(out, cbind, bi);
                 char *cfv=_ltng_cfmt("_ltng_cf%d_%d", id, ci);
                 char *crv=_ltng_cfmt("_ltng_cr%d_%d", id, ci);
@@ -1946,10 +1947,12 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
                 }
                 free(cfv);free(crv);free(ecv);
             } else {
+                pad(out, bi); fprintf(out, "int _rsl%d_%d=_ltng_roots_len; int _rsf%d_%d=_ltng_roots_fdepth;\n", id, ci, id, ci);
                 codegen_catch_bind(out, cbind, bi);
                 if (cbody) emit_block(out, cbody, table, bi);
             }
 
+            pad(out, bi); fprintf(out, "_ltng_roots_restore(_rsl%d_%d, _rsf%d_%d);\n", id, ci, id, ci);
             pad(out, bi); fprintf(out, "goto _ltng_cd%d;\n", id);
             pad(out, indent + 2); fprintf(out, "}\n");
         }
