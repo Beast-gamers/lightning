@@ -1596,6 +1596,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         return;
     }
     pad(out, indent + 1);
+    fprintf(out, "_ltng_roots_push_frame();\n");
+    pad(out, indent + 1);
     fprintf(out, "char *%s = _ltng_ds_new(\"0\");\n", var);
     pad(out, indent + 1);
     fprintf(out, "_ltng_locals_track_slot(&%s);\n", var);
@@ -1625,6 +1627,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
     if (node->body) emit_block(out, node->body, table, indent + 2);
     pad(out, indent + 1);
     fprintf(out, "}\n");
+    pad(out, indent + 1);
+    fprintf(out, "_ltng_roots_pop_frame();\n");
     pad(out, indent);
     fprintf(out, "}\n");
     if (g_loop_depth > 0) g_loop_depth--;
