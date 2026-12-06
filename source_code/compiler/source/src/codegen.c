@@ -1527,11 +1527,9 @@ static void codegen_do_while(FILE *out, ASTNode *node, SymbolTable *table, int i
     fprintf(out, "_ltng_roots_push_frame(); _ltng_at_push_frame();\n");
     pad(out, indent);
     fprintf(out, "do {\n");
-    pad(out, indent + 1);
-    fprintf(out, "_ltng_at_reset_frame(); _ltng_roots_reset_frame();\n");
     if (node->body) emit_block(out, node->body, table, indent + 1);
     pad(out, indent);
-    fprintf(out, "} while (_ltng_arena_reset(), (%s));\n", node->value);
+    fprintf(out, "} while (_ltng_arena_reset(), _ltng_at_reset_frame(), _ltng_roots_reset_frame(), (%s));\n", node->value);
     pad(out, indent);
     fprintf(out, "_ltng_at_pop_frame(); _ltng_roots_pop_frame();\n");
     if (g_loop_depth > 0) g_loop_depth--;
