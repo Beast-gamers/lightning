@@ -252,9 +252,10 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] broader ASan+leak soak (10k copy/slice/push + 2k for-in copy + 2k cycle iterations) passes plain / `LTNG_GC=1` / `LTNG_GC=force`.
 - [x] control-flow audit: GC only at statement entry; try/catch saves/restores roots+at+locals+arena+cap; no obvious cross-statement unmanaged temp found.
 - [x] object-return staging globals (`__ltng_oret_*`) marked as GC roots via emitted `_ltng_gc_mark_orets()`.
-- [ ] formalized root-completeness proof for all expression-temp/codegen paths before default-on/force-default.
+- [x] expression-temp audit: GC runs only at `codegen_statement` entry (no mid-expression/mid-statement safe point), so C locals inside one emitted statement cannot be collected mid-statement; managed returns are arena/retbuf-rooted, user slots are ds_set/locals/roots/at tracked, exc/oret globals marked.
+- [ ] formal proof artifact / broader fuzz-stress before default-on/force-default.
 
-**Gate (partial):** representative + mark-walk + ASan soak + control-flow audit green; default remains opt-in until formal root proof is complete.
+**Gate (partial):** representative + mark-walk + ASan soak + control-flow/statement-boundary root audit green; default remains opt-in until broader proof/fuzz confidence is sufficient.
 
 ### Phase 5 — Default-on hardening
 - enable safe collector mode by default (if proven).
