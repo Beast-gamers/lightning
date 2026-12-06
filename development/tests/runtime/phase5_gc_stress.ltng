@@ -1,0 +1,47 @@
+function mk(n) {
+    let a = [n, n + 1, n + 2]
+    return a.copy()
+}
+
+let total = 0
+let i = 0
+while (i < 500) {
+    let b = mk(i)
+    b.push(i)
+    let c = b.slice(1, 4)
+    for (x in c) {
+        set total = total + x
+    }
+    set i = i + 1
+}
+write(total)
+
+let arr = [1, 2, 3, 4]
+let sum = 0
+let k = 0
+while (k < 200) {
+    for (v in arr.copy()) {
+        set sum = sum + v
+    }
+    set k = k + 1
+}
+write(sum)
+
+let j = 0
+while (j < 200) {
+    let aa = [1]
+    let bb = [2]
+    aa.push(bb)
+    bb.push(aa)
+    set j = j + 1
+}
+write(j)
+
+let s = ""
+let m = 0
+while (m < 200) {
+    set s = "v" + m
+    set m = m + 1
+}
+write(s)
+write("ok")
