@@ -228,7 +228,10 @@ Expose `_ltng_frame_push()` / `_ltng_frame_pop()` / `_ltng_frame_restore()` to r
 - [x] debug mark/visit scaffolding added (no sweeping/freeing).
 - [x] keep refcount + exit sweep as reclamation.
 
-**Gate:** full suite green (`PASS=257 FAIL=0 SKIP=0`); mem-debug smoke clean on representative array/object cases. Remaining hardening: audit remaining expression-temp/token-result paths for complete root coverage before enabling any collector.
+**Gate:** full suite green (`PASS=257 FAIL=0 SKIP=0`); mem-debug smoke clean on representative array/object cases.
+- [x] hardening pass: alias retain/release, for/for-each/numeric-for/catch root scoping, removed ds_set auto-root stale-slot source, tracked copy/slice decl temp ah handles.
+- [x] `LTNG_MEM_DEBUG=2` mark-walk audit: 54 runtime tests unreachable_ah=0 unreachable_objh=0.
+Remaining: continue auditing any newly added codegen temp paths as code evolves.
 
 ### Phase 3 — Heap object header unification
 - introduce `LtngHeapObj` header + intrusive list.
@@ -237,12 +240,16 @@ Expose `_ltng_frame_push()` / `_ltng_frame_pop()` / `_ltng_frame_restore()` to r
 
 **Gate:** full suite + valgrind + clang ASan.
 
-### Phase 4 — Cycle collector (safe-point, opt-in debug first)
-- implement mark/visit traversal with dynamic mark stack.
-- enable only under `LTNG_GC=cycle` or debug mode first.
-- collect only proven-unreachable cycles (or at exit) after root audit passes.
+### Phase 4 — Safe-point cycle collector (opt-in first) — STARTED
+- [x] mark/visit traversal from roots (debug/GC use).
+- [x] opt-in safe-point collector: `LTNG_GC=1` (unmarked rc==0 reclaim), `LTNG_GC=force` (unmarked reclaim, cycle mode). Default off.
+- [x] safe point at statement boundary (`_ltng_gc_collect()` after arena reset); no sweep inside C expressions.
+- [x] sweep avoids cascading elem_release (cycle double-free prevention).
+- [x] `LTNG_MEM_DEBUG=2` mark-walk audit: 54 runtime tests clean (unreachable_ah=0 unreachable_objh=0).
+- [x] clang ASan + GC=force smoke clean on representative cases.
+- [ ] broader cycle-stress/soak + stronger root-completeness proof before default-on/force-default.
 
-**Gate:** dedicated cycle tests; long-run stress; no UAF/leaks.
+**Gate (partial):** representative + mark-walk audit green; needs dedicated cycle stress/long-run.
 
 ### Phase 5 — Default-on hardening
 - enable safe collector mode by default (if proven).
