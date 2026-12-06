@@ -253,6 +253,7 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] added deterministic runtime stress test `development/tests/runtime/phase5_gc_stress.ltng` (copy/slice/for-in/cycle/string churn; also validated under ASan+`LTNG_GC=force`).
 - [x] control-flow audit: GC only at statement entry; try/catch saves/restores roots+at+locals+arena+cap; no obvious cross-statement unmanaged temp found.
 - [x] object-return staging globals (`__ltng_oret_*`) marked as GC roots via emitted `_ltng_gc_mark_orets()`.
+- [x] array-return temp (`_ltng_rv`) in try/finally cleanup path tracked as GC root (`_ltng_roots_track`, kind ah) before unwind/finally statements.
 - [x] expression-temp audit: GC runs only at `codegen_statement` entry (no mid-expression/mid-statement safe point), so C locals inside one emitted statement cannot be collected mid-statement; managed returns are arena/retbuf-rooted, user slots are ds_set/locals/roots/at tracked, exc/oret globals marked.
 - [ ] formal proof artifact / broader fuzz-stress before default-on/force-default.
 

@@ -2368,6 +2368,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 pad(out, indent); fprintf(out, "{\n");
                 if (_ret_arr) {
                     pad(out, indent + 1), fprintf(out, "_ltng_ah *_ltng_rv = NULL;\n");
+                    pad(out, indent + 1), fprintf(out, "_ltng_roots_track((void**)&_ltng_rv, 2);\n");
                 } else {
                     pad(out, indent + 1), fprintf(out, "char *_ltng_rv = _ltng_ds_new(\"\");\n");
                     pad(out, indent + 1), fprintf(out, "_ltng_locals_track_slot(&_ltng_rv);\n");
