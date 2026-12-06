@@ -1282,6 +1282,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (_left) free(_left);
                         if (_prefix) free(_prefix);
                         if (!type_locked) result_type = TYPE_FLOAT;
+                        has_dynamic_numeric = 0;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
                             (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")),
@@ -1328,6 +1329,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (_left) free(_left);
                         if (_prefix) free(_prefix);
                         if (!type_locked) result_type = TYPE_FLOAT;
+                        has_dynamic_numeric = 0;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
                             pending_divmod_is_mod ? "_LTNG_NZMOD_D" : "_LTNG_NZDIV_D",
@@ -2249,7 +2251,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
                                         }
                                         if (_left) free(_left);
-                        if (_prefix) free(_prefix);
+                                        if (_prefix) free(_prefix);
+                                        has_dynamic_numeric = 0;
+                                        if (!type_locked) result_type = TYPE_FLOAT;
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2290,7 +2294,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
                                         }
                                         if (_left) free(_left);
-                        if (_prefix) free(_prefix);
+                                        if (_prefix) free(_prefix);
+                                        has_dynamic_numeric = 0;
+                                        if (!type_locked) result_type = TYPE_FLOAT;
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D"), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2339,7 +2345,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             CE_SNPRINTF_ADD("%s_LTNG_FMOD_D(%s, %s, %d, %d)", _prefix, _left, _opnd, pending_divmod_line, pending_divmod_col);
                                         }
                                         if (_left) free(_left);
-                        if (_prefix) free(_prefix);
+                                        if (_prefix) free(_prefix);
+                                        has_dynamic_numeric = 0;
+                                        if (!type_locked) result_type = TYPE_FLOAT;
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
