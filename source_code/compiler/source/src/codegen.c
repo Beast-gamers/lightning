@@ -2249,6 +2249,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 if (node->array_elem_count == -1) {
                     pad(out, indent); fprintf(out, "_ltng_ah *%s__ah = %s__ah ? _ltng_ah_new_copy(%s__ah->d,%s__ah->len,%s__ah->cap) : _ltng_ah_new_copy(NULL,0,0);\n",
                         node->name, node->value, node->value, node->value, node->value);
+                    pad(out, indent); fprintf(out, "_ltng_at_track(&%s__ah);\n", node->name);
                 } else {
                     pad(out, indent); fprintf(out, "{ _ltng_ah *__s=%s__ah; if(__s) _ltng_arr_copy(__s->d,&%s__ah->d,&%s__ah->len,&%s__ah->cap,__s->len); }\n",
                         node->value, node->name, node->name, node->name);
@@ -2261,6 +2262,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                node->array_index = "start,end" C expressions. */
             if (node->array_elem_count == -1) {
                 pad(out, indent); fprintf(out, "_ltng_ah *%s__ah = _ltng_ah_new_copy(NULL,0,0);\n", node->name);
+                pad(out, indent); fprintf(out, "_ltng_at_track(&%s__ah);\n", node->name);
             }
             pad(out, indent);
             fprintf(out, "_ltng_arr_slice(%s__ah->d, %s__ah->len, %s, &%s__ah->d, &%s__ah->len, &%s__ah->cap);\n",
