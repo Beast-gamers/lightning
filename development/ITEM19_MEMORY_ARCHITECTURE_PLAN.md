@@ -248,9 +248,12 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] sweep avoids cascading elem_release (cycle double-free prevention).
 - [x] `LTNG_MEM_DEBUG=2` mark-walk audit: 54 runtime tests clean (unreachable_ah=0 unreachable_objh=0).
 - [x] clang ASan + GC=force smoke clean on representative cases.
-- [ ] broader cycle-stress/soak + stronger root-completeness proof before default-on/force-default.
+- [x] loop/frame hardening for per-iteration temps (while/do-while/for/for-each, jagged 2-frame); GC counters in mem-debug.
+- [x] broader ASan+leak soak (10k copy/slice/push + 2k for-in copy + 2k cycle iterations) passes plain / `LTNG_GC=1` / `LTNG_GC=force`.
+- [x] control-flow audit: GC only at statement entry; try/catch saves/restores roots+at+locals+arena+cap; no obvious cross-statement unmanaged temp found.
+- [ ] formalized root-completeness proof for all expression-temp/codegen paths before default-on/force-default.
 
-**Gate (partial):** representative + mark-walk audit green; needs dedicated cycle stress/long-run.
+**Gate (partial):** representative + mark-walk + ASan soak + control-flow audit green; default remains opt-in until formal root proof is complete.
 
 ### Phase 5 — Default-on hardening
 - enable safe collector mode by default (if proven).
