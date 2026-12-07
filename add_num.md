@@ -17,14 +17,20 @@ Requested behavior:
 - Type keywords/conversion recognition is in `source_code/compiler/source/src/parser_sym.c` and parser/codegen switch sites.
 - Existing tests assert current int/float behavior (including `typeof` and integer division cases), so this is a semantics change that requires test updates/additions.
 
-## Semantics (target)
+## Semantics (target, clarified)
 ### `num` type
 - `num` is the general numeric type (accepts integer and float numeric values).
-- Numeric literals default to `num`:
-  - `5` => `num`
-  - `2.5` => `num`
-- `int` and `float` remain explicit/conversion/compatibility types as needed (do not break explicit annotations/casts unless intentionally migrated), but default numeric inference chooses `num`.
-- `typeof(5)` => `num` (or consistent chosen string; pick one and use everywhere) and `typeof(2.5)` => `num`.
+- Int/float literal values themselves do **not** become `num`:
+  - `typeof(5)` => `int`
+  - `typeof(3.14)` => `float`
+- A mutable, unlocked `let` variable declared with an int or float value becomes `num`:
+  - `let x = 5` => `x` is `num`
+  - `let x = 3.14` => `x` is `num`
+- Explicit `num` declaration is supported:
+  - `let x = num` => `x` is `num` (mutable/unlocked num slot)
+- `const` is immutable, so it keeps its concrete literal/value type (does not become `num`).
+- `int` and `float` remain explicit/conversion/compatibility types.
+- `num` variables can hold both int and float values after declaration (the key property).
 
 ### Division/modulo
 - `/` on numeric operands defaults to numeric (non-truncating) result for `num` (e.g. `5/2 == 2.5`).
@@ -131,9 +137,11 @@ Requested behavior:
    - Add a single stringification rule for numeric expressions used as strings.
    - Verify `write(5/2)` path before broad rollout.
 
-4. **Switch default declaration inference**
-   - `let x = 5` / `let x = 2.5` => `TYPE_NUM`.
-   - `const` same rule.
+4. **Switch declaration inference (clarified rule)**
+   - `let x = 5` / `let x = 3.14` => `TYPE_NUM` (mutable unlocked let declared with int/float value).
+   - `let x = num` explicit type declaration => `TYPE_NUM`.
+   - `const` remains concrete (`int`/`float`) because const is immutable.
+   - Literals remain `int`/`float` in expression typing (`typeof(5)` stays `int`).
    - Confirm symbol table/type-lock behavior.
 
 5. **Division/modulo semantics**
@@ -156,10 +164,12 @@ Requested behavior:
 ## Test plan (must add/update)
 
 ### Core NUM semantics
-- `let x = 5; write(typeof(x))` => `num` (final chosen name).
-- `let x = 2.5; write(typeof(x))` => `num`.
-- `let x = 5; write(5/2)` => `2.5`.
-- `write(1/2)`, `write(3/2)`, `write(5/2)` decimal results.
+- `let x = 5; write(typeof(x))` => `num`.
+- `let x = 3.14; write(typeof(y))` => `num`.
+- `const z = 5; write(typeof(z))` => `int` (const stays concrete).
+- `write(typeof(5))` => `int`; `write(typeof(3.14))` => `float`.
+- `let x = num; set x = 5; set x = 3.14; write(x)` works.
+- `let x = 5; write(x/2)` => `2.5` (num variable division is decimal).
 - `num(5)`, `num(2.5)`, `num("2.5")`, `tonum("10")`, `tonum(true/false)` (per defined rules).
 
 ### Arithmetic/comparisons
