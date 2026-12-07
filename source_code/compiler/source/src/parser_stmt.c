@@ -2004,6 +2004,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         skip_to_newline(lexer);
         return;
     }
+    ltng_register_decl_name(mangled);
 
     /* Check for bare 'let x' (no assignment) - creates a null variable */
     if (lexer_peek(lexer).type == TOKEN_NEWLINE ||
@@ -2761,12 +2762,13 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
     SymbolTable *root = table;
     while (root->parent) root = root->parent;
 
-    if (symbol_table_has(root, mangled)) {
+    if (ltng_decl_name_exists(mangled) || symbol_table_has(table, mangled) || symbol_table_has(root, mangled)) {
         error_state_add(parser_errors, name.line, name.col,
             "Variable already declared in this scope");
         skip_to_newline(lexer);
         return;
     }
+    ltng_register_decl_name(mangled);
 
     Token equals = lexer_next(lexer);
     if (equals.type != TOKEN_EQUALS) {

@@ -683,6 +683,32 @@ void scope_init(Scope *scope, Scope *parent, int disallow_decl) {
 
 int g_scope_var_uid = 0;
 
+static char **g_all_decl_names = NULL;
+static int g_all_decl_count = 0;
+static int g_all_decl_cap = 0;
+void ltng_reset_decl_names(void) {
+    for (int i = 0; i < g_all_decl_count; i++) free(g_all_decl_names[i]);
+    free(g_all_decl_names);
+    g_all_decl_names = NULL; g_all_decl_count = 0; g_all_decl_cap = 0;
+}
+int ltng_decl_name_exists(const char *name) {
+    if (!name) return 0;
+    for (int i = 0; i < g_all_decl_count; i++) {
+        if (g_all_decl_names[i] && strcmp(g_all_decl_names[i], name) == 0) return 1;
+    }
+    return 0;
+}
+void ltng_register_decl_name(const char *name) {
+    if (!name || ltng_decl_name_exists(name)) return;
+    if (g_all_decl_count >= g_all_decl_cap) {
+        int nc = g_all_decl_cap ? g_all_decl_cap * 2 : 64;
+        char **nn = (char**)realloc(g_all_decl_names, nc * sizeof(char*));
+        if (!nn) return;
+        g_all_decl_names = nn; g_all_decl_cap = nc;
+    }
+    g_all_decl_names[g_all_decl_count++] = ltng_strdup(name);
+}
+
 void symbol_table_add_in_ex(SymbolTable *table, const char *name, VarType type, int unique_cname) {
     if (!table || !name) return;
     for (int i = 0; i < table->count; i++) {
