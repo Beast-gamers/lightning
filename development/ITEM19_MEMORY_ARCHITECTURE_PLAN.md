@@ -256,9 +256,11 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] object-return staging globals (`__ltng_oret_*`) marked as GC roots via emitted `_ltng_gc_mark_orets()`.
 - [x] array-return temp (`_ltng_rv`) in try/finally cleanup path tracked as GC root (`_ltng_roots_track`, kind ah) before unwind/finally statements.
 - [x] expression-temp audit: GC runs only at `codegen_statement` entry (no mid-expression/mid-statement safe point), so C locals inside one emitted statement cannot be collected mid-statement; managed returns are arena/retbuf-rooted, user slots are ds_set/locals/roots/at tracked, exc/oret globals marked.
-- [ ] formal proof artifact / broader fuzz-stress before default-on/force-default.
+- [x] audit-based root-safety proof artifact: `development/ITEM19_PHASE4_ROOT_PROOF.md`.
+- [x] deterministic GC stress harness: `development/tests/gc_stress_harness.sh` (plain + `LTNG_GC=1` + `LTNG_GC=force`, ASan when available).
+- [ ] broader fuzz/long-run harness outside proot limits + explicit owner decision before default-on/force-default.
 
-**Gate (partial):** representative + mark-walk + ASan soak + control-flow/statement-boundary root audit green; default remains opt-in until broader proof/fuzz confidence is sufficient.
+**Gate (partial):** representative + mark-walk + ASan soak + control-flow/statement-boundary root audit green; default remains opt-in behind `LTNG_GC` (controlled gate) until broader fuzz/long-run confidence and explicit default-on decision.
 
 ### Phase 5 — Default-on hardening
 - enable safe collector mode by default (if proven).
