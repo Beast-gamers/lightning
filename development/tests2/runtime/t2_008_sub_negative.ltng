@@ -1,2 +1,2 @@
-let a = 10 - (-3)
+let a = 10 - -3
 write(a)

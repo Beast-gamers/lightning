@@ -4024,13 +4024,22 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                          out[pos-1]=='^' || out[pos-1]=='%' || out[pos-1]=='+' || out[pos-1]=='-' ||
                          out[pos-1]=='*' || out[pos-1]=='/')));
                     {
-                        const char *_ops = tok.type == TOKEN_PLUS ? "+" :
-                            tok.type == TOKEN_MINUS ? "-" :
-                            tok.type == TOKEN_STAR ? "*" :
-                            tok.type == TOKEN_SLASH ? "/" : "%";
-                        if (tok.type == TOKEN_PERCENT) pending_mod_op_pos = pos;
-                        else pending_mod_op_pos = -1;
-                        CE_SNPRINTF_ADD( "%s", _ops);
+                        const char *_ops;
+                        if (_is_unary_pm) {
+                            char _up = (tok.type == TOKEN_PLUS) ? '+' : '-';
+                            if (pos > 0 && out[pos-1] == _up) { CE_SNPRINTF_ADD(" %c", _up); }
+                            else { CE_SNPRINTF_ADD("%c", _up); }
+                            if (tok.type == TOKEN_PERCENT) pending_mod_op_pos = pos;
+                            else pending_mod_op_pos = -1;
+                        } else {
+                            _ops = tok.type == TOKEN_PLUS ? " + " :
+                                tok.type == TOKEN_MINUS ? " - " :
+                                tok.type == TOKEN_STAR ? " * " :
+                                tok.type == TOKEN_SLASH ? " / " : " % ";
+                            if (tok.type == TOKEN_PERCENT) pending_mod_op_pos = pos;
+                            else pending_mod_op_pos = -1;
+                            CE_SNPRINTF_ADD( "%s", _ops);
+                        }
                     }
                     arithmetic_used = 1;
                     if (!type_locked && result_type == TYPE_BOOL) result_type = TYPE_INT;
