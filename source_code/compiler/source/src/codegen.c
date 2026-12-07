@@ -807,7 +807,11 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         /* Array from expression returning an _ltng_ah handle (e.g. function call or alias). */
         if (node->is_expr && node->array_elem_count == 0) {
             pad(out, indent);
-            fprintf(out, "_ltng_ah *%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
+            if (!g_codegen_in_function && declare_here == 0 && node->type == NODE_CONST) {
+                fprintf(out, "%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
+            } else {
+                fprintf(out, "_ltng_ah *%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
+            }
             pad(out, indent);
             fprintf(out, "if (!%s) %s = _ltng_ah_new_copy(NULL,0,0);\n", ahv, ahv);
             pad(out, indent);
@@ -827,7 +831,11 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         }
         if (slots < 1) slots = 1;
         pad(out, indent);
-        fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
+        if (!g_codegen_in_function && declare_here == 0 && node->type == NODE_CONST) {
+            fprintf(out, "%s = _ltng_ah_new(%d);\n", ahv, slots);
+        } else {
+            fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
+        }
         pad(out, indent);
         fprintf(out, "_ltng_at_track(&%s);\n", ahv);
         {
@@ -3132,6 +3140,33 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     }
     fprintf(out, "}\n\n");
 
+    /* File-scope top-level consts (visible to functions). */
+    if (program->head) {
+        int _had = 0;
+        for (ASTNode *st = program->head; st; st = st->next) {
+            if (st->type != NODE_CONST) continue;
+            if (st->var_type == TYPE_ARRAY) {
+                fprintf(out, "static _ltng_ah *%s__ah = NULL;\n", st->name);
+                _had = 1;
+            } else if (st->var_type == TYPE_OBJECT) {
+                ObjSchema *sc = obj_lookup(st->name);
+                fprintf(out, "static char *%s = NULL;\n", st->name);
+                if (sc) {
+                    for (int fi = 0; fi < sc->count; fi++) {
+                        char *fv = obj_resolve_field_alloc(st->name, sc->fields[fi].name);
+                        fprintf(out, "static char *%s = NULL;\n", fv);
+                        free(fv);
+                    }
+                }
+                _had = 1;
+            } else {
+                fprintf(out, "static char *%s = NULL;\n", st->name);
+                _had = 1;
+            }
+        }
+        if (_had) fprintf(out, "\n");
+    }
+
     /* Indirect call dispatcher prototype */
     fprintf(out, "static char *__ltng_call_indirect(const char *target, char *_ret, int _ltng_cl, int _ltng_cc, int argc, ...);\n\n");
 
@@ -3373,6 +3408,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     g_codegen_in_function = 0;
 
     for (int i = 0; i < table->count; i++) {
+        int _is_global_const = symbol_table_is_const(table, table->vars[i].name);
         if (table->vars[i].type == TYPE_ARRAY) {
             /* Array variables are declared in codegen_assign with their full
                array declaration. Skip here to avoid duplicate declaration. */
@@ -3381,14 +3417,22 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         if (table->vars[i].type == TYPE_OBJECT) {
             ObjSchema *sc = obj_lookup(table->vars[i].name);
             const char *dv = sc ? sc->default_val : "";
-            fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
+            if (_is_global_const) {
+                fprintf(out, "    %s = _ltng_ds_new(\"", table->vars[i].name);
+            } else {
+                fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
+            }
             write_c_string(out, dv);
             fprintf(out, "\");\n");
             fprintf(out, "    _ltng_locals_track_slot(&%s);\n", table->vars[i].name);
             if (sc) {
                 for (int fi = 0; fi < sc->count; fi++) {
                     char *fv = obj_resolve_field_alloc(table->vars[i].name, sc->fields[fi].name);
-                    fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
+                    if (_is_global_const) {
+                        fprintf(out, "    %s = _ltng_ds_new(\"", fv);
+                    } else {
+                        fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
+                    }
                     write_c_string(out, sc->fields[fi].value);
                     fprintf(out, "\");\n");
                     fprintf(out, "    _ltng_locals_track_slot(&%s);\n", fv);
@@ -3397,7 +3441,11 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 mark_obj_fields_declared(table->vars[i].name);
             }
         } else {
-            fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
+            if (_is_global_const) {
+                fprintf(out, "    %s = _ltng_ds_new(\"", table->vars[i].name);
+            } else {
+                fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
+            }
             write_c_string(out, default_for(table->vars[i].type));
             fprintf(out, "\");\n");
             fprintf(out, "    _ltng_locals_track_slot(&%s);\n", table->vars[i].name);
