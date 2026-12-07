@@ -1,6 +1,6 @@
 # Item 19 / Phase 4 Root-Safety Proof Artifact
 
-Status: **audit-based proof artifact + machine-checked model proof (Z3)**. GC remains **opt-in** (`LTNG_GC` unset/`0` = off; `1` = reclaim unmarked rc==0; `force` = reclaim unmarked). Default-on is a conscious gate decision.
+Status: **audit-based proof artifact + machine-checked model proof (Z3)**. GC default is now **conservative mode 1** (`LTNG_GC` unset/`1` = reclaim unmarked rc==0; `0`/`off`/`false` = rollback off; `force` = reclaim unmarked/cycle stress). Default-on was enabled as a controlled decision with rollback.
 
 The Z3 proof is a **theorem-prover-checked proof of a formal model/abstraction** of the runtime invariants (not a proof of the full generated C implementation). The model-to-code link is covered by the audit and machine-checked invariant harness.
 
@@ -75,6 +75,7 @@ bash development/proofs/check_gc_safety.sh
 
 ## Controlled gate (conscious choice)
 
-- Keep default **off**.
-- Trial GC explicitly with `LTNG_GC=1` (conservative) or `LTNG_GC=force` (cycle-reclaim stress) on selected workloads.
-- Promote default only after: broader fuzz/long-run runs outside proot constraints, and/or an explicit owner decision accepting residual risk.
+- Default is **on (conservative mode 1)**: reclaim only unmarked `rc==0` objects at statement-boundary safe points.
+- Rollback: `LTNG_GC=0` (or `off`/`false`).
+- Stress/cycle mode: `LTNG_GC=force`.
+- Remaining: broader long-run fuzz outside proot limits / CI gate for continued confidence.

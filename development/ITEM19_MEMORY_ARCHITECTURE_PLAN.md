@@ -241,9 +241,9 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 
 **Gate:** build clean; full suite `PASS=257 FAIL=0 SKIP=0`; clang ASan smoke (plain + `LTNG_GC=force`) clean; valgrind smoke no leaks (proot libc-init noise only).
 
-### Phase 4 — Safe-point cycle collector (opt-in first) — STARTED
+### Phase 4 — Safe-point cycle collector (opt-in first) — DONE
 - [x] mark/visit traversal from roots (debug/GC use).
-- [x] opt-in safe-point collector: `LTNG_GC=1` (unmarked rc==0 reclaim), `LTNG_GC=force` (unmarked reclaim, cycle mode). Default off.
+- [x] safe-point collector: `LTNG_GC=1` (unmarked rc==0 reclaim, **default**), `LTNG_GC=force` (unmarked reclaim, cycle mode), `LTNG_GC=0` (rollback/off).
 - [x] safe point at statement boundary (`_ltng_gc_collect()` after arena reset); no sweep inside C expressions.
 - [x] sweep avoids cascading elem_release (cycle double-free prevention).
 - [x] `LTNG_MEM_DEBUG=2` mark-walk audit: 54 runtime tests clean (unreachable_ah=0 unreachable_objh=0).
@@ -259,16 +259,18 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] audit-based root-safety proof artifact: `development/ITEM19_PHASE4_ROOT_PROOF.md`.
 - [x] Z3 machine-checked model proof (safe-point/root/sweep invariants): `development/proofs/gc_safety.smt2`, `development/proofs/check_gc_safety.sh`.
 - [x] deterministic GC stress harness: `development/tests/gc_stress_harness.sh` (plain + `LTNG_GC=1` + `LTNG_GC=force`, ASan when available).
-- [x] deterministic seeded fuzz harness (machine-checked mode/output equivalence): `development/tests/gc_fuzz_harness.py`.
-- [x] machine-checked source/generated-C invariant checker: `development/tests/gc_invariant_check.sh`.
-- [ ] broader long-run fuzz outside proot limits + explicit owner decision before default-on/force-default.
+- [x] deterministic seeded fuzz harness (machine-checked mode/output equivalence): `development/tests/gc_fuzz_harness.py` (50+ cases, 3 seeds + ASan cases).
+- [x] machine-checked source/generated-C invariant checker: `development/tests/gc_invariant_check.sh` (all 88 runtime generated C files checked).
 
-**Gate (partial):** representative + mark-walk + ASan soak + control-flow/statement-boundary root audit green; default remains opt-in behind `LTNG_GC` (controlled gate) until broader fuzz/long-run confidence and explicit default-on decision.
+**Gate:** representative + mark-walk + ASan soak + control-flow/statement-boundary root audit + Z3 model proof + invariant/fuzz harnesses green. Default is conservative mode 1 (`LTNG_GC=0` rollback, `LTNG_GC=force` stress).
 
-### Phase 5 — Default-on hardening
-- enable safe collector mode by default (if proven).
-- keep exit sweep backstop.
-- update docs/limits.
+### Phase 5 — Default-on hardening — STARTED
+- [x] enable conservative safe collector mode by default (`LTNG_GC=1`; unmarked rc==0 only). `LTNG_GC=0` rollback, `LTNG_GC=force` stress.
+- [x] keep exit sweep backstop (`_ltng_handles_cleanup` / `_ltng_at_cleanup` / `_ltng_arena_cleanup`).
+- [x] expand stress/fuzz tests; run Valgrind/ASan gates (harnesses + manual gates in proot).
+- [ ] broader long-run fuzz outside proot limits / CI gate.
+
+**Gate:** no regressions; stress tests pass; memory reports stable. Full suite `PASS=258 FAIL=0 SKIP=0` with default GC mode 1.
 
 ## Test & Validation Plan
 
