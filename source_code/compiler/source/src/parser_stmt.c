@@ -2750,8 +2750,10 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
     }
 
     char *mangled = mangle_name_alloc(name.value);
+    SymbolTable *root = table;
+    while (root->parent) root = root->parent;
 
-    if (symbol_table_has_local(table, mangled)) {
+    if (symbol_table_has(root, mangled)) {
         error_state_add(parser_errors, name.line, name.col,
             "Variable already declared in this scope");
         skip_to_newline(lexer);
@@ -2775,14 +2777,14 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 fn->next = g_program_ref->functions;
                 g_program_ref->functions = fn;
             }
-            symbol_table_add_locked(table, mangled, TYPE_STRING);
-            symbol_table_set_func_ref(table, mangled, fn ? fn->name : "", -1);
+            symbol_table_add_locked(root, mangled, TYPE_STRING);
+            symbol_table_set_func_ref(root, mangled, fn ? fn->name : "", -1);
             if (fn) {
                 int pc = 0;
                 for (ASTNode *p = fn->params; p; p = p->next) pc++;
-                symbol_table_set_func_ref(table, mangled, fn->name, pc);
+                symbol_table_set_func_ref(root, mangled, fn->name, pc);
             }
-            const char *cname = symbol_table_get_cname(table, mangled);
+            const char *cname = symbol_table_get_cname(root, mangled);
             char *fval = (char*)malloc(256); if(fval) fval[0]=0;
             if (fn && fn->capture_count > 0) {
                 char *expr = (char*)malloc(256); if(expr) expr[0]=0;
@@ -2815,9 +2817,9 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             char *ref_cname = NULL; int ref_pc = -1;
             if (!is_var && resolve_func_ref_info(table, fnref_tok.value, &ref_cname, &ref_pc)) {
                 lexer_next(lexer);
-                symbol_table_add_locked(table, mangled, TYPE_STRING);
-                symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
-                const char *cname = symbol_table_get_cname(table, mangled);
+                symbol_table_add_locked(root, mangled, TYPE_STRING);
+                symbol_table_set_func_ref(root, mangled, ref_cname, ref_pc);
+                const char *cname = symbol_table_get_cname(root, mangled);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
                 SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
                 ASTNode *node = create_node(NODE_CONST, cname, fval);
@@ -2853,9 +2855,9 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             lexer->current = _al_saved;
             char *_expr = (char*)malloc(256); int _expr_cap256 = 256; if(_expr) _expr[0]=0;
             VarType _etype = collect_expression(lexer, table, &_expr, &_expr_cap256, 0, 0, NULL,NULL,NULL,NULL);
-            symbol_table_add_locked(table, mangled, _etype);
-            symbol_table_set_const(table, mangled, 1);
-            const char *_cac = symbol_table_get_cname(table, mangled);
+            symbol_table_add_locked(root, mangled, _etype);
+            symbol_table_set_const(root, mangled, 1);
+            const char *_cac = symbol_table_get_cname(root, mangled);
             ASTNode *node = create_node(NODE_CONST, _cac, _expr);
             node->var_type = _etype;
             node->is_expr = 1;
@@ -2863,11 +2865,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
             emit(node);
             return;
         }
-        symbol_table_add_locked(table, mangled, TYPE_ARRAY);
+        symbol_table_add_locked(root, mangled, TYPE_ARRAY);
         symbol_table_set_array_dims(table, mangled, arr->array_dim_count, arr->array_dims);
-        symbol_table_set_array_elem_type(table, mangled, arr->array_elem_type); symbol_table_set_array_allowed_types(table, mangled, arr->array_allowed_types);
-        symbol_table_set_const(table, mangled, 1);
-        const char *_cac = symbol_table_get_cname(table, mangled);
+        symbol_table_set_array_elem_type(root, mangled, arr->array_elem_type); symbol_table_set_array_allowed_types(table, mangled, arr->array_allowed_types);
+        symbol_table_set_const(root, mangled, 1);
+        const char *_cac = symbol_table_get_cname(root, mangled);
         ASTNode *node = create_node(NODE_CONST, _cac, arr->value);
         node->var_type = TYPE_ARRAY;
         node->array_dim_count = arr->array_dim_count;
@@ -2899,11 +2901,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     int *src_dims = NULL; int src_dim_count = 0;
                     if (symbol_table_get_array_dims(table, sm, &src_dims, &src_dim_count))
                         symbol_table_set_array_dims(table, mangled, src_dim_count, src_dims);
-                    symbol_table_add_locked(table, mangled, TYPE_ARRAY);
-                    symbol_table_set_const(table, mangled, 1);
+                    symbol_table_add_locked(root, mangled, TYPE_ARRAY);
+                    symbol_table_set_const(root, mangled, 1);
                     if (src_dim_count > 0) symbol_table_set_array_dims(table, mangled, src_dim_count, src_dims);
-                    symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
-                    const char *dcname = symbol_table_get_cname(table, mangled);
+                    symbol_table_set_array_elem_type(root, mangled, symbol_table_get_array_elem_type(table, sm));
+                    const char *dcname = symbol_table_get_cname(root, mangled);
                     ASTNode *cp = create_node(NODE_ARRAY_COPY, dcname, (char *)scname);
                     cp->is_expr = 1; cp->is_alias = 1; cp->array_elem_count = -1;
                     cp->var_type = TYPE_ARRAY;
@@ -2931,11 +2933,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         int *src_dims2 = NULL; int src_dim_count2 = 0;
                         if (symbol_table_get_array_dims(table, sm, &src_dims2, &src_dim_count2))
                             symbol_table_set_array_dims(table, mangled, src_dim_count2, src_dims2);
-                        symbol_table_add_locked(table, mangled, TYPE_ARRAY);
-                        symbol_table_set_const(table, mangled, 1);
+                        symbol_table_add_locked(root, mangled, TYPE_ARRAY);
+                        symbol_table_set_const(root, mangled, 1);
                         if (src_dim_count2 > 0) symbol_table_set_array_dims(table, mangled, src_dim_count2, src_dims2);
-                        symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
-                        const char *dcname = symbol_table_get_cname(table, mangled);
+                        symbol_table_set_array_elem_type(root, mangled, symbol_table_get_array_elem_type(table, sm));
+                        const char *dcname = symbol_table_get_cname(root, mangled);
                         ASTNode *node = create_node(NODE_CONST, dcname, "");
                         node->var_type = TYPE_ARRAY;
                         node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
@@ -2973,10 +2975,10 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         }
                         lexer_next(lexer); /* consume ) */
                         const char *scname = symbol_table_get_cname(table, sm);
-                        symbol_table_add_locked(table, mangled, TYPE_ARRAY);
-                        symbol_table_set_const(table, mangled, 1);
-                        symbol_table_set_array_elem_type(table, mangled, symbol_table_get_array_elem_type(table, sm));
-                        const char *dcname = symbol_table_get_cname(table, mangled);
+                        symbol_table_add_locked(root, mangled, TYPE_ARRAY);
+                        symbol_table_set_const(root, mangled, 1);
+                        symbol_table_set_array_elem_type(root, mangled, symbol_table_get_array_elem_type(table, sm));
+                        const char *dcname = symbol_table_get_cname(root, mangled);
                         ASTNode *node = create_node(NODE_CONST, dcname, "");
                         node->var_type = TYPE_ARRAY;
                         node->array_elem_type = symbol_table_get_array_elem_type(table, sm); node->array_allowed_types = symbol_table_get_array_allowed_types(table, sm);
@@ -3044,10 +3046,10 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                             ASTNode *_ac_let = create_node(NODE_LET, _ac_tc, _ac_cexpr);
                             _ac_let->var_type = TYPE_ARRAY; _ac_let->is_expr = 1; _ac_let->array_elem_count = 0;
                             emit(_ac_let);
-                            symbol_table_add_locked(table, mangled, TYPE_ARRAY);
-                            symbol_table_set_const(table, mangled, 1);
-                            symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
-                            const char *_ac_dc = symbol_table_get_cname(table, mangled);
+                            symbol_table_add_locked(root, mangled, TYPE_ARRAY);
+                            symbol_table_set_const(root, mangled, 1);
+                            symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
+                            const char *_ac_dc = symbol_table_get_cname(root, mangled);
                             ASTNode *_ac_dlet = create_node(NODE_CONST, _ac_dc, "");
                             _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = TYPE_NULL; _ac_dlet->is_expr = 0;
                             emit(_ac_dlet);
@@ -3088,8 +3090,8 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         /* Type conversion call: const x = int("3.14") */
         char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
         VarType expr_type = collect_expression(lexer, table, &expr, &expr_cap256, 0, 0, NULL, NULL, NULL, NULL);
-        symbol_table_add_locked(table, mangled, expr_type);
-        symbol_table_set_const(table, mangled, 1);
+        symbol_table_add_locked(root, mangled, expr_type);
+        symbol_table_set_const(root, mangled, 1);
         ASTNode *node = create_node(NODE_CONST, mangled, expr);
         node->var_type = expr_type;
         node->is_expr = 1;
@@ -3137,9 +3139,9 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         }
                     }
                     if (ret_sc) {
-                        const char *dcname = symbol_table_get_cname(table, mangled);
-                        symbol_table_add_locked(table, mangled, TYPE_OBJECT);
-                        symbol_table_set_const(table, mangled, 1);
+                        const char *dcname = symbol_table_get_cname(root, mangled);
+                        symbol_table_add_locked(root, mangled, TYPE_OBJECT);
+                        symbol_table_set_const(root, mangled, 1);
                         
                         ObjSchema ds; objschema_deep_copy(&ds, ret_sc);
                         free(ds.var); ds.var = ltng_strdup(dcname);
@@ -3164,11 +3166,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                         }
                         return;
                     }
-                    symbol_table_add_locked(table, mangled, store_type);
-                    symbol_table_set_const(table, mangled, 1);
+                    symbol_table_add_locked(root, mangled, store_type);
+                    symbol_table_set_const(root, mangled, 1);
                     if (store_type == TYPE_ARRAY) {
                         symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
-                        symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                        symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
                         ASTNode *node = create_node(NODE_CONST, mangled, expr);
                         node->var_type = TYPE_ARRAY;
                         node->is_expr = 1;
@@ -3188,11 +3190,11 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 }
             }
             int expr_cap256_2 = 256; VarType expr_type = collect_expression(lexer, table, &expr, &expr_cap256_2, 0, 0, NULL, NULL, NULL, NULL);
-            symbol_table_add_locked(table, mangled, expr_type);
-            symbol_table_set_const(table, mangled, 1);
+            symbol_table_add_locked(root, mangled, expr_type);
+            symbol_table_set_const(root, mangled, 1);
             if (expr_type == TYPE_ARRAY) {
                 symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
-                symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
                 ASTNode *node = create_node(NODE_CONST, mangled, expr);
                 node->var_type = TYPE_ARRAY;
                 node->is_expr = 1;
@@ -3236,10 +3238,10 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         }
     }
 
-    symbol_table_add_locked(table, mangled, vtype);
+    symbol_table_add_locked(root, mangled, vtype);
 
-    symbol_table_set_const(table, mangled, 1);
-    const char *cname = symbol_table_get_cname(table, mangled);
+    symbol_table_set_const(root, mangled, 1);
+    const char *cname = symbol_table_get_cname(root, mangled);
 
     resolve_string_interpolation(&value, table, value.line, value.col);
 

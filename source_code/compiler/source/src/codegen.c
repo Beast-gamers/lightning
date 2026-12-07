@@ -49,6 +49,29 @@ static ASTNode *g_codegen_program_fns = NULL;
 
 static void pad(FILE *out, int indent);
 
+typedef struct { ASTNode **items; int count; int cap; } AstPtrList;
+static void astptr_push(AstPtrList *l, ASTNode *n){ if(!n) return; for(int i=0;i<l->count;i++) if(l->items[i]==n) return; if(l->count>=l->cap){ int nc=l->cap?l->cap*2:32; ASTNode **nn=(ASTNode**)realloc(l->items,nc*sizeof(ASTNode*)); if(!nn) return; l->items=nn; l->cap=nc; } l->items[l->count++]=n; }
+static void collect_const_nodes(ASTNode *n, AstPtrList *out){
+    if(!n) return;
+    if(n->type == NODE_CONST) astptr_push(out,n);
+    collect_const_nodes(n->body,out);
+    collect_const_nodes(n->orelse,out);
+    collect_const_nodes(n->else_body,out);
+    collect_const_nodes(n->cases,out);
+    collect_const_nodes(n->params,out);
+    collect_const_nodes(n->args,out);
+    collect_const_nodes(n->rest_args,out);
+    collect_const_nodes(n->index1,out);
+    collect_const_nodes(n->index2,out);
+    collect_const_nodes(n->index3,out);
+    collect_const_nodes(n->next,out);
+}
+static int const_name_emitted(AstPtrList *l, int upto, const char *name){
+    if(!name) return 0;
+    for(int i=0;i<upto;i++){ if(l->items[i] && l->items[i]->name && strcmp(l->items[i]->name,name)==0) return 1; }
+    return 0;
+}
+
 static int _str_contains_name(const char *hay, const char *name) {
     if (!hay || !name || !*name) return 0;
     size_t nlen = strlen(name);
@@ -773,6 +796,10 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         /* Global-scope variables are pre-declared in main preamble */
         declare_here = 0;
     }
+    if (node->type == NODE_CONST) {
+        /* Flat-scope const: always uses file-scope global storage. */
+        declare_here = 0;
+    }
         if (node->var_type == TYPE_OBJECT) {
         if (declare_here) {
             pad(out, indent);
@@ -860,7 +887,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         /* Array from expression returning an _ltng_ah handle (e.g. function call or alias). */
         if (node->is_expr && node->array_elem_count == 0) {
             pad(out, indent);
-            if (!g_codegen_in_function && declare_here == 0 && (node->type == NODE_CONST || node->type == NODE_LET) && top_level_name_used_in_functions(g_codegen_program_fns, node->name)) {
+            if (node->type == NODE_CONST || (!g_codegen_in_function && declare_here == 0 && node->type == NODE_LET && top_level_name_used_in_functions(g_codegen_program_fns, node->name))) {
                 fprintf(out, "%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
             } else {
                 fprintf(out, "_ltng_ah *%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
@@ -884,7 +911,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         }
         if (slots < 1) slots = 1;
         pad(out, indent);
-        if (!g_codegen_in_function && declare_here == 0 && (node->type == NODE_CONST || node->type == NODE_LET) && top_level_name_used_in_functions(g_codegen_program_fns, node->name)) {
+        if (node->type == NODE_CONST || (!g_codegen_in_function && declare_here == 0 && node->type == NODE_LET && top_level_name_used_in_functions(g_codegen_program_fns, node->name))) {
             fprintf(out, "%s = _ltng_ah_new(%d);\n", ahv, slots);
         } else {
             fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
@@ -3198,6 +3225,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         int _had = 0;
         for (ASTNode *st = program->head; st; st = st->next) {
             if (st->type != NODE_CONST && st->type != NODE_LET) continue;
+            if (st->type == NODE_CONST) continue; /* consts handled below (flat scope) */
             if (!top_level_name_used_in_functions(program->functions, st->name)) continue;
             if (st->var_type == TYPE_ARRAY) {
                 fprintf(out, "static _ltng_ah *%s__ah = NULL;\n", st->name);
@@ -3219,6 +3247,39 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             }
         }
         if (_had) fprintf(out, "\n");
+    }
+
+    /* File-scope flat consts (declared in any scope, visible in all scopes). */
+    {
+        AstPtrList _consts = {0};
+        collect_const_nodes(program->head, &_consts);
+        collect_const_nodes(program->functions, &_consts);
+        int _had = 0;
+        for (int i = 0; i < _consts.count; i++) {
+            ASTNode *st = _consts.items[i];
+            if (!st || !st->name) continue;
+            if (const_name_emitted(&_consts, i, st->name)) continue;
+            if (st->var_type == TYPE_ARRAY) {
+                fprintf(out, "static _ltng_ah *%s__ah = NULL;\n", st->name);
+                _had = 1;
+            } else if (st->var_type == TYPE_OBJECT) {
+                ObjSchema *sc = obj_lookup(st->name);
+                fprintf(out, "static char *%s = NULL;\n", st->name);
+                if (sc) {
+                    for (int fi = 0; fi < sc->count; fi++) {
+                        char *fv = obj_resolve_field_alloc(st->name, sc->fields[fi].name);
+                        fprintf(out, "static char *%s = NULL;\n", fv);
+                        free(fv);
+                    }
+                }
+                _had = 1;
+            } else {
+                fprintf(out, "static char *%s = NULL;\n", st->name);
+                _had = 1;
+            }
+        }
+        if (_had) fprintf(out, "\n");
+        free(_consts.items);
     }
 
     /* Indirect call dispatcher prototype */
@@ -3462,7 +3523,8 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     g_codegen_in_function = 0;
 
     for (int i = 0; i < table->count; i++) {
-        int _is_global_promoted = top_level_name_used_in_functions(program->functions, table->vars[i].name);
+        int _is_global_promoted = symbol_table_is_const(table, table->vars[i].name) ||
+            top_level_name_used_in_functions(program->functions, table->vars[i].name);
         if (table->vars[i].type == TYPE_ARRAY) {
             /* Array variables are declared in codegen_assign with their full
                array declaration. Skip here to avoid duplicate declaration. */
