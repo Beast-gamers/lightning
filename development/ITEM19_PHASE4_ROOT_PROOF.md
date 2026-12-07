@@ -39,7 +39,9 @@ This artifact covers the Lightning runtime GC root/collection safety model as im
 - Valgrind smoke: no leaks / 0 errors.
 - ASan+leak smoke/soak: plain + `LTNG_GC=1` + `LTNG_GC=force` pass (including copy/slice/push/for-in/cycle/string churn; runtime stress case).
 - Full runtime suite under `LTNG_GC=force`: `TOTAL=88 PASS=87 FAIL=1` (only known `phase4_propagation` path-format diff).
-- Deterministic harness: `development/tests/gc_stress_harness.sh`.
+- Deterministic stress harness: `development/tests/gc_stress_harness.sh`.
+- Deterministic seeded fuzz harness (machine-checked output equivalence across plain/GC=1/GC=force, optional ASan): `development/tests/gc_fuzz_harness.py`.
+- Source/generated-C invariant checker (machine-checked): `development/tests/gc_invariant_check.sh`.
 
 ## Residual risk (why default is not flipped)
 
