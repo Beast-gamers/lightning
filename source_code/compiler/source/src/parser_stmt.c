@@ -1989,10 +1989,18 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
     }
 
     char *mangled = mangle_name_alloc(name.value);
+    SymbolTable *root = table;
+    while (root->parent) root = root->parent;
 
     if (symbol_table_has_local(table, mangled)) {
         error_state_add(parser_errors, name.line, name.col,
             "Variable already declared in this scope");
+        skip_to_newline(lexer);
+        return;
+    }
+    if (symbol_table_is_const(root, mangled)) {
+        error_state_add(parser_errors, name.line, name.col,
+            "Cannot redefine const");
         skip_to_newline(lexer);
         return;
     }
