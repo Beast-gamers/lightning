@@ -1,6 +1,8 @@
 # Item 19 / Phase 4 Root-Safety Proof Artifact
 
-Status: **audit-based proof artifact (not machine-checked)**. GC remains **opt-in** (`LTNG_GC` unset/`0` = off; `1` = reclaim unmarked rc==0; `force` = reclaim unmarked). Default-on is a conscious gate decision.
+Status: **audit-based proof artifact + machine-checked model proof (Z3)**. GC remains **opt-in** (`LTNG_GC` unset/`0` = off; `1` = reclaim unmarked rc==0; `force` = reclaim unmarked). Default-on is a conscious gate decision.
+
+The Z3 proof is a **theorem-prover-checked proof of a formal model/abstraction** of the runtime invariants (not a proof of the full generated C implementation). The model-to-code link is covered by the audit and machine-checked invariant harness.
 
 ## Scope
 
@@ -30,6 +32,27 @@ This artifact covers the Lightning runtime GC root/collection safety model as im
 - Object-return staging globals: marked (`__ltng_oret_*`).
 - Array-return temp in cleanup path: `_ltng_rv` rooted as kind-ah before `emit_cleanup_unwind()` (`fix(runtime): root array return temp during finally unwind`).
 - Block-local emitted temps (`__oh/__nah/__ah/__wo/__apv/__rr` etc.): safe under invariant (1)/(2) because no safe point occurs inside emitted statement.
+
+## Machine-checked model proof (Z3)
+
+Toolchain: Z3 4.13.3 (installed in this proot env).
+
+Artifacts:
+- `development/proofs/gc_safety.smt2` — SMT2 model of GC safe-point/root/sweep invariants.
+- `development/proofs/check_gc_safety.sh` — runs Z3 and checks expected proof results.
+
+Proved properties (Z3 `unsat` for negation): 
+- P1: GC never runs during expression evaluation (single safe-point boundary).
+- P2: root-class object is not swept.
+- P3: reachable object is not swept.
+- P4: sweep implies unmarked + collectible condition.
+- P5: non-force mode never sweeps rc>0 unmarked object.
+- Sanity: model is satisfiable (`sat`).
+
+Run:
+```bash
+bash development/proofs/check_gc_safety.sh
+```
 
 ## Evidence
 

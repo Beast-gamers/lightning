@@ -257,6 +257,7 @@ Remaining: continue auditing any newly added codegen temp paths as code evolves.
 - [x] array-return temp (`_ltng_rv`) in try/finally cleanup path tracked as GC root (`_ltng_roots_track`, kind ah) before unwind/finally statements.
 - [x] expression-temp audit: GC runs only at `codegen_statement` entry (no mid-expression/mid-statement safe point), so C locals inside one emitted statement cannot be collected mid-statement; managed returns are arena/retbuf-rooted, user slots are ds_set/locals/roots/at tracked, exc/oret globals marked.
 - [x] audit-based root-safety proof artifact: `development/ITEM19_PHASE4_ROOT_PROOF.md`.
+- [x] Z3 machine-checked model proof (safe-point/root/sweep invariants): `development/proofs/gc_safety.smt2`, `development/proofs/check_gc_safety.sh`.
 - [x] deterministic GC stress harness: `development/tests/gc_stress_harness.sh` (plain + `LTNG_GC=1` + `LTNG_GC=force`, ASan when available).
 - [x] deterministic seeded fuzz harness (machine-checked mode/output equivalence): `development/tests/gc_fuzz_harness.py`.
 - [x] machine-checked source/generated-C invariant checker: `development/tests/gc_invariant_check.sh`.
