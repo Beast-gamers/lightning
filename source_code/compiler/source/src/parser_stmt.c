@@ -72,7 +72,7 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
         /* Sole argument only if next token closes typeof */
         if (lexer->current < lexer->count && lexer_peek(lexer).type == TOKEN_RPAREN) {
             if ((strcmp(arg.value, "toint") == 0 || strcmp(arg.value, "int") == 0 ||
-                 strcmp(arg.value, "tofloat") == 0 || strcmp(arg.value, "float") == 0) &&
+                 strcmp(arg.value, "tofloat") == 0 || strcmp(arg.value, "float") == 0 || strcmp(arg.value, "tonum") == 0 || strcmp(arg.value, "num") == 0) &&
                 inner_tokens == 1 && first_inner.type == TOKEN_STRING) {
                 const char *sv = first_inner.value;
                 int slen = (int)strlen(sv);
@@ -97,6 +97,7 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
             VarType cvt;
             if (strcmp(arg.value, "toint") == 0 || strcmp(arg.value, "int") == 0) cvt = TYPE_INT;
             else if (strcmp(arg.value, "tofloat") == 0 || strcmp(arg.value, "float") == 0) cvt = TYPE_FLOAT;
+            else if (strcmp(arg.value, "tonum") == 0 || strcmp(arg.value, "num") == 0) cvt = TYPE_NUM;
             else if (strcmp(arg.value, "tostring") == 0 || strcmp(arg.value, "string") == 0) cvt = TYPE_STRING;
             else if (strcmp(arg.value, "tochar") == 0 || strcmp(arg.value, "char") == 0) cvt = TYPE_CHAR;
             else cvt = TYPE_BOOL; /* tobool/bool */
@@ -2359,6 +2360,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             switch (vtype) {
                 case TYPE_INT: value.type = TOKEN_INT_LIT; free(value.value); value.value = ltng_strdup("0"); break;
                 case TYPE_FLOAT: value.type = TOKEN_INT_LIT; free(value.value); value.value = ltng_strdup("0"); break;
+                case TYPE_NUM: value.type = TOKEN_INT_LIT; free(value.value); value.value = ltng_strdup("0"); break;
                 case TYPE_STRING: value.type = TOKEN_STRING; free(value.value); value.value = ltng_strdup(""); break;
                 case TYPE_CHAR: value.type = TOKEN_STRING; free(value.value); value.value = ltng_strdup(""); break;
                 case TYPE_BOOL: value.type = TOKEN_INT_LIT; free(value.value); value.value = ltng_strdup("false"); break;
@@ -2429,7 +2431,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             if (arg_tok_count == 1 && (arg.type == TOKEN_STRING || arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT ||
                  arg.type == TOKEN_CHAR || arg.type == TOKEN_IDENT)) {
                 handled = 1;
-                if (arg.type == TOKEN_STRING && (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0 || strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0)) {
+                if (arg.type == TOKEN_STRING && (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0 || strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0)) {
                     const char *sv = arg.value; int slen = (int)strlen(sv), ok = 0;
                     if (slen > 0) { int k=0; if(sv[k]=='+'||sv[k]=='-') k++; int digits=0,dot=0,valid=1; for(;k<slen;k++){ if(sv[k]>='0'&&sv[k]<='9') digits=1; else if(sv[k]=='.'&&!dot) dot=1; else {valid=0;break;} } if(valid&&digits) ok=1; }
                     if (!ok) { char *msg = _ltng_cfmt("Invalid conversion: cannot convert \"%s\" with %s", sv, conv.value); error_state_add(parser_errors, conv.line, conv.col, msg ? msg : ""); free(msg); }
@@ -2441,7 +2443,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
                     else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
                     expr_type = TYPE_FLOAT;
                     if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
                     else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
@@ -2525,7 +2527,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     expr_type = TYPE_INT;
                     if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
                     expr_type = TYPE_FLOAT;
                     if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
@@ -3323,6 +3325,7 @@ const char *type_name_str(VarType t) {
     switch (t) {
         case TYPE_INT: return "int";
         case TYPE_FLOAT: return "float";
+        case TYPE_NUM: return "num";
         case TYPE_STRING: return "string";
         case TYPE_CHAR: return "char";
         case TYPE_BOOL: return "bool";
@@ -3344,8 +3347,8 @@ int check_set_type_immutable(SymbolTable *table, const char *mangled,
     VarType existing = symbol_table_get(table, mangled);
     if (existing != new_type) {
         /* Allow numeric compatibility (int <-> float) */
-        if ((existing == TYPE_INT || existing == TYPE_FLOAT) &&
-            (new_type == TYPE_INT || new_type == TYPE_FLOAT)) {
+        if ((existing == TYPE_INT || existing == TYPE_FLOAT || existing == TYPE_NUM) &&
+            (new_type == TYPE_INT || new_type == TYPE_FLOAT || new_type == TYPE_NUM)) {
             return 1;
         }
         /* char and string are closely related in this runtime */
@@ -4320,7 +4323,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             if (arg_tok_count == 1 && (arg.type == TOKEN_STRING || arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT ||
                  arg.type == TOKEN_CHAR || arg.type == TOKEN_IDENT)) {
                 handled = 1;
-                if (arg.type == TOKEN_STRING && (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0 || strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0)) {
+                if (arg.type == TOKEN_STRING && (strcmp(conv.value, "toint") == 0 || strcmp(conv.value, "int") == 0 || strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0)) {
                     const char *sv = arg.value; int slen = (int)strlen(sv), ok = 0;
                     if (slen > 0) { int k=0; if(sv[k]=='+'||sv[k]=='-') k++; int digits=0,dot=0,valid=1; for(;k<slen;k++){ if(sv[k]>='0'&&sv[k]<='9') digits=1; else if(sv[k]=='.'&&!dot) dot=1; else {valid=0;break;} } if(valid&&digits) ok=1; }
                     if (!ok) { char *msg = _ltng_cfmt("Invalid conversion: cannot convert \"%s\" with %s", sv, conv.value); error_state_add(parser_errors, conv.line, conv.col, msg ? msg : ""); free(msg); }
@@ -4332,7 +4335,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
                     else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
                     expr_type = TYPE_FLOAT;
                     if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
                     else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
@@ -4415,7 +4418,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     expr_type = TYPE_INT;
                     if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
                     expr_type = TYPE_FLOAT;
                     if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
@@ -7520,6 +7523,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 if (sole) {
                     if (strcmp(ct.value, "toint") == 0 || strcmp(ct.value, "int") == 0) conv_override = TYPE_INT;
                     else if (strcmp(ct.value, "tofloat") == 0 || strcmp(ct.value, "float") == 0) conv_override = TYPE_FLOAT;
+                    else if (strcmp(ct.value, "tonum") == 0 || strcmp(ct.value, "num") == 0) conv_override = TYPE_NUM;
                     else if (strcmp(ct.value, "tobool") == 0 || strcmp(ct.value, "bool") == 0) conv_override = TYPE_BOOL;
                     else if (strcmp(ct.value, "tochar") == 0 || strcmp(ct.value, "char") == 0) conv_override = TYPE_CHAR;
                     else if (strcmp(ct.value, "tostring") == 0 || strcmp(ct.value, "string") == 0) conv_override = TYPE_STRING;

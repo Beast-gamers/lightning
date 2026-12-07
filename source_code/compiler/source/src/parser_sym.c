@@ -515,6 +515,7 @@ VarType detect_type(const char *value) {
 int is_type_keyword(const char *name) {
     return strcmp(name, "int") == 0 ||
            strcmp(name, "float") == 0 ||
+           strcmp(name, "num") == 0 ||
            strcmp(name, "string") == 0 ||
            strcmp(name, "char") == 0 ||
            strcmp(name, "bool") == 0 ||
@@ -535,6 +536,7 @@ int is_type_conversion(const char *name) {
            strcmp(name, "tostring") == 0 || strcmp(name, "string") == 0 ||
            strcmp(name, "tobool") == 0 || strcmp(name, "bool") == 0 ||
            strcmp(name, "tofloat") == 0 || strcmp(name, "float") == 0 ||
+           strcmp(name, "tonum") == 0 || strcmp(name, "num") == 0 ||
            strcmp(name, "tochar") == 0 || strcmp(name, "char") == 0;
 }
 
@@ -665,6 +667,7 @@ char *mangle_name_alloc(const char *in) {
 VarType type_keyword_to_vartype(const char *name) {
     if (strcmp(name, "int") == 0) return TYPE_INT;
     if (strcmp(name, "float") == 0) return TYPE_FLOAT;
+    if (strcmp(name, "num") == 0) return TYPE_NUM;
     if (strcmp(name, "string") == 0) return TYPE_STRING;
     if (strcmp(name, "char") == 0) return TYPE_CHAR;
     if (strcmp(name, "bool") == 0) return TYPE_BOOL;

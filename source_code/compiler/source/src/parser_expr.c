@@ -1386,10 +1386,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 /* Type conversion functions: toint/tofloat/tostring/tobool/tochar and aliases */
                 if ((is_type_conversion(tok.value) ||
                      strcmp(tok.value, "int") == 0 || strcmp(tok.value, "float") == 0 ||
+                     strcmp(tok.value, "num") == 0 ||
                      strcmp(tok.value, "string") == 0 || strcmp(tok.value, "bool") == 0 ||
                      strcmp(tok.value, "char") == 0) && lexer_peek(lexer).type == TOKEN_LPAREN) {
                     int _ck_int = (strcmp(tok.value,"toint")==0||strcmp(tok.value,"int")==0);
-                    int _ck_float = (strcmp(tok.value,"tofloat")==0||strcmp(tok.value,"float")==0);
+                    int _ck_float = (strcmp(tok.value,"tofloat")==0||strcmp(tok.value,"float")==0||strcmp(tok.value,"tonum")==0||strcmp(tok.value,"num")==0);
                     int _ck_str = (strcmp(tok.value,"tostring")==0||strcmp(tok.value,"string")==0);
                     int _ck_bool = (strcmp(tok.value,"tobool")==0||strcmp(tok.value,"bool")==0);
                     int _ck_char = (strcmp(tok.value,"tochar")==0||strcmp(tok.value,"char")==0);
@@ -4524,6 +4525,7 @@ const char *var_type_name(VarType t) {
     switch (t) {
         case TYPE_INT: return "int";
         case TYPE_FLOAT: return "float";
+        case TYPE_NUM: return "num";
         case TYPE_STRING: return "string";
         case TYPE_CHAR: return "char";
         case TYPE_BOOL: return "bool";

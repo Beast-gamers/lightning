@@ -121,45 +121,51 @@ Requested behavior:
 - Update syntax/reference docs where numeric types are listed (if present in repo docs used by users/tests).
 - Keep examples consistent with new default (`num`) behavior.
 
-## Implementation steps (recommended order)
+## Implementation steps (one-by-one checklist)
 
-1. **Add TYPE_NUM plumbing (no semantic flip yet)**
-   - Add enum value and all switch/name/conversion recognition.
-   - Build must stay clean (`-Wall -Wextra -pedantic -std=c99`).
+- [x] **Step 1: TYPE_NUM plumbing (no semantic flip yet)**
+  - Add `TYPE_NUM` to `VarType` enum (`ltng.h`).
+  - Add type-name/keyword/conversion recognition (`num`, `tonum`) in `parser_sym.c`.
+  - Add `TYPE_NUM` to name/default switches in `parser_stmt.c`, `parser_expr.c` (`var_type_name`), `codegen.c`.
+  - Add `num/tonum` recognition in parser conversion checks (no behavior change for existing types).
+  - Build must stay clean (`-Wall -Wextra -pedantic -std=c99`).
+  - Do NOT make `let x=5` become num yet.
 
-2. **Add `tonum/num` conversion support (explicit use)**
-   - Parse/recognize `num(x)` and `tonum(x)` in all conversion paths.
-   - Implement folding and runtime/codegen conversion.
-   - Add tests for `num(...)`/`tonum(...)`.
+- [ ] **Step 2: `tonum/num` conversion support (explicit use)**
+  - Parse/recognize `num(x)` and `tonum(x)` in all conversion paths.
+  - Implement folding and runtime/codegen conversion.
+  - Add tests for `num(...)`/`tonum(...)`.
 
-3. **Introduce NUM typing in expression engine carefully**
-   - Make numeric literals/expressions produce `TYPE_NUM` where intended.
-   - Add a single stringification rule for numeric expressions used as strings.
-   - Verify `write(5/2)` path before broad rollout.
+- [ ] **Step 3: Make parser_expr NUM-aware (no default inference flip)**
+  - Treat `TYPE_NUM` as numeric in identifier typing, arithmetic/comparison/mod/div, unary ops, ++/--, and string-concat numeric context checks.
+  - Ensure NUM expressions stringify safely (no raw C double emitted into `char*` contexts).
+  - Keep literal/variable default inference unchanged in this step.
 
-4. **Switch declaration inference (clarified rule)**
-   - `let x = 5` / `let x = 3.14` => `TYPE_NUM` (mutable unlocked let declared with int/float value).
-   - `let x = num` explicit type declaration => `TYPE_NUM`.
-   - `const` remains concrete (`int`/`float`) because const is immutable.
-   - Literals remain `int`/`float` in expression typing (`typeof(5)` stays `int`).
-   - Confirm symbol table/type-lock behavior.
+- [ ] **Step 4: Declaration rule (clarified)**
+  - `let x = 5` / `let x = 3.14` => `TYPE_NUM` (mutable unlocked let declared with int/float value).
+  - `let x = num` explicit type declaration => `TYPE_NUM`.
+  - `const` remains concrete (`int`/`float`).
+  - Literals remain `int`/`float` in expression typing.
 
-5. **Division/modulo semantics**
-   - Ensure `/` uses decimal path for NUM.
-   - Define `%` for NUM and implement consistently.
-   - Keep zero-division diagnostics.
+- [ ] **Step 5: Division/modulo semantics for NUM**
+  - Ensure `/` uses decimal path for NUM.
+  - Define `%` for NUM and implement consistently.
+  - Keep zero-division diagnostics.
 
-6. **Propagate NUM through all syntax contexts**
-   - function params/returns, arrays, object fields, for-ranges/index checks, comparisons, unary ops, ++/--, casts/conversions, builtins.
-   - Fix every switch/default fallthrough.
+- [ ] **Step 6: Propagate NUM through remaining syntax**
+  - function params/returns, arrays, object fields, for-ranges/index checks, casts/conversions, builtins.
+  - Fix every switch/default fallthrough.
 
-7. **Update/extend tests (both suites)**
-   - Update existing tests whose expected behavior changes intentionally (typeof/int-div cases).
-   - Add new targeted tests for NUM semantics (suite 2 style, one area per file).
+- [ ] **Step 7: Update/extend tests (both suites)**
+  - Update existing tests whose expected behavior changes intentionally.
+  - Add targeted NUM tests.
 
-8. **Validate and sync**
-   - Full suite 1 + suite 2 pass.
-   - Rebuild/resync binaries if compiler changed.
+- [ ] **Step 8: Validate and sync**
+  - Full suite 1 + suite 2 pass.
+  - Rebuild/resync binaries via `source_code/builds/build.sh` and push in chunks.
+
+## Progress log
+- 2026-12-08: Plan created and clarified. Step 1 done (TYPE_NUM plumbing + keyword/conversion recognition, no semantic flip). Suite 1 PASS=258.
 
 ## Test plan (must add/update)
 
