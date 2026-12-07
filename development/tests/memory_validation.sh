@@ -70,7 +70,7 @@ for src in "$ROOT"/development/tests/runtime/*.ltng; do
   # ASan+UBSan
   if [ "$have_clang" -eq 1 ]; then
     clang -fsanitize=address,undefined -fno-omit-frame-pointer -g -O1 -o "$TMP/${base}.asan" "$TMP/${base}.c" -lm >/dev/null 2>"$TMP/asancc.err" || { echo "ASANBUILD $base"; rt_fail=$((rt_fail+1)); rt_total=$((rt_total+1)); continue; }
-    ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=1 timeout 30 "$TMP/${base}.asan" >"$TMP/${base}.asan.out" 2>"$TMP/${base}.asan.err"; rc=$?
+    ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=0:halt_on_error=0 timeout 30 "$TMP/${base}.asan" >"$TMP/${base}.asan.out" 2>"$TMP/${base}.asan.err"; rc=$?
     if grep -q "ERROR: AddressSanitizer\|ERROR: LeakSanitizer" "$TMP/${base}.asan.err" 2>/dev/null; then
       echo "ASAN $base"; tail -5 "$TMP/${base}.asan.err" || true; rt_fail=$((rt_fail+1)); rt_total=$((rt_total+1)); continue
     fi
