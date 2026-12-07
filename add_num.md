@@ -1,0 +1,199 @@
+# Plan: Add `num` dtype (int+float) consistently
+
+## Goal
+Add a new numeric dtype `num` that can hold both integer and floating-point numeric values, and make numeric behavior consistent across Lightning syntax.
+
+Requested behavior:
+- `num` can hold ints and floats.
+- Add `tonum()` and `num()` conversion functions.
+- `let x = 5` / `let x = 2.5` should default to `num`.
+- `5/2` should produce `2.5` (numeric/decimal division), not integer-truncated output.
+- Consistent through all language syntax (literals, variables, consts, params, returns, arrays/objects fields where applicable, arithmetic/comparisons, conversions, typeof, formatting/printing, C interop paths).
+
+## Current state (relevant)
+- Types are `TYPE_INT, TYPE_FLOAT, TYPE_STRING, TYPE_CHAR, TYPE_BOOL, TYPE_OBJECT, TYPE_NULL, TYPE_ARRAY, TYPE_VOID` (`source_code/compiler/source/src/ltng.h`).
+- Values are runtime string-backed (`char*` / `_ltng_ds_*`) in generated C; numeric ops often emit C numeric expressions and then stringify when needed.
+- Numeric literal inference and operator typing are handled mainly in `source_code/compiler/source/src/parser_expr.c`.
+- Type keywords/conversion recognition is in `source_code/compiler/source/src/parser_sym.c` and parser/codegen switch sites.
+- Existing tests assert current int/float behavior (including `typeof` and integer division cases), so this is a semantics change that requires test updates/additions.
+
+## Semantics (target)
+### `num` type
+- `num` is the general numeric type (accepts integer and float numeric values).
+- Numeric literals default to `num`:
+  - `5` => `num`
+  - `2.5` => `num`
+- `int` and `float` remain explicit/conversion/compatibility types as needed (do not break explicit annotations/casts unless intentionally migrated), but default numeric inference chooses `num`.
+- `typeof(5)` => `num` (or consistent chosen string; pick one and use everywhere) and `typeof(2.5)` => `num`.
+
+### Division/modulo
+- `/` on numeric operands defaults to numeric (non-truncating) result for `num` (e.g. `5/2 == 2.5`).
+- `%` for `num` should follow a defined numeric rule (recommend float-safe modulo via existing `_LTNG_*MOD_D` path when num is float-capable; document exact behavior).
+- Explicit integer division behavior must be decided:
+  - Option A (recommended): keep `toint(...)`/`int(...)` for integer-specific results; `num` division is decimal.
+  - Option B: add explicit integer division operator/helper (only if needed).
+- Division/modulo by zero diagnostics remain.
+
+### Conversions
+- Add `num(x)` and `tonum(x)` builtins (same syntax family as `int/toint/float/tofloat/...`).
+- `tonum` accepts numeric strings/ints/floats/bools/chars per existing conversion rules (define exact table).
+- Invalid numeric conversion should produce the same style of diagnostics/runtime behavior as existing `toint/tofloat`.
+- `typeof(num(x))` is `num`.
+
+### Assignment/compatibility
+- `num` can accept int and float values.
+- `int`/`float`/`num` interoperability rules must be explicit and consistent:
+  - assigning `int` literal/value to `num`: OK
+  - assigning `float` literal/value to `num`: OK
+  - assigning `num` to `int`/`float`: follow conversion/immutability rules (likely require explicit conversion where type-locked; document)
+- Preserve existing `set`/type-lock behavior unless intentionally changed; update errors/tests accordingly.
+
+## Code touchpoints (by file)
+
+### 1) Type system / headers
+- `source_code/compiler/source/src/ltng.h`
+  - Add `TYPE_NUM` to `VarType` enum.
+  - Update any type-related prototypes/comments if needed.
+
+### 2) Symbol/type helpers
+- `source_code/compiler/source/src/parser_sym.c`
+  - `type_keyword_to_vartype`: recognize `num`.
+  - `is_type_keyword`: include `num`.
+  - `is_type_conversion`: include `tonum` and `num`.
+  - Any reserved/type-name tables that currently list only int/float/string/char/bool/obj/array/null.
+
+### 3) Expression parsing / typing / folding
+- `source_code/compiler/source/src/parser_expr.c` (main work)
+  - Add `num` handling to type name helpers (`var_type_name` / typeof helpers).
+  - Recognize `tonum`/`num` in all conversion detection paths (not just one block):
+    - constant-fold conversion path
+    - identifier-call conversion path
+    - conversion-kind checks (`_ck_int/_ck_float/_ck_str/_ck_bool/_ck_char`) or introduce `_ck_num` cleanly
+    - any `strcmp(..., "tofloat")`/`"float"` conversion-name switches/lists
+  - Literal inference:
+    - `TOKEN_INT_LIT` => `TYPE_NUM` by default
+    - `TOKEN_FLOAT_LIT` => `TYPE_NUM` by default
+  - Numeric type promotion:
+    - `INT/FLOAT/NUM` combinations should yield `NUM` (unless a context requires bool/string/explicit cast)
+    - unary `+/-` on NUM stays NUM
+    - increment/decrement on NUM works (preserve numeric semantics; define string formatting)
+  - Division/modulo:
+    - treat `TYPE_NUM` as floating-capable division/modulo path (`_LTNG_NZDIV_D`/`_LTNG_NZMOD_D` or equivalent)
+    - ensure `5/2` emits decimal result
+  - Stringification rule (critical): when expression result is numeric (NUM/FLOAT/INT) but consumer expects string (e.g. write arg, string concat context, general expression embedding), emit a C string expression (not raw `double`).
+    - Audit all places that currently emit raw numeric C for arithmetic in string contexts.
+    - Use a consistent formatter (e.g. `%g`/existing numeric formatting helper) for NUM.
+  - `typeof` folding/formatting must return `num` for NUM.
+
+### 4) Statement parsing / declarations / conversions
+- `source_code/compiler/source/src/parser_stmt.c`
+  - `type_name_str` / type printing: include `TYPE_NUM`.
+  - All conversion-keyword checks currently listing `tofloat/float` also handle `tonum/num` as appropriate.
+  - `let/const` inference:
+    - default numeric inference should result in `TYPE_NUM` for int/float literals and numeric expressions.
+  - Type immutability/assignment checks:
+    - allow NUM where int/float numeric compatibility is intended.
+    - define/implement explicit rules for NUM <-> INT/FLOAT <-> BOOL/STRING/CHAR.
+  - Function param/return parsing if it accepts type keywords (add `num`).
+  - For-loop / index / conversion contexts that special-case INT/FLOAT must include NUM.
+
+### 5) Codegen
+- `source_code/compiler/source/src/codegen.c`
+  - `default_for(TYPE_NUM)`.
+  - Any switch over `VarType` that is missing `TYPE_NUM`.
+  - Numeric formatting/printing paths:
+    - ensure NUM values print as decimal (`2.5`) and integers sensibly (`5` or `5.0`? choose one; recommend `%g`-style normalization for NUM).
+  - Conversion codegen paths (`toint/tofloat/...`) add `tonum/num` behavior.
+  - Arithmetic codegen paths must not emit raw double into `char*` slots.
+  - Array/object typed fields and metadata must accept/store NUM.
+
+### 6) Lexer (only if needed)
+- `source_code/compiler/source/src/lexer.c`
+  - Usually no token changes needed because `num` is an identifier keyword by name; only touch if keywords are tokenized specially.
+
+### 7) Docs/syntax references (keep consistent)
+- Update syntax/reference docs where numeric types are listed (if present in repo docs used by users/tests).
+- Keep examples consistent with new default (`num`) behavior.
+
+## Implementation steps (recommended order)
+
+1. **Add TYPE_NUM plumbing (no semantic flip yet)**
+   - Add enum value and all switch/name/conversion recognition.
+   - Build must stay clean (`-Wall -Wextra -pedantic -std=c99`).
+
+2. **Add `tonum/num` conversion support (explicit use)**
+   - Parse/recognize `num(x)` and `tonum(x)` in all conversion paths.
+   - Implement folding and runtime/codegen conversion.
+   - Add tests for `num(...)`/`tonum(...)`.
+
+3. **Introduce NUM typing in expression engine carefully**
+   - Make numeric literals/expressions produce `TYPE_NUM` where intended.
+   - Add a single stringification rule for numeric expressions used as strings.
+   - Verify `write(5/2)` path before broad rollout.
+
+4. **Switch default declaration inference**
+   - `let x = 5` / `let x = 2.5` => `TYPE_NUM`.
+   - `const` same rule.
+   - Confirm symbol table/type-lock behavior.
+
+5. **Division/modulo semantics**
+   - Ensure `/` uses decimal path for NUM.
+   - Define `%` for NUM and implement consistently.
+   - Keep zero-division diagnostics.
+
+6. **Propagate NUM through all syntax contexts**
+   - function params/returns, arrays, object fields, for-ranges/index checks, comparisons, unary ops, ++/--, casts/conversions, builtins.
+   - Fix every switch/default fallthrough.
+
+7. **Update/extend tests (both suites)**
+   - Update existing tests whose expected behavior changes intentionally (typeof/int-div cases).
+   - Add new targeted tests for NUM semantics (suite 2 style, one area per file).
+
+8. **Validate and sync**
+   - Full suite 1 + suite 2 pass.
+   - Rebuild/resync binaries if compiler changed.
+
+## Test plan (must add/update)
+
+### Core NUM semantics
+- `let x = 5; write(typeof(x))` => `num` (final chosen name).
+- `let x = 2.5; write(typeof(x))` => `num`.
+- `let x = 5; write(5/2)` => `2.5`.
+- `write(1/2)`, `write(3/2)`, `write(5/2)` decimal results.
+- `num(5)`, `num(2.5)`, `num("2.5")`, `tonum("10")`, `tonum(true/false)` (per defined rules).
+
+### Arithmetic/comparisons
+- `+ - * / %` with num+num, num+int, num+float.
+- unary minus, nested expressions, precedence.
+- comparisons (`== != < > <= >=`) with mixed num/int/float.
+- ++/-- on num variables.
+
+### Declarations/assignment
+- `let`, `const`, reassignment with `set`.
+- type immutability interactions (especially when a var inferred as num gets int/float values).
+- const flat-scope behavior still holds for num.
+
+### Functions/containers
+- num params/return values.
+- arrays of num values, indexing, iteration.
+- object fields holding num values.
+- conversion calls inside expressions/strings.
+
+### Regression/compat
+- existing float/int explicit conversions still work (`toint`, `tofloat`).
+- no regressions in string concat, arrays, objects, try/catch, GC tests.
+
+## Risks / watchouts
+- **Biggest risk:** emitting raw C `double` into string (`char*`) contexts (causes C compile failure like `const char *__ws = 5 / ...;`).
+- Changing default numeric type will break existing tests that expect `int`/`float` typeof and integer division.
+- Switch exhaustiveness warnings (`-Wall -Wextra -pedantic`) when `TYPE_NUM` added.
+- Division/modulo behavior changes may affect existing runtime tests.
+- Keep const/let flat-scope and GC fixes intact.
+
+## Validation checklist
+- `make clean && make -j4` in `source_code/compiler` (0 warnings).
+- `bash development/tests/run_tests.sh` (suite 1) PASS.
+- `bash development/tests2/run_tests.sh` (suite 2) PASS.
+- `bash development/tests/run_all_suites.sh sequential` PASS.
+- If compiler changed: resync binaries via `source_code/builds/build.sh` and push in chunks.
+- Do not commit untracked debug dirs / `memory_test.md` / generated `_ir` artifacts.
