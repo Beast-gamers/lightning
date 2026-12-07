@@ -49,6 +49,59 @@ static ASTNode *g_codegen_program_fns = NULL;
 
 static void pad(FILE *out, int indent);
 
+static int _str_contains_name(const char *hay, const char *name) {
+    if (!hay || !name || !*name) return 0;
+    size_t nlen = strlen(name);
+    const char *p = hay;
+    while ((p = strstr(p, name)) != NULL) {
+        char before = (p == hay) ? 0 : p[-1];
+        char after = p[nlen];
+        int before_ok = !(isalnum((unsigned char)before) || before == '_');
+        int after_ok = !(isalnum((unsigned char)after) || after == '_');
+        if (before_ok && after_ok) return 1;
+        p++;
+    }
+    return 0;
+}
+
+static int ast_uses_name(ASTNode *n, const char *name) {
+    if (!n || !name || !*name) return 0;
+    if (_str_contains_name(n->name, name)) return 1;
+    if (_str_contains_name(n->value, name)) return 1;
+    if (_str_contains_name(n->for_var, name)) return 1;
+    if (_str_contains_name(n->for_start, name)) return 1;
+    if (_str_contains_name(n->for_end, name)) return 1;
+    if (_str_contains_name(n->for_step, name)) return 1;
+    if (_str_contains_name(n->array_index, name)) return 1;
+    if (_str_contains_name(n->return_obj_base, name)) return 1;
+    if (_str_contains_name(n->variadic_name, name)) return 1;
+    if (_str_contains_name(n->catch_type, name)) return 1;
+    if (n->captures) {
+        for (int i = 0; i < n->capture_count; i++) {
+            if (_str_contains_name(n->captures[i], name)) return 1;
+        }
+    }
+    if (ast_uses_name(n->body, name)) return 1;
+    if (ast_uses_name(n->orelse, name)) return 1;
+    if (ast_uses_name(n->else_body, name)) return 1;
+    if (ast_uses_name(n->cases, name)) return 1;
+    if (ast_uses_name(n->params, name)) return 1;
+    if (ast_uses_name(n->args, name)) return 1;
+    if (ast_uses_name(n->rest_args, name)) return 1;
+    if (ast_uses_name(n->index1, name)) return 1;
+    if (ast_uses_name(n->index2, name)) return 1;
+    if (ast_uses_name(n->index3, name)) return 1;
+    if (ast_uses_name(n->next, name)) return 1;
+    return 0;
+}
+
+static int top_level_name_used_in_functions(ASTNode *functions, const char *name) {
+    for (ASTNode *fn = functions; fn; fn = fn->next) {
+        if (ast_uses_name(fn, name)) return 1;
+    }
+    return 0;
+}
+
 static ObjSchema *fn_return_obj_schema(ASTNode *fn) {
     if (!fn || !fn->return_obj_base[0]) return NULL;
     if (fn->return_type != TYPE_OBJECT) return NULL;
@@ -807,7 +860,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         /* Array from expression returning an _ltng_ah handle (e.g. function call or alias). */
         if (node->is_expr && node->array_elem_count == 0) {
             pad(out, indent);
-            if (!g_codegen_in_function && declare_here == 0 && node->type == NODE_CONST) {
+            if (!g_codegen_in_function && declare_here == 0 && (node->type == NODE_CONST || node->type == NODE_LET) && top_level_name_used_in_functions(g_codegen_program_fns, node->name)) {
                 fprintf(out, "%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
             } else {
                 fprintf(out, "_ltng_ah *%s = _ltng_ah_unbox(%s);\n", ahv, node->value);
@@ -831,7 +884,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         }
         if (slots < 1) slots = 1;
         pad(out, indent);
-        if (!g_codegen_in_function && declare_here == 0 && node->type == NODE_CONST) {
+        if (!g_codegen_in_function && declare_here == 0 && (node->type == NODE_CONST || node->type == NODE_LET) && top_level_name_used_in_functions(g_codegen_program_fns, node->name)) {
             fprintf(out, "%s = _ltng_ah_new(%d);\n", ahv, slots);
         } else {
             fprintf(out, "_ltng_ah *%s = _ltng_ah_new(%d);\n", ahv, slots);
@@ -3140,11 +3193,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     }
     fprintf(out, "}\n\n");
 
-    /* File-scope top-level consts (visible to functions). */
+    /* File-scope top-level vars (visible to functions). */
     if (program->head) {
         int _had = 0;
         for (ASTNode *st = program->head; st; st = st->next) {
-            if (st->type != NODE_CONST) continue;
+            if (st->type != NODE_CONST && st->type != NODE_LET) continue;
+            if (!top_level_name_used_in_functions(program->functions, st->name)) continue;
             if (st->var_type == TYPE_ARRAY) {
                 fprintf(out, "static _ltng_ah *%s__ah = NULL;\n", st->name);
                 _had = 1;
@@ -3408,7 +3462,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     g_codegen_in_function = 0;
 
     for (int i = 0; i < table->count; i++) {
-        int _is_global_const = symbol_table_is_const(table, table->vars[i].name);
+        int _is_global_promoted = top_level_name_used_in_functions(program->functions, table->vars[i].name);
         if (table->vars[i].type == TYPE_ARRAY) {
             /* Array variables are declared in codegen_assign with their full
                array declaration. Skip here to avoid duplicate declaration. */
@@ -3417,7 +3471,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
         if (table->vars[i].type == TYPE_OBJECT) {
             ObjSchema *sc = obj_lookup(table->vars[i].name);
             const char *dv = sc ? sc->default_val : "";
-            if (_is_global_const) {
+            if (_is_global_promoted) {
                 fprintf(out, "    %s = _ltng_ds_new(\"", table->vars[i].name);
             } else {
                 fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
@@ -3428,7 +3482,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             if (sc) {
                 for (int fi = 0; fi < sc->count; fi++) {
                     char *fv = obj_resolve_field_alloc(table->vars[i].name, sc->fields[fi].name);
-                    if (_is_global_const) {
+                    if (_is_global_promoted) {
                         fprintf(out, "    %s = _ltng_ds_new(\"", fv);
                     } else {
                         fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
@@ -3441,7 +3495,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                 mark_obj_fields_declared(table->vars[i].name);
             }
         } else {
-            if (_is_global_const) {
+            if (_is_global_promoted) {
                 fprintf(out, "    %s = _ltng_ds_new(\"", table->vars[i].name);
             } else {
                 fprintf(out, "    char *%s = _ltng_ds_new(\"", table->vars[i].name);
