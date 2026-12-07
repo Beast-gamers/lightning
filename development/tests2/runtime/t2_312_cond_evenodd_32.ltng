@@ -1,0 +1,2 @@
+let x = 32
+if (x % 2 == 0) { write("even") } else { write("odd") }

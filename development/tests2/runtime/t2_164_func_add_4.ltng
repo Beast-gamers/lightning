@@ -1,0 +1,2 @@
+function f4(x) { return x + 4 }
+write(f4(4))

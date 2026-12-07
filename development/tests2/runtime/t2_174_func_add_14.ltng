@@ -1,0 +1,2 @@
+function f14(x) { return x + 14 }
+write(f14(14))

@@ -1,0 +1,2 @@
+function f31(x) { return x + 31 }
+write(f31(31))

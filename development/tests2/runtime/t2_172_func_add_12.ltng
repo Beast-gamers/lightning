@@ -1,0 +1,2 @@
+function f12(x) { return x + 12 }
+write(f12(12))

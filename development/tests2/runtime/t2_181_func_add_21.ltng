@@ -1,0 +1,2 @@
+function f21(x) { return x + 21 }
+write(f21(21))

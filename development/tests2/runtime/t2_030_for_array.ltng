@@ -1,0 +1,3 @@
+let s = 0
+for (x in [1,2,3,4]) { set s = s + x }
+write(s)

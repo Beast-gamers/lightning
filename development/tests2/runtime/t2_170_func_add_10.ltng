@@ -1,0 +1,2 @@
+function f10(x) { return x + 10 }
+write(f10(10))

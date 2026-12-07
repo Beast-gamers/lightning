@@ -1,0 +1,2 @@
+function f28(x) { return x + 28 }
+write(f28(28))

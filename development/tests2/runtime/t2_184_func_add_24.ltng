@@ -1,0 +1,2 @@
+function f24(x) { return x + 24 }
+write(f24(24))

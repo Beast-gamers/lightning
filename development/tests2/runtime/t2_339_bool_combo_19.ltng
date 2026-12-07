@@ -1,0 +1,2 @@
+let r = false or false
+if (r) { write("T") } else { write("F") }

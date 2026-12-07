@@ -1,0 +1,5 @@
+let a = [11,12,13]
+a.push(14)
+write(a.length)
+write(a[1])
+write(a[4])

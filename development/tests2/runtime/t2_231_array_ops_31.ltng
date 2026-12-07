@@ -1,0 +1,5 @@
+let a = [31,32,33]
+a.push(34)
+write(a.length)
+write(a[1])
+write(a[4])

@@ -1,0 +1,4 @@
+let a = 28
+let b = 29
+write(a+b)
+write(a*b)

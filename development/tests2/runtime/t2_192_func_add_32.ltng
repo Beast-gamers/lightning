@@ -1,0 +1,2 @@
+function f32(x) { return x + 32 }
+write(f32(32))

@@ -1,0 +1,3 @@
+let s = "v31"
+write(s)
+write(s + "!")

@@ -1,0 +1,4 @@
+let a = 80
+let b = 81
+write(a+b)
+write(a*b)

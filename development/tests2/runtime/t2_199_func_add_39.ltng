@@ -1,0 +1,2 @@
+function f39(x) { return x + 39 }
+write(f39(39))

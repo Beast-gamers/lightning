@@ -1,0 +1,4 @@
+let a = 56
+let b = 57
+write(a+b)
+write(a*b)

@@ -1,0 +1,2 @@
+function f1(x) { return x + 1 }
+write(f1(1))

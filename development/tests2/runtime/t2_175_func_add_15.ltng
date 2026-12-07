@@ -1,0 +1,2 @@
+function f15(x) { return x + 15 }
+write(f15(15))

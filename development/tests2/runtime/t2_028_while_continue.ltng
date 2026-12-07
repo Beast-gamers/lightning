@@ -1,0 +1,6 @@
+let i = 0
+let s = 0
+while (i < 5) { set i = i + 1
+ if (i == 3) { continue }
+ set s = s + i }
+write(s)

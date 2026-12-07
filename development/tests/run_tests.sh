@@ -3,14 +3,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO_ROOT="$(cd "$ROOT/.." && pwd)"
 LTNG_SRC="$REPO_ROOT/source_code/builds/bin/ltng"
-LTNG="/tmp/opencode/ltng"
-TMP="/tmp/opencode/ltng_tests"
+LTNG="${LTNG:-/tmp/opencode/ltng}"
+TMP="${TMP:-/tmp/opencode/ltng_tests}"
 mkdir -p "$TMP" /tmp/opencode
 
 # Build compiler
-(cd "$REPO_ROOT/source_code/compiler" && make >/dev/null)
-cp "$LTNG_SRC" "$LTNG"
-chmod +x "$LTNG" 2>/dev/null || true
+if [ "${LTNG_REBUILD:-1}" = "1" ] || [ ! -x "$LTNG" ]; then
+  (cd "$REPO_ROOT/source_code/compiler" && make >/dev/null)
+  cp "$LTNG_SRC" "$LTNG"
+  chmod +x "$LTNG" 2>/dev/null || true
+fi
 export LTNG_BOLT=1
 
 PASS=0; FAIL=0; SKIP=0

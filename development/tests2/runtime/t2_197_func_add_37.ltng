@@ -1,0 +1,2 @@
+function f37(x) { return x + 37 }
+write(f37(37))

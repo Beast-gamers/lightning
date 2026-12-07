@@ -1,0 +1,2 @@
+function f20(x) { return x + 20 }
+write(f20(20))

@@ -1,0 +1,2 @@
+function f36(x) { return x + 36 }
+write(f36(36))

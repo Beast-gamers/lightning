@@ -1,0 +1,2 @@
+function f5(x) { return x + 5 }
+write(f5(5))

@@ -1,0 +1,2 @@
+function f34(x) { return x + 34 }
+write(f34(34))

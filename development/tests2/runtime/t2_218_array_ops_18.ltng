@@ -1,0 +1,5 @@
+let a = [18,19,20]
+a.push(21)
+write(a.length)
+write(a[1])
+write(a[4])

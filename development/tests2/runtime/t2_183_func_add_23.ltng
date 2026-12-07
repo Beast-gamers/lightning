@@ -1,0 +1,2 @@
+function f23(x) { return x + 23 }
+write(f23(23))

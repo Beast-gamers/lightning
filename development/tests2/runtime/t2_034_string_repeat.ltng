@@ -1,0 +1,2 @@
+let a = "ab" * 3
+write(a)
