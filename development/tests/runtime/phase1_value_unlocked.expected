@@ -1,12 +1,12 @@
-int
+num
 5
 string
 hi
 float
 3.5
-float
+num
 2.5
-int
+num
 7
 ok
 int

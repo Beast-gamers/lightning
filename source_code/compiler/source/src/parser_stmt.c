@@ -2664,6 +2664,10 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                         }
                         return;
                     }
+                    /* num dtype rule: mutable unlocked let declared with int/float value becomes num */
+                    if (!dtype_decl && (store_type == TYPE_INT || store_type == TYPE_FLOAT)) {
+                        store_type = TYPE_NUM;
+                    }
                     symbol_table_add(table, mangled, store_type);
                     const char *cname = symbol_table_get_cname(table, mangled);
                     if (store_type == TYPE_ARRAY) {
@@ -2688,6 +2692,10 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 }
             }
             int expr_cap256_1 = 256; VarType expr_type = collect_expression(lexer, table, &expr, &expr_cap256_1, 0, 0, NULL, NULL, NULL, NULL);
+            /* num dtype rule: mutable unlocked let declared with int/float value becomes num */
+            if (!dtype_decl && (expr_type == TYPE_INT || expr_type == TYPE_FLOAT)) {
+                expr_type = TYPE_NUM;
+            }
             symbol_table_add(table, mangled, expr_type);
             const char *cname = symbol_table_get_cname(table, mangled);
             if (expr_type == TYPE_ARRAY) {
@@ -2734,6 +2742,11 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         } else {
             vtype = detect_type(value.value);
         }
+    }
+
+    /* num dtype rule: mutable unlocked let declared with int/float value becomes num */
+    if (!dtype_decl && (vtype == TYPE_INT || vtype == TYPE_FLOAT)) {
+        vtype = TYPE_NUM;
     }
 
     if (dtype_decl) {
@@ -6460,9 +6473,10 @@ VarType analyze_function_returns(ASTNode *node, int *has_return) {
             *has_return = 1;
             if (!have_type) { result = child; have_type = 1; }
             else if (result == child) { /* same */ }
-            else if ((result == TYPE_INT || result == TYPE_FLOAT) &&
-                     (child == TYPE_INT || child == TYPE_FLOAT)) {
-                result = (result == TYPE_FLOAT || child == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
+            else if ((result == TYPE_INT || result == TYPE_FLOAT || result == TYPE_NUM) &&
+                     (child == TYPE_INT || child == TYPE_FLOAT || child == TYPE_NUM)) {
+                if (result == TYPE_NUM || child == TYPE_NUM) result = TYPE_NUM;
+                else result = (result == TYPE_FLOAT || child == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
             } else if ((result == TYPE_STRING || result == TYPE_CHAR) &&
                        (child == TYPE_STRING || child == TYPE_CHAR)) {
                 result = TYPE_STRING;
@@ -7263,11 +7277,11 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     }
                 } else if (vtype2 == TYPE_OBJECT) {
                     etype = TYPE_OBJECT;
-                } else if ((vtype2 == TYPE_INT || vtype2 == TYPE_FLOAT || vtype2 == TYPE_BOOL) &&
+                } else if ((vtype2 == TYPE_INT || vtype2 == TYPE_FLOAT || vtype2 == TYPE_NUM || vtype2 == TYPE_BOOL) &&
                            (symbol_table_get_locked(table, m) || !symbol_table_is_param(table, m))) {
                     etype = vtype2;
                     if (vtype2 == TYPE_INT) SNPRINTF_FULL(expr, (int){0}, "atoll(%s)", cname);
-                    else if (vtype2 == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
+                    else if (vtype2 == TYPE_FLOAT || vtype2 == TYPE_NUM) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
                     else SNPRINTF_FULL(expr, (int){0}, "(%s[0]=='t'?1:0)", cname);
                 } else {
                     /* Try param default type */
@@ -7283,10 +7297,10 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                             }
                         }
                     }
-                    if (pdt == TYPE_INT || pdt == TYPE_FLOAT || pdt == TYPE_BOOL) {
+                    if (pdt == TYPE_INT || pdt == TYPE_FLOAT || pdt == TYPE_NUM || pdt == TYPE_BOOL) {
                         etype = pdt;
                         if (pdt == TYPE_INT) SNPRINTF_FULL(expr, (int){0}, "atoll(%s)", cname);
-                        else if (pdt == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
+                        else if (pdt == TYPE_FLOAT || pdt == TYPE_NUM) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
                         else SNPRINTF_FULL(expr, (int){0}, "(%s[0]=='t'?1:0)", cname);
                     } else {
                         etype = TYPE_STRING;
@@ -7307,7 +7321,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                         for (int _pi = 0; _pi < _efi2->param_count; _pi++) {
                             if (strcmp(_efi2->param_names[_pi], id.value) == 0) {
                                 if (_efi2->has_default[_pi] && _efi2->def_type[_pi] != TYPE_NULL &&
-                                    (_efi2->def_type[_pi] == TYPE_INT || _efi2->def_type[_pi] == TYPE_FLOAT || _efi2->def_type[_pi] == TYPE_BOOL))
+                                    (_efi2->def_type[_pi] == TYPE_INT || _efi2->def_type[_pi] == TYPE_FLOAT || _efi2->def_type[_pi] == TYPE_NUM || _efi2->def_type[_pi] == TYPE_BOOL))
                                     _is_pt = 0;
                                 if (_is_pt) node->passthrough_param = _pi;
                                 break;

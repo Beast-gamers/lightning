@@ -921,6 +921,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     int pending_divmod_is_mod = 0;
     int pending_divmod_line = 0, pending_divmod_col = 0;
     int pending_mod_op_pos = -1; /* output position of % char for float-fmod rewrite */
+    int pending_bitwise_int = 0; /* bitwise xor context: emit integer numeric operands */
     int pending_numeric_unary = 0; /* 1 if last emitted + or - was unary (numeric-only operand expected) */
     int comparison_or_logical = 0;
     int depth_content_start[64];
@@ -1250,7 +1251,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         "Division or modulo by zero");
                 }
                 if (pending_divmod) {
-                    int _is_fmod = (result_type == TYPE_FLOAT && pending_divmod_is_mod);
+                    int _is_fmod = ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) && pending_divmod_is_mod);
                     int _mop = pending_mod_op_pos;
                     if (_is_fmod && (_mop < 0 || _mop >= pos || out[_mop] != '%')) {
                         for (int _i = pos - 1; _i >= 0; _i--) { if (out[_i] == '%') { _mop = _i; break; } }
@@ -1285,7 +1286,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         has_dynamic_numeric = 0;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
-                            (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")),
+                            ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")),
                             tok.value, pending_divmod_line, pending_divmod_col);
                     }
                 } else {
@@ -2226,7 +2227,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                            (array variables are handled by the index logic below),
                            unless the next operator requires numeric form. */
                         int _strctx_raw = (result_type == TYPE_STRING && !type_locked && _emit_type != TYPE_ARRAY);
-                        if (_strctx_raw && (_emit_type == TYPE_INT || _emit_type == TYPE_FLOAT || _emit_type == TYPE_BOOL)) {
+                        if (_strctx_raw && (_emit_type == TYPE_INT || _emit_type == TYPE_FLOAT || _emit_type == TYPE_NUM || _emit_type == TYPE_BOOL)) {
                             Token _nxt = lexer_peek(lexer);
                             if (_nxt.type == TOKEN_MINUS || _nxt.type == TOKEN_SLASH || _nxt.type == TOKEN_PERCENT ||
                                 _nxt.type == TOKEN_EQ_EQ || _nxt.type == TOKEN_BANG_EQ ||
@@ -2244,7 +2245,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             case TYPE_INT: {
                                 char *_opnd = _ltng_cfmt("atoll(%s)", cname);
                                 if (pending_divmod) {
-                                    int _is_fmod = (result_type == TYPE_FLOAT && pending_divmod_is_mod);
+                                    int _is_fmod = ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) && pending_divmod_is_mod);
                                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
                                         int _mop = pending_mod_op_pos;
                                         int _lstart = 0;
@@ -2275,7 +2276,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         has_dynamic_numeric = 0;
                                         if (!type_locked) result_type = (_emit_type == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT);
                                     } else {
-                                        CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
+                                        CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
                                 CE_GROW(4096);
                                 } else CE_SNPRINTF_ADD( "%s", _opnd);
@@ -2286,11 +2287,28 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 break; }
                             case TYPE_NUM:
                             case TYPE_FLOAT: {
+                                Token _nxtop = lexer_peek(lexer);
+                                int _bitwise_num = (_emit_type == TYPE_NUM && (_nxtop.type == TOKEN_CARET_CARET || pending_bitwise_int));
+                                if (_bitwise_num) {
+                                    char *_opnd = _ltng_cfmt("atoll(%s)", cname);
+                                    if (pending_divmod) {
+                                        CE_SNPRINTF_ADD("(%s(%s,%d,%d))", ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
+                                    } else {
+                                        CE_SNPRINTF_ADD("%s", _opnd);
+                                    }
+                                    if (!type_locked) result_type = TYPE_INT;
+                                    if (!_has_default_type && symbol_table_is_param(table, mangled) && !symbol_table_get_locked(table, mangled)) has_dynamic_numeric = 1;
+                                    free(_opnd); pending_divmod = 0; pending_mod_op_pos = -1;
+                                    break;
+                                }
                                 char *_opnd = _ltng_cfmt("atof(%s)", cname);
                                 if (pending_divmod) {
                                     int _is_fmod = pending_divmod_is_mod;
-                                    if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
-                                        int _mop = pending_mod_op_pos;
+                                    int _mop = pending_mod_op_pos;
+                                    if (_is_fmod && (_mop < 0 || _mop >= pos || out[_mop] != '%')) {
+                                        for (int _i = pos - 1; _i >= 0; _i--) { if (out[_i] == '%') { _mop = _i; break; } }
+                                    }
+                                    if (_is_fmod && _mop >= 0 && _mop < pos && out[_mop] == '%') {
                                         int _lstart = 0;
                                         {
                                             int _j = _mop - 1;
@@ -2339,7 +2357,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             case TYPE_BOOL: {
                                 char *_opnd = _ltng_cfmt("(%s[0]=='t'?1:0)", cname);
                                 if (pending_divmod) {
-                                    int _is_fmod = (result_type == TYPE_FLOAT && pending_divmod_is_mod);
+                                    int _is_fmod = ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) && pending_divmod_is_mod);
                                     if (_is_fmod && pending_mod_op_pos >= 0 && pending_mod_op_pos < pos && out[pending_mod_op_pos] == '%') {
                                         int _mop = pending_mod_op_pos;
                                         int _lstart = 0;
@@ -2370,7 +2388,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         has_dynamic_numeric = 0;
                                         if (!type_locked) result_type = TYPE_FLOAT;
                                     } else {
-                                        CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
+                                        CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
                                 CE_GROW(4096);
                                 } else CE_SNPRINTF_ADD( "%s", _opnd);
@@ -4020,7 +4038,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "%s", _ops);
                             arithmetic_used = 1;
                             /* switch to numeric mode for this subexpr */
-                            result_type = TYPE_INT;
+                            result_type = (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) ? TYPE_FLOAT : TYPE_INT;
                             if (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) {
                                 pending_divmod = 1;
                                 pending_divmod_is_mod = (tok.type == TOKEN_PERCENT);
@@ -4108,11 +4126,40 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 comparison_or_logical = 1;
                 break;
             }
-            case TOKEN_CARET_CARET:
+            case TOKEN_CARET_CARET: {
+                /* Bitwise xor: C ^ requires integer operands. Convert any float-emitted
+                   NUM operands (atof) in the current expression to integer (atoll). */
+                char *_tmp = ltng_strdup(out ? out : "");
+                if (_tmp) {
+                    size_t _nlen = strlen(_tmp);
+                    char *_fixed = (char*)malloc(_nlen * 2 + 16);
+                    if (_fixed) {
+                        size_t _j = 0;
+                        for (size_t _i = 0; _i < _nlen; ) {
+                            if (_tmp[_i] == 'a' && _i + 5 <= _nlen && _tmp[_i+1] == 't' && _tmp[_i+2] == 'o' && _tmp[_i+3] == 'f' && _tmp[_i+4] == '(') {
+                                memcpy(_fixed + _j, "atoll(", 6); _j += 6; _i += 5;
+                            } else {
+                                _fixed[_j++] = _tmp[_i++];
+                            }
+                        }
+                        _fixed[_j] = 0;
+                        if ((int)_j + 1 > out_size) {
+                            int _nc = (int)_j + 256;
+                            char *_nb = (char*)realloc(out, _nc);
+                            if (_nb) { out = _nb; out_size = _nc; CE_SYNC(); }
+                        }
+                        memcpy(out, _fixed, _j + 1);
+                        pos = (int)_j;
+                        free(_fixed);
+                    }
+                    free(_tmp);
+                }
                 CE_SNPRINTF_ADD( " ^ ");
                 result_type = TYPE_INT;
                 comparison_or_logical = 1;
+                pending_bitwise_int = 1;
                 break;
+            }
             case TOKEN_BANG: {
                 Token next_tok = lexer_peek(lexer);
                 if (token_is_int(next_tok, table)) {

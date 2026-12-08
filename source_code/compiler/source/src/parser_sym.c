@@ -813,6 +813,10 @@ void symbol_table_update(SymbolTable *table, const char *name, VarType type) {
     for (Scope *s = table; s; s = s->parent) {
         for (int i = 0; i < s->count; i++) {
             if (strcmp(s->vars[i].name, name) == 0) {
+                /* NUM vars can hold both int and float; preserve NUM. */
+                if (s->vars[i].type == TYPE_NUM && (type == TYPE_INT || type == TYPE_FLOAT)) {
+                    type = TYPE_NUM;
+                }
                 s->vars[i].type = type;
                 s->vars[i].is_func_ref = 0;
                 { free(s->vars[i].func_ref_cname); s->vars[i].func_ref_cname = ltng_strdup(""); }

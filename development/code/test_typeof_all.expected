@@ -10,5 +10,5 @@ string
 bool
 int
 bool
-int
+num
 int

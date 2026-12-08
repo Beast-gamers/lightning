@@ -4,10 +4,10 @@ float
 3.5
 string
 hi
-int
-float
+num
+num
 string
-int
+num
 9
 float
 1.5

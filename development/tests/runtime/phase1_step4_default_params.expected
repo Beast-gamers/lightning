@@ -1,7 +1,7 @@
 3.5
-float
+num
 3.5
-float
+num
 3
 int
 7
@@ -12,6 +12,6 @@ string
 a-!
 x:
 3.5
-float
+num
 6.5
-float
+num
