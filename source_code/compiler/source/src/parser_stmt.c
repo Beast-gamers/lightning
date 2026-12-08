@@ -3472,7 +3472,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         VarType _ivt = symbol_table_get(table, _im);
                         int _ilk = symbol_table_get_locked(table, _im);
                         free(_im);
-                        if (_ilk && _ivt != TYPE_INT && _ivt != TYPE_FLOAT) {
+                        if (_ilk && _ivt != TYPE_INT && _ivt != TYPE_FLOAT && _ivt != TYPE_NUM) {
                             error_state_add(parser_errors, _ip.line, _ip.col, "Array index must be numeric");
                         }
                     }
