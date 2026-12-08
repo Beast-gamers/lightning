@@ -1715,29 +1715,54 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
     fprintf(out, "char *%s = _ltng_ds_new(\"0\");\n", var);
     pad(out, indent + 1);
     fprintf(out, "_ltng_locals_track_slot(&%s);\n", var);
-    pad(out, indent + 1);
-    fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)(%s));\n", var, start);
-    pad(out, indent + 1);
-    fprintf(out, "for (; _ltng_arena_reset(), ");
-    /* Division and subtraction step downward; others step upward */
-    if (op == '-' || op == '/') {
-        fprintf(out, "((long long)atoll(%s) >= (long long)(%s))", var, end);
+    if (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) {
+        pad(out, indent + 1);
+        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", (double)(%s));\n", var, start);
+        pad(out, indent + 1);
+        fprintf(out, "for (; _ltng_arena_reset(), ");
+        if (op == '-' || op == '/') {
+            fprintf(out, "(atof(%s) >= (double)(%s))", var, end);
+        } else {
+            fprintf(out, "(atof(%s) <= (double)(%s))", var, end);
+        }
+        fprintf(out, "; ");
+        if (op == '+') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", atof(%s) + (double)(%s))", var, var, step);
+        } else if (op == '-') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", atof(%s) - (double)(%s))", var, var, step);
+        } else if (op == '*') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", atof(%s) * (double)(%s))", var, var, step);
+        } else if (op == '/') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", _LTNG_DIV_D(atof(%s), (double)(%s), %d, %d))", var, var, step, node->line, node->col);
+        } else {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", atof(%s) + (double)(%s))", var, var, step);
+        }
+        fprintf(out, ", _ltng_at_reset_frame(), _ltng_roots_reset_frame()) {\n");
     } else {
-        fprintf(out, "((long long)atoll(%s) <= (long long)(%s))", var, end);
+        pad(out, indent + 1);
+        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)(%s));\n", var, start);
+        pad(out, indent + 1);
+        fprintf(out, "for (; _ltng_arena_reset(), ");
+        /* Division and subtraction step downward; others step upward */
+        if (op == '-' || op == '/') {
+            fprintf(out, "((long long)atoll(%s) >= (long long)(%s))", var, end);
+        } else {
+            fprintf(out, "((long long)atoll(%s) <= (long long)(%s))", var, end);
+        }
+        fprintf(out, "; ");
+        if (op == '+') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) + (long long)(%s))", var, var, step);
+        } else if (op == '-') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) - (long long)(%s))", var, var, step);
+        } else if (op == '*') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) * (long long)(%s))", var, var, step);
+        } else if (op == '/') {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", _LTNG_DIV_LL((long long)atoll(%s), (long long)(%s), %d, %d))", var, var, step, node->line, node->col);
+        } else {
+            fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) + (long long)(%s))", var, var, step);
+        }
+        fprintf(out, ", _ltng_at_reset_frame(), _ltng_roots_reset_frame()) {\n");
     }
-    fprintf(out, "; ");
-    if (op == '+') {
-        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) + (long long)(%s))", var, var, step);
-    } else if (op == '-') {
-        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) - (long long)(%s))", var, var, step);
-    } else if (op == '*') {
-        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) * (long long)(%s))", var, var, step);
-    } else if (op == '/') {
-        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", _LTNG_DIV_LL((long long)atoll(%s), (long long)(%s), %d, %d))", var, var, step, node->line, node->col);
-    } else {
-        fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s) + (long long)(%s))", var, var, step);
-    }
-    fprintf(out, ", _ltng_at_reset_frame(), _ltng_roots_reset_frame()) {\n");
     if (node->body) emit_block(out, node->body, table, indent + 2);
     pad(out, indent + 1);
     fprintf(out, "}\n");
