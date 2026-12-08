@@ -141,11 +141,14 @@ Requested behavior:
   - Ensure NUM expressions stringify safely (no raw C double emitted into `char*` contexts).
   - Keep literal/variable default inference unchanged in this step.
 
-- [ ] **Step 4: Declaration rule (clarified)**
+- [ ] **Step 4: Declaration rule (clarified)** (ATTEMPTED, reverted)
   - `let x = 5` / `let x = 3.14` => `TYPE_NUM` (mutable unlocked let declared with int/float value).
   - `let x = num` explicit type declaration => `TYPE_NUM`.
   - `const` remains concrete (`int`/`float`).
   - Literals remain `int`/`float` in expression typing.
+  - Attempt (2026-12-08): flip applied in parser_stmt let paths; suite 1 went to PASS=244 FAIL=15 (down from 51 before NUM-awareness). Reverted to keep master green.
+  - Blockers seen: (1) bitwise `^^` breaks when NUM is emitted as double (`atof`) in C (mixed double/ll around `^`; simple left/right var cast is insufficient for complex subexprs). (2) intentional-behavior diffs: `typeof` for let-int/float becomes `num` (tests expect int/float). (3) int64 overflow semantics change when NUM is represented as double (`phase1_overflow_semantics` expects int64 wrap). (4) needs full audit of all let-int/float inference paths (not only 3 patched).
+  - Next: make NUM bitwise-safe (integer cast strategy for `^/&/|/~` / whole-subexpr integer coercion), decide NUM representation (double vs hybrid int64+double) for overflow/precision, then reapply flip and update intentionally-changed tests.
 
 - [ ] **Step 5: Division/modulo semantics for NUM**
   - Ensure `/` uses decimal path for NUM.
