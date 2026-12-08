@@ -156,9 +156,10 @@ Requested behavior:
   - `%` uses fmod-style path for NUM.
   - Zero-division diagnostics preserved (runtime).
 
-- [ ] **Step 6: Propagate NUM through remaining syntax**
+- [ ] **Step 6: Propagate NUM through remaining syntax** (in progress)
   - function params/returns, arrays, object fields, for-ranges/index checks, casts/conversions, builtins.
   - Fix every switch/default fallthrough.
+  - 2026-12-08 increment: added NUM to array-elem compat/merge, index numeric check, call passthrough type allowlist, and some NUM format/cast paths in parser_stmt; suites green.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.
