@@ -160,6 +160,8 @@ Requested behavior:
   - function params/returns, arrays, object fields, for-ranges/index checks, casts/conversions, builtins.
   - Fix every switch/default fallthrough.
   - 2026-12-08 increment: added NUM to array-elem compat/merge, index numeric check, call passthrough type allowlist, and some NUM format/cast paths in parser_stmt; suites green.
+  - 2026-12-08 increment B: allowed TYPE_NUM in second `set` index numeric check (parser_stmt); suites green; committed.
+  - 2026-12-08 increment C: NUM-aware for-range type selection (num wins), return/param numeric-compat checks, string-accepts-num lists, is_expr/elem-type checks in parser_stmt; suite1+suite2 green (pending commit).
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.

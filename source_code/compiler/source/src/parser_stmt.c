@@ -2569,7 +2569,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
             const char *cname = symbol_table_get_cname(table, mangled);
             ASTNode *node = create_node(NODE_LET, cname, expr);
             node->var_type = _let_vt;
-            if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT) node->is_expr = 1;
+            if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) node->is_expr = 1;
             else if (node->var_type == TYPE_BOOL) {
                 node->is_expr = 0; /* "true"/"false" literal strings stored as bool value */
                 /* if complex expr produced C ternary string expr, treat as expr copy */
@@ -3675,7 +3675,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
            (untyped) arrays keep their raw value semantics. (Step 4) */
         {
             VarType cur_et = symbol_table_get_array_elem_type(table, mangled);
-            if (cur_et == TYPE_INT || cur_et == TYPE_FLOAT || cur_et == TYPE_BOOL) {
+            if (cur_et == TYPE_INT || cur_et == TYPE_FLOAT || cur_et == TYPE_NUM || cur_et == TYPE_BOOL) {
                 char *coerced = (char*)malloc(256); if(coerced) coerced[0]=0;
                 int rhs_is_text = (rhs_type == TYPE_STRING || rhs_type == TYPE_CHAR ||
                                    rhs_type == TYPE_OBJECT || rhs_type == TYPE_ARRAY ||
@@ -4485,7 +4485,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             symbol_table_update(table, mangled, _set_vt);
             ASTNode *node = create_node(NODE_SET, cname, expr);
             node->var_type = _set_vt;
-            if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT) node->is_expr = 1;
+            if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) node->is_expr = 1;
             else if (node->var_type == TYPE_BOOL) {
                 node->is_expr = 0;
                 if (strchr(expr, '(') != NULL || strncmp(expr, "_ltng", 5) == 0) node->is_expr = 1;
@@ -5453,8 +5453,10 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
 
     /* Add loop variable to loop scope */
     char *mangled = mangle_name_alloc(var_tok.value);
-    /* determine type - prefer int if both int, else float */
-    VarType var_type = (start_type == TYPE_FLOAT || end_type == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
+    /* determine type - prefer int if both int, else float; num wins for num ranges */
+    VarType var_type = TYPE_INT;
+    if (start_type == TYPE_NUM || end_type == TYPE_NUM) var_type = TYPE_NUM;
+    else if (start_type == TYPE_FLOAT || end_type == TYPE_FLOAT) var_type = TYPE_FLOAT;
 
     Scope *loop_scope = (Scope *)malloc(sizeof(Scope));
     if (!loop_scope) {
@@ -6229,7 +6231,7 @@ int var_types_return_compatible_nodes(ASTNode *a, ASTNode *b) {
     if (!a || !b) return 1;
     VarType ta = a->var_type, tb = b->var_type;
     if (ta == tb) return 1;
-    if ((ta == TYPE_INT || ta == TYPE_FLOAT) && (tb == TYPE_INT || tb == TYPE_FLOAT)) return 1;
+    if ((ta == TYPE_INT || ta == TYPE_FLOAT || ta == TYPE_NUM) && (tb == TYPE_INT || tb == TYPE_FLOAT || tb == TYPE_NUM)) return 1;
     /* Variable pass-through returns are represented as TYPE_STRING in current implementation;
        treat them as compatible unless clearly conflicting string literals. */
     int a_lit = is_string_literal_return(a);
@@ -6320,8 +6322,8 @@ int return_type_matches_annotation(ASTNode *ret, VarType want, SymbolTable *tabl
     if (ret->fs_sl >= 1000) {
         VarType ct = (VarType)(ret->fs_sl - 1000);
         if (ct == want) return 1;
-        if ((ct == TYPE_INT || ct == TYPE_FLOAT) && (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
-        if (want == TYPE_STRING && (ct == TYPE_CHAR || ct == TYPE_STRING || ct == TYPE_BOOL || ct == TYPE_INT || ct == TYPE_FLOAT)) return 1;
+        if ((ct == TYPE_INT || ct == TYPE_FLOAT || ct == TYPE_NUM) && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
+        if (want == TYPE_STRING && (ct == TYPE_CHAR || ct == TYPE_STRING || ct == TYPE_BOOL || ct == TYPE_INT || ct == TYPE_FLOAT || ct == TYPE_NUM)) return 1;
         if (want == TYPE_CHAR && (ct == TYPE_CHAR || ct == TYPE_STRING)) return 1;
         if (want == TYPE_BOOL && (ct == TYPE_BOOL || ct == TYPE_INT)) return 1;
     }
@@ -6335,11 +6337,11 @@ int return_type_matches_annotation(ASTNode *ret, VarType want, SymbolTable *tabl
             /* Only reject when type is provably fixed (locked or non-dynamic) */
             if (slocked && svt != TYPE_NULL) {
                 if (svt == want) return 1;
-                if ((svt == TYPE_INT || svt == TYPE_FLOAT) && (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
-                if (want == TYPE_STRING && (svt == TYPE_CHAR || svt == TYPE_STRING || svt == TYPE_BOOL || svt == TYPE_INT || svt == TYPE_FLOAT)) return 1;
+                if ((svt == TYPE_INT || svt == TYPE_FLOAT || svt == TYPE_NUM) && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
+                if (want == TYPE_STRING && (svt == TYPE_CHAR || svt == TYPE_STRING || svt == TYPE_BOOL || svt == TYPE_INT || svt == TYPE_FLOAT || svt == TYPE_NUM)) return 1;
                 if (want == TYPE_CHAR && (svt == TYPE_CHAR || svt == TYPE_STRING)) return 1;
                 if (want == TYPE_BOOL && (svt == TYPE_BOOL || svt == TYPE_INT)) return 1;
-                if (svt == TYPE_BOOL && (want == TYPE_INT || want == TYPE_FLOAT)) return 0;
+                if (svt == TYPE_BOOL && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 0;
                 /* clear mismatch for locked known type */
                 if (svt != want) return 0;
             }
@@ -6348,8 +6350,8 @@ int return_type_matches_annotation(ASTNode *ret, VarType want, SymbolTable *tabl
     }
     if (ret->value[0] == '(' || strstr(ret->value, "_ltng_") != NULL) {
         if (ret->var_type == want) return 1;
-        if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT) && (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
-        if (want == TYPE_STRING && (ret->var_type == TYPE_CHAR || ret->var_type == TYPE_STRING || ret->var_type == TYPE_BOOL || ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT)) return 1;
+        if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT || ret->var_type == TYPE_NUM) && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
+        if (want == TYPE_STRING && (ret->var_type == TYPE_CHAR || ret->var_type == TYPE_STRING || ret->var_type == TYPE_BOOL || ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT || ret->var_type == TYPE_NUM)) return 1;
         if (want == TYPE_BOOL && (ret->var_type == TYPE_BOOL || ret->var_type == TYPE_INT)) return 1;
         if (want == TYPE_CHAR && (ret->var_type == TYPE_CHAR || ret->var_type == TYPE_STRING)) return 1;
         return 1;
@@ -6379,7 +6381,7 @@ int return_type_matches_annotation(ASTNode *ret, VarType want, SymbolTable *tabl
         if (!numeric) {
             /* Non-literal expressions: trust semantic type when available */
             if (ret->var_type == want) return 1;
-            if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT) && (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
+            if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT || ret->var_type == TYPE_NUM) && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
             if (want == TYPE_STRING && (ret->var_type == TYPE_CHAR || ret->var_type == TYPE_STRING || ret->var_type == TYPE_BOOL)) return 1;
             if (want == TYPE_BOOL && (ret->var_type == TYPE_BOOL || ret->var_type == TYPE_INT)) return 1;
             return 1;
@@ -6389,19 +6391,19 @@ int return_type_matches_annotation(ASTNode *ret, VarType want, SymbolTable *tabl
 
     /* Prefer semantic expression type when it is specific (e.g. toint/tofloat conversions emit quoted strings) */
     if (ret->var_type == want) return 1;
-    if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT) && (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
+    if ((ret->var_type == TYPE_INT || ret->var_type == TYPE_FLOAT || ret->var_type == TYPE_NUM) && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
     if (want == TYPE_BOOL && ret->var_type == TYPE_BOOL) return 1;
     if (want == TYPE_CHAR && ret->var_type == TYPE_CHAR) return 1;
-    if (ret->var_type == TYPE_BOOL && (want == TYPE_INT || want == TYPE_FLOAT)) return 0;
+    if (ret->var_type == TYPE_BOOL && (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 0;
 
     if (got == want) return 1;
-    if ((got == TYPE_INT || got == TYPE_FLOAT) &&
-        (want == TYPE_INT || want == TYPE_FLOAT)) return 1;
+    if ((got == TYPE_INT || got == TYPE_FLOAT || got == TYPE_NUM) &&
+        (want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM)) return 1;
     if (want == TYPE_CHAR && (got == TYPE_STRING || got == TYPE_CHAR)) return 1;
     if (want == TYPE_STRING && got == TYPE_CHAR) return 1;
     if (want == TYPE_BOOL && (got == TYPE_INT || got == TYPE_BOOL)) return 1;
     /* Reject clear mismatches like returning string literal from int function */
-    if ((want == TYPE_INT || want == TYPE_FLOAT) && got == TYPE_STRING && ret->var_type == TYPE_STRING) return 0;
+    if ((want == TYPE_INT || want == TYPE_FLOAT || want == TYPE_NUM) && got == TYPE_STRING && ret->var_type == TYPE_STRING) return 0;
     if (want == TYPE_BOOL && got == TYPE_STRING && ret->var_type == TYPE_STRING) return 0;
     return 0;
 }
