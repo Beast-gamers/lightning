@@ -133,8 +133,10 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 /* elem type inference */
                 if (!elem_type_set) { elem_type = this_elem_type; elem_type_set = 1; }
                 else if (elem_type != this_elem_type) {
-                    if ((elem_type == TYPE_INT && this_elem_type == TYPE_FLOAT) ||
-                        (elem_type == TYPE_FLOAT && this_elem_type == TYPE_INT)) elem_type = TYPE_FLOAT;
+                    if ((elem_type == TYPE_INT || elem_type == TYPE_FLOAT || elem_type == TYPE_NUM) &&
+                        (this_elem_type == TYPE_INT || this_elem_type == TYPE_FLOAT || this_elem_type == TYPE_NUM)) {
+                        elem_type = (elem_type == TYPE_NUM || this_elem_type == TYPE_NUM) ? TYPE_NUM : TYPE_FLOAT;
+                    }
                     else if (elem_type == TYPE_STRING || this_elem_type == TYPE_STRING || elem_type == TYPE_CHAR || this_elem_type == TYPE_CHAR || elem_type == TYPE_OBJECT || this_elem_type == TYPE_OBJECT || elem_type == TYPE_ARRAY || this_elem_type == TYPE_ARRAY) elem_type = TYPE_NULL;
                     else elem_type = TYPE_NULL;
                 }
@@ -230,11 +232,11 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 if (wrapped) { SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', wrapped); free(wrapped); }
                 this_elem_type = TYPE_BOOL;
             } else {
-                char *wrapped = (etype == TYPE_FLOAT)
+                char *wrapped = (etype == TYPE_FLOAT || etype == TYPE_NUM)
                     ? _ltng_cfmt("_ltng_ad((double)(%s))", expr)
                     : _ltng_cfmt("_ltng_ad((double)(long long)(%s))", expr);
                 if (wrapped) { SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', wrapped); free(wrapped); }
-                this_elem_type = (etype == TYPE_FLOAT) ? TYPE_FLOAT : TYPE_INT;
+                this_elem_type = (etype == TYPE_FLOAT) ? TYPE_FLOAT : (etype == TYPE_NUM ? TYPE_NUM : TYPE_INT);
             }
             free(expr);
         }
@@ -264,9 +266,9 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 elem_type = TYPE_NULL;
             } else if (elem_type == this_elem_type) {
                 /* same type */
-            } else if ((elem_type == TYPE_INT && this_elem_type == TYPE_FLOAT) ||
-                       (elem_type == TYPE_FLOAT && this_elem_type == TYPE_INT)) {
-                elem_type = TYPE_FLOAT;
+            } else if ((elem_type == TYPE_INT || elem_type == TYPE_FLOAT || elem_type == TYPE_NUM) &&
+                       (this_elem_type == TYPE_INT || this_elem_type == TYPE_FLOAT || this_elem_type == TYPE_NUM)) {
+                elem_type = (elem_type == TYPE_NUM || this_elem_type == TYPE_NUM) ? TYPE_NUM : TYPE_FLOAT;
             } else {
                 elem_type = TYPE_NULL; /* mixed/incompatible */
             }
@@ -1130,11 +1132,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     } else if ((true_type == TYPE_INT || true_type == TYPE_BOOL) &&
                                (false_type == TYPE_INT || false_type == TYPE_BOOL)) {
                         res_type = TYPE_INT;
-                    } else if ((true_type == TYPE_INT || true_type == TYPE_FLOAT || true_type == TYPE_BOOL) &&
-                               (false_type == TYPE_INT || false_type == TYPE_FLOAT || false_type == TYPE_BOOL)) {
-                        res_type = TYPE_FLOAT;
-                    } else if (true_type == TYPE_FLOAT && false_type == TYPE_FLOAT) {
-                        res_type = TYPE_FLOAT;
+                    } else if ((true_type == TYPE_INT || true_type == TYPE_FLOAT || true_type == TYPE_NUM || true_type == TYPE_BOOL) &&
+                               (false_type == TYPE_INT || false_type == TYPE_FLOAT || false_type == TYPE_NUM || false_type == TYPE_BOOL)) {
+                        res_type = (true_type == TYPE_NUM || false_type == TYPE_NUM) ? TYPE_NUM : TYPE_FLOAT;
                     } else if (true_type == TYPE_STRING && false_type == TYPE_STRING) {
                         res_type = TYPE_STRING;
                     } else if (true_type == TYPE_CHAR && false_type == TYPE_CHAR) {
@@ -1210,7 +1210,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     break;
                 }
                 VarType vt = symbol_table_get(table, mangled);
-                if (vt == TYPE_FLOAT) {
+                if (vt == TYPE_FLOAT || vt == TYPE_NUM) {
                     if (is_inc)
                         CE_SNPRINTF_ADD(
                             "({ double _n = (double)(atof(%s) + 1.0); snprintf(%s, sizeof(%s), \"%%g\", _n); _n; })",
@@ -1219,7 +1219,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         CE_SNPRINTF_ADD(
                             "({ double _n = (double)(atof(%s) - 1.0); snprintf(%s, sizeof(%s), \"%%g\", _n); _n; })",
                             mangled, mangled, mangled);
-                    if (!type_locked) result_type = TYPE_FLOAT;
+                    if (!type_locked) result_type = vt;
                 } else if (vt == TYPE_BOOL) {
                     if (is_inc)
                         CE_SNPRINTF_ADD(
@@ -2902,11 +2902,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 pos = saved_pos;
                                 if (nxt.type == TOKEN_PLUS_PLUS) {
                                     VarType vt = symbol_table_get(table, mangled2);
-                                    if (vt == TYPE_FLOAT) {
+                                    if (vt == TYPE_FLOAT || vt == TYPE_NUM) {
                                         CE_SNPRINTF_ADD(
                                             "({ double _t = atof(%s); snprintf(%s, sizeof(%s), \"%%g\", _t + 1.0); _t; })",
                                             mangled2, mangled2, mangled2);
-                                        if (!type_locked) result_type = TYPE_FLOAT;
+                                        if (!type_locked) result_type = vt;
                                     } else if (vt == TYPE_BOOL) {
                                         CE_SNPRINTF_ADD(
                                             "({ long long _t = (long long)(%s[0]=='t'||%s[0]=='1'?1:0); snprintf(%s, sizeof(%s), \"%%lld\", _t + 1); _t; })",
@@ -2920,11 +2920,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     }
                                 } else { /* MINUS_MINUS */
                                     VarType vt = symbol_table_get(table, mangled2);
-                                    if (vt == TYPE_FLOAT) {
+                                    if (vt == TYPE_FLOAT || vt == TYPE_NUM) {
                                         CE_SNPRINTF_ADD(
                                             "({ double _t = atof(%s); snprintf(%s, sizeof(%s), \"%%g\", _t - 1.0); _t; })",
                                             mangled2, mangled2, mangled2);
-                                        if (!type_locked) result_type = TYPE_FLOAT;
+                                        if (!type_locked) result_type = vt;
                                     } else if (vt == TYPE_BOOL) {
                                         CE_SNPRINTF_ADD(
                                             "({ long long _t = (long long)(%s[0]=='t'||%s[0]=='1'?1:0); snprintf(%s, sizeof(%s), \"%%lld\", _t - 1); _t; })",
