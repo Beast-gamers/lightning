@@ -1,0 +1,10 @@
+let x = 5
+let y = 2
+write(x / y)
+write(x % y)
+let a = 5.5
+let b = 2
+write(a / b)
+write(a % b)
+write(num(7) % num(2))
+write(num(1) / num(2))

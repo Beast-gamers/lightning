@@ -151,10 +151,10 @@ Requested behavior:
   - Intentional test updates: typeof int/float->num and NUM decimal-division/int64-double representation effects (13 suite-1 tests + 2 suite-2 tests updated).
   - Note: NUM is currently double-backed in expression emission (decimal division works; int64 overflow-wrap semantics are not preserved for NUM vars). Explicit `int` remains int64.
 
-- [ ] **Step 5: Division/modulo semantics for NUM**
-  - Ensure `/` uses decimal path for NUM.
-  - Define `%` for NUM and implement consistently.
-  - Keep zero-division diagnostics.
+- [x] **Step 5: Division/modulo semantics for NUM**
+  - `/` uses decimal path for NUM (literals remain int/float).
+  - `%` uses fmod-style path for NUM.
+  - Zero-division diagnostics preserved (runtime).
 
 - [ ] **Step 6: Propagate NUM through remaining syntax**
   - function params/returns, arrays, object fields, for-ranges/index checks, casts/conversions, builtins.
