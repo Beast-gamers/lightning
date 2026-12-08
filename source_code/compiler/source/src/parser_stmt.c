@@ -3627,7 +3627,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 SNPRINTF_FULL(curexpr, (int){0},
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); atoll(__ltng_cur ? __ltng_cur : \"\"); })",
                     carrname, clenname, cidx);
-            } else if (cet == TYPE_FLOAT) {
+            } else if (cet == TYPE_FLOAT || cet == TYPE_NUM) {
                 SNPRINTF_FULL(curexpr, (int){0},
                     "({ const char *__ltng_cur = _ltng_arr_get(%s, %s, %s); atof(__ltng_cur ? __ltng_cur : \"\"); })",
                     carrname, clenname, cidx);
@@ -3641,10 +3641,10 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             if (cet == TYPE_STRING && compound_op == '+') {
                 SNPRINTF_FULL(combined, (int){0}, "_ltng_add_sn(%s, %s)", curexpr, rhs_expr);
             } else if (compound_op == '/' || compound_op == '%') {
-                if (cet == TYPE_FLOAT && compound_op == '%')
+                if ((cet == TYPE_FLOAT || cet == TYPE_NUM) && compound_op == '%')
                     SNPRINTF_FULL(combined, (int){0},
                         "fmod(%s, (%s) == 0.0 ? 1.0 : (%s))", curexpr, rhs_expr, rhs_expr);
-                else if (cet == TYPE_FLOAT)
+                else if (cet == TYPE_FLOAT || cet == TYPE_NUM)
                     SNPRINTF_FULL(combined, (int){0},
                         "((%s) == 0.0 ? 0.0 : (%s) / (%s))", rhs_expr, curexpr, rhs_expr);
                 else if (compound_op == '%')

@@ -165,6 +165,7 @@ Requested behavior:
   - 2026-12-08 increment D: codegen for-loop handles NUM/FLOAT ranges (double fmt/compare/step) instead of integer-only; suite1+suite2 green.
   - 2026-12-08 increment E: parser_expr NUM gaps fixed (array-literal numeric merge/wrap, ternary numeric promotion includes NUM, inc/dec on NUM vars uses double path); suite1+suite2 green.
   - 2026-12-08 increment F: parser_expr NUM propagation in float-result paths (call/func result typing treats NUM as numeric, array elem float access handles NUM, divmod wrapper uses double for NUM, numeric-right-side heuristics include NUM); suite1+suite2 green.
+  - 2026-12-08 increment G: parser_stmt array compound-assign handles NUM element type (double read + fmod/float-div) for `set arr[i] += ...`; suite1+suite2 green.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.
