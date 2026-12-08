@@ -2443,8 +2443,14 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
                     else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0.0"); }
+                } else if (strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                    expr_type = TYPE_NUM;
                     if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
                     else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
@@ -2527,9 +2533,14 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     expr_type = TYPE_INT;
                     if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    if (ctype == TYPE_FLOAT || ctype == TYPE_NUM) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
+                } else if (strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                    expr_type = TYPE_NUM;
+                    if (ctype == TYPE_FLOAT || ctype == TYPE_NUM) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {
@@ -4335,8 +4346,14 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     else if (arg.type == TOKEN_CHAR) SNPRINTF_FULL(expr, (int){0}, "%lld", (long long)(unsigned char)arg.value[0]);
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
                     else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0"); }
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
+                    if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
+                    else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
+                    else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
+                    else { char *m = mangle_name_alloc(arg.value); if(symbol_table_has(table,m)) SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", symbol_table_get_cname(table,m)); else SNPRINTF_FULL(expr, (int){0},"0.0"); }
+                } else if (strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                    expr_type = TYPE_NUM;
                     if (arg.type == TOKEN_STRING) SNPRINTF_FULL(expr, (int){0}, "(double)atof(\"%s\")", arg.value);
                     else if (arg.type == TOKEN_INT_LIT || arg.type == TOKEN_FLOAT_LIT) SNPRINTF_FULL(expr, (int){0}, "%.17g", atof(arg.value));
                     else if (arg.type == TOKEN_IDENT && is_bool_value(arg.value)) SNPRINTF_FULL(expr, (int){0}, "%d.0", (strcmp(arg.value,"true")==0||strcmp(arg.value,"t")==0)?1:0);
@@ -4418,9 +4435,14 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     expr_type = TYPE_INT;
                     if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(long long)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(long long)atoll(%s)", compiled);
-                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0 || strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                } else if (strcmp(conv.value, "tofloat") == 0 || strcmp(conv.value, "float") == 0) {
                     expr_type = TYPE_FLOAT;
-                    if (ctype == TYPE_FLOAT) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    if (ctype == TYPE_FLOAT || ctype == TYPE_NUM) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
+                    else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
+                } else if (strcmp(conv.value, "tonum") == 0 || strcmp(conv.value, "num") == 0) {
+                    expr_type = TYPE_NUM;
+                    if (ctype == TYPE_FLOAT || ctype == TYPE_NUM) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else if (ctype == TYPE_INT || ctype == TYPE_BOOL) SNPRINTF_FULL(expr, (int){0},"(double)(%s)", compiled);
                     else SNPRINTF_FULL(expr, (int){0},"(double)atof(%s)", compiled);
                 } else if (strcmp(conv.value, "tobool") == 0 || strcmp(conv.value, "bool") == 0) {

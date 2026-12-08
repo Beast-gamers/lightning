@@ -1390,7 +1390,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                      strcmp(tok.value, "string") == 0 || strcmp(tok.value, "bool") == 0 ||
                      strcmp(tok.value, "char") == 0) && lexer_peek(lexer).type == TOKEN_LPAREN) {
                     int _ck_int = (strcmp(tok.value,"toint")==0||strcmp(tok.value,"int")==0);
-                    int _ck_float = (strcmp(tok.value,"tofloat")==0||strcmp(tok.value,"float")==0||strcmp(tok.value,"tonum")==0||strcmp(tok.value,"num")==0);
+                    int _ck_float = (strcmp(tok.value,"tofloat")==0||strcmp(tok.value,"float")==0);
+                    int _ck_num = (strcmp(tok.value,"tonum")==0||strcmp(tok.value,"num")==0);
                     int _ck_str = (strcmp(tok.value,"tostring")==0||strcmp(tok.value,"string")==0);
                     int _ck_bool = (strcmp(tok.value,"tobool")==0||strcmp(tok.value,"bool")==0);
                     int _ck_char = (strcmp(tok.value,"tochar")==0||strcmp(tok.value,"char")==0);
@@ -1449,7 +1450,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         is_simple_str_lit = 1; lit_start = 2; lit_end = ipos - 2;
                     }
                     /* Validate numeric string literals for toint/tofloat (and aliases) */
-                    if (is_simple_str_lit && (_ck_int || _ck_float)) {
+                    if (is_simple_str_lit && (_ck_int || _ck_float || _ck_num)) {
                         const char *sv = inner + lit_start;
                         int slen = lit_end - lit_start;
                         /* allow optional sign, digits, optional .digits */
@@ -1515,7 +1516,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     }
 
                     /* helper: inner is a runtime C numeric value only when compiled to numeric expr */
-                    int inner_is_cnum = inner_compiled && (inner_ctype == TYPE_INT || inner_ctype == TYPE_FLOAT || inner_ctype == TYPE_BOOL);
+                    int inner_is_cnum = inner_compiled && (inner_ctype == TYPE_INT || inner_ctype == TYPE_FLOAT || inner_ctype == TYPE_NUM || inner_ctype == TYPE_BOOL);
                     if (_ck_int) {
                         if (is_simple_str_lit) {
                             int sval_cap = (lit_end-lit_start+1); if (sval_cap < 64) sval_cap = 64;
@@ -1555,6 +1556,24 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "_ltng_strict_tofloat(%s, %d, %d)", inner_expr, tok.line, tok.col);
                         }
                         if (!type_locked) result_type = TYPE_FLOAT;
+                    } else if (_ck_num) {
+                        if (is_simple_str_lit) {
+                            int sval_cap = (lit_end-lit_start+1); if (sval_cap < 64) sval_cap = 64;
+                            char *sval = (char*)malloc(sval_cap);
+                            int sp=0;
+                            if (sval) { for (int i=lit_start;i<lit_end && sp<sval_cap-1;i++){ if(inner[i]=='\\' && i+1<lit_end) sval[sp++]=inner[++i]; else sval[sp++]=inner[i]; } sval[sp]='\0'; }
+                            CE_SNPRINTF_ADD( "%.17g", atof(sval ? sval : "0"));
+                            if (sval) free(sval);
+                        } else if (is_num_lit) {
+                            CE_SNPRINTF_ADD( "%.17g", atof(inner));
+                        } else if (is_bool_value(inner)) {
+                            CE_SNPRINTF_ADD( "%s", (strcmp(inner,"true")==0||strcmp(inner,"t")==0)?"1.0":"0.0");
+                        } else if (inner_is_cnum) {
+                            CE_SNPRINTF_ADD( "(double)(%s)", inner_expr);
+                        } else {
+                            CE_SNPRINTF_ADD( "_ltng_strict_tofloat(%s, %d, %d)", inner_expr, tok.line, tok.col);
+                        }
+                        if (!type_locked) result_type = TYPE_NUM;
                     } else if (_ck_str) {
                         if (ipos == 4 && memcmp(inner, "true", 4) == 0) {
                             CE_SNPRINTF_ADD( "\"true\"");
@@ -1570,7 +1589,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "((%s)?\"true\":\"false\")", inner_expr);
                         } else if (inner_is_cnum && inner_ctype == TYPE_INT) {
                             CE_SNPRINTF_ADD( "_ltng_from_int(_ltng_retbuf(), (long long)(%s))", inner_expr);
-                        } else if (inner_is_cnum && inner_ctype == TYPE_FLOAT) {
+                        } else if (inner_is_cnum && (inner_ctype == TYPE_FLOAT || inner_ctype == TYPE_NUM)) {
                             CE_SNPRINTF_ADD( "_ltng_from_double(_ltng_retbuf(), (double)(%s))", inner_expr);
                         } else {
                             CE_SNPRINTF_ADD( "%s", inner_expr);
@@ -1605,7 +1624,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (!type_locked) {
                             if (arithmetic_used || comparison_or_logical) {
-                                if (result_type != TYPE_FLOAT) result_type = TYPE_INT;
+                                if (result_type != TYPE_FLOAT && result_type != TYPE_NUM) result_type = TYPE_INT;
                             } else {
                                 result_type = TYPE_BOOL;
                             }
@@ -1641,7 +1660,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     CE_SNPRINTF_ADD( "%s",
                         (strcmp(tok.value, "true") == 0 || strcmp(tok.value, "t") == 0) ? "1" : "0");
                     if (!type_locked && !arithmetic_used && !comparison_or_logical) result_type = TYPE_BOOL;
-                    else if (!type_locked && (arithmetic_used || comparison_or_logical) && result_type != TYPE_FLOAT) result_type = TYPE_INT;
+                    else if (!type_locked && (arithmetic_used || comparison_or_logical) && result_type != TYPE_FLOAT && result_type != TYPE_NUM) result_type = TYPE_INT;
                 } else if (is_type_keyword(tok.value)) {
                     CE_SNPRINTF_ADD( "%s", tok.value);
                 } else if (is_callable_ident(table, tok.value) && lexer_peek(lexer).type == TOKEN_LPAREN) {
@@ -2254,7 +2273,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if (_left) free(_left);
                                         if (_prefix) free(_prefix);
                                         has_dynamic_numeric = 0;
-                                        if (!type_locked) result_type = TYPE_FLOAT;
+                                        if (!type_locked) result_type = (_emit_type == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT);
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (result_type == TYPE_FLOAT ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2265,6 +2284,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (!_has_default_type && symbol_table_is_param(table, mangled) && !symbol_table_get_locked(table, mangled)) has_dynamic_numeric = 1;
                                 free(_opnd); pending_divmod = 0; pending_mod_op_pos = -1;
                                 break; }
+                            case TYPE_NUM:
                             case TYPE_FLOAT: {
                                 char *_opnd = _ltng_cfmt("atof(%s)", cname);
                                 if (pending_divmod) {
@@ -2303,7 +2323,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     }
                                 CE_GROW(4096);
                                 } else CE_SNPRINTF_ADD( "%s", _opnd);
-                                if (!type_locked) { if (result_type == TYPE_INT) result_type = TYPE_FLOAT; }
+                                if (!type_locked) { if (result_type == TYPE_INT) result_type = (_emit_type == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT); else if (result_type != TYPE_FLOAT && _emit_type == TYPE_NUM) result_type = TYPE_NUM; }
                                 /* Untyped/dynamic parameters (no known default type) need runtime add semantics.
                                    Parameters with known default types are treated as typed by default. */
                                 if (!_has_default_type && symbol_table_is_param(table, mangled) && !symbol_table_get_locked(table, mangled)) has_dynamic_numeric = 1;

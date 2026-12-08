@@ -131,12 +131,12 @@ Requested behavior:
   - Build must stay clean (`-Wall -Wextra -pedantic -std=c99`).
   - Do NOT make `let x=5` become num yet.
 
-- [ ] **Step 2: `tonum/num` conversion support (explicit use)**
+- [x] **Step 2: `tonum/num` conversion support (explicit use)**
   - Parse/recognize `num(x)` and `tonum(x)` in all conversion paths.
   - Implement folding and runtime/codegen conversion.
   - Add tests for `num(...)`/`tonum(...)`.
 
-- [ ] **Step 3: Make parser_expr NUM-aware (no default inference flip)**
+- [x] **Step 3: Make parser_expr NUM-aware (no default inference flip)** (broad pass done; monitor edge cases during rollout)
   - Treat `TYPE_NUM` as numeric in identifier typing, arithmetic/comparison/mod/div, unary ops, ++/--, and string-concat numeric context checks.
   - Ensure NUM expressions stringify safely (no raw C double emitted into `char*` contexts).
   - Keep literal/variable default inference unchanged in this step.
@@ -166,6 +166,7 @@ Requested behavior:
 
 ## Progress log
 - 2026-12-08: Plan created and clarified. Step 1 done (TYPE_NUM plumbing + keyword/conversion recognition, no semantic flip). Suite 1 PASS=258.
+- 2026-12-08: Step 2 done (explicit `num()`/`tonum()` conversion paths in parser_expr/parser_stmt/codegen; explicit `let x = num` works; num arithmetic/div/mod smoke ok). Step 3 broad NUM-awareness pass applied in parser_expr/codegen (no declaration-inference flip). Added `development/tests/runtime/phase1_num_conversion.ltng`. Suite 1 PASS=259, Suite 2 PASS=360.
 
 ## Test plan (must add/update)
 

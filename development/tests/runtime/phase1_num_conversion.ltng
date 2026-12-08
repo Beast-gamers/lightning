@@ -1,0 +1,17 @@
+let a = num(5)
+write(typeof(a))
+write(a)
+let b = tonum(3.14)
+write(typeof(b))
+write(b)
+let c = num("2.5")
+write(typeof(c))
+write(c)
+write(tonum(true))
+write(tonum(false))
+let x = num
+write(typeof(x))
+set x = 7
+write(x)
+set x = 1.5
+write(x)

@@ -370,7 +370,7 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                     if (!expr_out) expr_out_sz = 0;
                     if (expr_out) expr_out[0] = 0;
                     VarType etype = expr_out ? parse_expression_from_string(vname, codegen_table, &expr_out, &expr_out_sz) : TYPE_INT;
-                    if (etype == TYPE_FLOAT) {
+                    if ((etype == TYPE_FLOAT || etype == TYPE_NUM)) {
                         fprintf(out, "%%g");
                     } else if (etype == TYPE_STRING || etype == TYPE_CHAR || etype == TYPE_OBJECT) {
                         fprintf(out, "%%s");
@@ -436,7 +436,7 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                         if (!expr_out) expr_out_sz = 0;
                         if (expr_out) expr_out[0] = 0;
                         VarType etype = expr_out ? parse_expression_from_string(vname, codegen_table, &expr_out, &expr_out_sz) : TYPE_INT;
-                        if (etype == TYPE_FLOAT) {
+                        if ((etype == TYPE_FLOAT || etype == TYPE_NUM)) {
                             fprintf(out, ", (double)(%s)", expr_out);
                         } else if (etype == TYPE_STRING || etype == TYPE_CHAR || etype == TYPE_OBJECT) {
                             fprintf(out, ", %s", expr_out);
@@ -495,7 +495,7 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                     if (!expr_out) expr_out_sz = 0;
                     if (expr_out) expr_out[0] = 0;
                     VarType etype = expr_out ? parse_expression_from_string(vname, codegen_table, &expr_out, &expr_out_sz) : TYPE_INT;
-                    if (etype == TYPE_FLOAT) {
+                    if ((etype == TYPE_FLOAT || etype == TYPE_NUM)) {
                         fprintf(out, "%%g");
                     } else if (etype == TYPE_STRING || etype == TYPE_CHAR || etype == TYPE_OBJECT) {
                         fprintf(out, "%%s");
@@ -561,7 +561,7 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                         if (!expr_out) expr_out_sz = 0;
                         if (expr_out) expr_out[0] = 0;
                         VarType etype = expr_out ? parse_expression_from_string(vname, codegen_table, &expr_out, &expr_out_sz) : TYPE_INT;
-                        if (etype == TYPE_FLOAT) {
+                        if ((etype == TYPE_FLOAT || etype == TYPE_NUM)) {
                             fprintf(out, ", (double)(%s)", expr_out);
                         } else if (etype == TYPE_STRING || etype == TYPE_CHAR || etype == TYPE_OBJECT) {
                             fprintf(out, ", %s", expr_out);
@@ -989,7 +989,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
         } else {
             pad(out, indent);
             int _is_call_res = node->is_default || (strncmp(node->value, "({ char __ct", 12) == 0);
-            if (node->var_type == TYPE_FLOAT) {
+            if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 if (_is_call_res)
                     fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", (double)atof(%s));\n", node->name, node->value);
                 else {
@@ -1146,9 +1146,9 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
             strstr(node->value, "_ltng_add_sn") == node->value) {
             pad(out, indent);
             fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\\n\"); } else { printf(\"%%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
-        } else if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT) {
+        } else if (node->var_type == TYPE_INT || (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) || node->var_type == TYPE_NUM) {
             pad(out, indent);
-            if (node->var_type == TYPE_FLOAT) {
+            if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 int _rex_cap = (int)strlen(node->value ? node->value : "") + 64;
                 char *_rex = (char*)malloc(_rex_cap);
                 if (_rex && cg_rewrite_divmod(_rex, _rex_cap, node->value, 1, node->line, node->col))
@@ -1207,7 +1207,7 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
 static void codegen_read(FILE *out, ASTNode *node, int indent) {
     pad(out, indent);
     fprintf(out, "{ char *_rb=NULL; size_t _rc=0; ssize_t _rn=getline(&_rb,&_rc,stdin); if(_rn>=0){ while(_rn>0 && (_rb[_rn-1]=='\\n' || _rb[_rn-1]=='\\r')) _rb[--_rn]='\\0'; ");
-    if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT) {
+    if (node->var_type == TYPE_INT || (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) || node->var_type == TYPE_NUM) {
         fprintf(out, "if(!_ltng_is_num_str(_rb)){ fprintf(stderr,\"Error: expected integer input for '%s'\\\\n\",_rb); free(_rb); exit(1);} _ltng_ds_setfmt(&%s,\"%%lld\",(long long)atoll(_rb)); ",
             node->name, node->name);
     } else if (node->var_type == TYPE_BOOL) {
@@ -1348,7 +1348,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
         } else {
             pad(out, indent);
             int _is_call_res = node->is_default || (strncmp(node->value, "({ char __ct", 12) == 0);
-            if (node->var_type == TYPE_FLOAT) {
+            if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 if (_is_call_res)
                     fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", (double)atof(%s));\n", node->name, node->value);
                 else {
@@ -1394,7 +1394,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
     } else {
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
-        if (node->var_type == TYPE_FLOAT) {
+        if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
             char *buf = _ltng_cfmt("%g", atof(node->value));
             if(buf){ write_c_string(out, buf); free(buf); }
         } else if (node->var_type == TYPE_BOOL) {
@@ -2142,7 +2142,7 @@ static void emit_return_value(FILE *out, ASTNode *node, const char *target, int 
                 strstr(node->value, "_ltng_add_sn") == node->value) {
                 fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)atoll(%s));\n",
                     target, node->value[0] ? node->value : "\"0\"");
-            } else if (node->var_type == TYPE_FLOAT) {
+            } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 fprintf(out, "_ltng_ds_setfmt(&%s, \"%%lld\", (long long)(double)(%s));\n",
                     target, node->value[0] ? node->value : "0");
             } else if (node->var_type == TYPE_BOOL) {
@@ -2153,7 +2153,7 @@ static void emit_return_value(FILE *out, ASTNode *node, const char *target, int 
                     target, node->value[0] ? node->value : "0");
             }
             return;
-        } else if (want == TYPE_FLOAT) {
+        } else if ((want == TYPE_FLOAT || want == TYPE_NUM)) {
             pad(out, indent);
             if (bare_call || node->is_variable || node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR ||
                 node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
@@ -2174,7 +2174,7 @@ static void emit_return_value(FILE *out, ASTNode *node, const char *target, int 
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, %s);\n",
             target, node->value[0] ? node->value : "\"\"");
-    } else if (node->var_type == TYPE_FLOAT) {
+    } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
         pad(out, indent);
         if (bare_call) {
             fprintf(out, "_ltng_ds_setfmt(&%s, \"%%g\", (double)atof(%s));\n",
@@ -2239,7 +2239,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             } else if (node->var_type == TYPE_INT) {
                 fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
-            } else if (node->var_type == TYPE_FLOAT) {
+            } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
             } else {
@@ -2271,7 +2271,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 if (node->var_type == TYPE_INT) {
                     fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
-                } else if (node->var_type == TYPE_FLOAT) {
+                } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                     fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
                         node->array_index, node->value, arrname, node->name, node->name);
                 } else if (node->var_type == TYPE_BOOL) {
@@ -2307,7 +2307,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             if (node->var_type == TYPE_INT) {
                 fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
                     node->array_index, arrname, node->name, _rhs, node->value);
-            } else if (node->var_type == TYPE_FLOAT) {
+            } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 fprintf(out, "{ int __aidx = %s; const char *__ae = _ltng_arr_get(%s, %s__ah->len, __aidx); _ltng_objh *__oh = _ltng_objh_unbox(__ae); if (__oh) { char *__v = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_objh_set(__oh, \"%s\", __v); } }\n",
                     node->array_index, arrname, node->name, _rhs, node->value);
             } else if (node->var_type == TYPE_BOOL) {
@@ -2327,7 +2327,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             const char *fmt;
             const char *cast;
             if (node->var_type == TYPE_INT) { fmt = "%lld"; cast = "(long long)("; }
-            else if (node->var_type == TYPE_FLOAT) { fmt = "%g"; cast = "(double)("; }
+            else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) { fmt = "%g"; cast = "(double)("; }
             else if (node->var_type == TYPE_BOOL) { fmt = "%s"; cast = ""; }
             else { fmt = "%s"; cast = ""; }
             pad(out, indent);
@@ -2583,7 +2583,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     pad(out, indent);
                     fprintf(out, "{ char _ltng_tm[64]; snprintf(_ltng_tm, sizeof(_ltng_tm), \"%%lld\", (long long)(%s)); _ltng_throw_value(%s, _ltng_tm, %d, %d); }\n",
                         msg_expr, type_expr, node->line, node->col);
-                } else if (node->var_type == TYPE_FLOAT) {
+                } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                     pad(out, indent);
                     fprintf(out, "{ char _ltng_tm[64]; snprintf(_ltng_tm, sizeof(_ltng_tm), \"%%g\", (double)(%s)); _ltng_throw_value(%s, _ltng_tm, %d, %d); }\n",
                         msg_expr, type_expr, node->line, node->col);
@@ -2599,7 +2599,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             const char *ev = node->value[0] ? node->value : "0";
             if (g_cleanup_count > 0) {
                 pad(out, indent); fprintf(out, "{\n");
-                if (node->var_type == TYPE_FLOAT)
+                if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM))
                     pad(out, indent + 1), fprintf(out, "int _ltng_ec = (int)(%s);\n", ev);
                 else
                     pad(out, indent + 1), fprintf(out, "int _ltng_ec = (int)(long long)(%s);\n", ev);
@@ -2621,7 +2621,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 pad(out, indent); fprintf(out, "}\n");
             } else {
                 pad(out, indent); fprintf(out, "{\n");
-                if (node->var_type == TYPE_FLOAT)
+                if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM))
                     pad(out, indent + 1), fprintf(out, "int _ltng_ec = (int)(%s);\n", ev);
                 else
                     pad(out, indent + 1), fprintf(out, "int _ltng_ec = (int)(long long)(%s);\n", ev);
