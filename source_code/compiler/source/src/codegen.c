@@ -1113,7 +1113,7 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
                         switch (table->vars[i].type) {
                             case TYPE_INT: type_str = "int"; break;
                             case TYPE_NUM: type_str = "num"; break;
-                            case TYPE_FLOAT: type_str = "int"; break;
+                            case TYPE_FLOAT: type_str = "float"; break;
                             case TYPE_STRING: type_str = "string"; break;
                             case TYPE_CHAR: type_str = "string"; break;
                             case TYPE_BOOL: type_str = "bool"; break;

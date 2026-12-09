@@ -3686,7 +3686,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                                  "({ const char *__ltng_rhs = (%s); atoll(__ltng_rhs ? __ltng_rhs : \"\"); })", rhs_expr);
                     else
                         SNPRINTF_FULL(coerced, (int){0}, "(long long)(%s)", rhs_expr);
-                } else if (cur_et == TYPE_FLOAT) {
+                } else if (cur_et == TYPE_FLOAT || cur_et == TYPE_NUM) {
                     if (rhs_is_text)
                         SNPRINTF_FULL(coerced, (int){0},
                                  "({ const char *__ltng_rhs = (%s); atof(__ltng_rhs ? __ltng_rhs : \"\"); })", rhs_expr);
@@ -3703,7 +3703,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 assign_type = cur_et;
             } else {
                 /* Dynamic array: preserve numeric/bool formatting when known. */
-                if (rhs_type != TYPE_INT && rhs_type != TYPE_FLOAT && rhs_type != TYPE_BOOL)
+                if (rhs_type != TYPE_INT && rhs_type != TYPE_FLOAT && rhs_type != TYPE_NUM && rhs_type != TYPE_BOOL)
                     assign_type = TYPE_STRING;
             }
         }
@@ -3838,7 +3838,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         #define OFAS(...) do{ int _n=snprintf(ce+cp,cc-cp,__VA_ARGS__); if(_n>0){ if(cp+_n>=cc){int nc2=cc*2+_n; char *nb=realloc(ce,nc2); if(nb){ce=nb;cc=nc2;_n=snprintf(ce+cp,cc-cp,__VA_ARGS__);} } cp+=_n; if(cp>cc)cp=cc; } }while(0)
                         OFAS("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __idx=(int)(%s); if(__idx>0)__idx--; else if(__idx<0)__idx=__ah->len+__idx; if(__idx>=0){ ", fv, iexprs[0]);
                         if (rtype==TYPE_INT||rtype==TYPE_BOOL) OFAS("char *__v=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); ", rhs);
-                        else if (rtype==TYPE_FLOAT) OFAS("char *__v=_ltng_ds_fmt(\"%%g\",(double)(%s)); ", rhs);
+                        else if (rtype==TYPE_FLOAT || rtype==TYPE_NUM) OFAS("char *__v=_ltng_ds_fmt(\"%%g\",(double)(%s)); ", rhs);
                         else OFAS("char *__v=_ltng_ds_new(%s); ", rhs);
                         OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++) __ah->d[__j]=_ltng_ds_new(\"\"); __ah->len=__idx+1; } _ltng_arr_set_elem(__ah->d,__idx,__v); free(__v); } } \"\"; })");
                         #undef OFAS
@@ -7350,8 +7350,8 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                             VarType _want = _efi_rt->return_type;
                             int _ok = 0;
                             if (_svt == _want) _ok = 1;
-                            else if ((_svt == TYPE_INT || _svt == TYPE_FLOAT) && (_want == TYPE_INT || _want == TYPE_FLOAT)) _ok = 1;
-                            else if (_want == TYPE_STRING && (_svt == TYPE_CHAR || _svt == TYPE_STRING || _svt == TYPE_BOOL || _svt == TYPE_INT || _svt == TYPE_FLOAT)) _ok = 1;
+                            else if ((_svt == TYPE_INT || _svt == TYPE_FLOAT || _svt == TYPE_NUM) && (_want == TYPE_INT || _want == TYPE_FLOAT || _want == TYPE_NUM)) _ok = 1;
+                            else if (_want == TYPE_STRING && (_svt == TYPE_CHAR || _svt == TYPE_STRING || _svt == TYPE_BOOL || _svt == TYPE_INT || _svt == TYPE_FLOAT || _svt == TYPE_NUM)) _ok = 1;
                             else if (_want == TYPE_CHAR && (_svt == TYPE_CHAR || _svt == TYPE_STRING)) _ok = 1;
                             else if (_want == TYPE_BOOL && (_svt == TYPE_BOOL || _svt == TYPE_INT)) _ok = 1;
                             if (!_ok) {
