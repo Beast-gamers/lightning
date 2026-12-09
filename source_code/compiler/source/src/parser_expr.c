@@ -4083,6 +4083,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     arithmetic_used = 1;
                     if (!type_locked && result_type == TYPE_BOOL) result_type = TYPE_INT;
                     if (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) {
+                        /* num/decimal division-modulo by default (5/2 => 2.5) */
+                        if (!type_locked) result_type = TYPE_NUM;
                         pending_divmod = 1;
                         pending_divmod_is_mod = (tok.type == TOKEN_PERCENT);
                         pending_divmod_line = tok.line;

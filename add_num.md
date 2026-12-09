@@ -170,6 +170,7 @@ Requested behavior:
   - 2026-12-09 increment I: parser_stmt NUM gaps fixed (obj.field[i]= numeric fmt/coercion handles NUM, homogeneous-array coercion preserves NUM, locked-return numeric/string compat includes NUM); codegen interpolation float label fixed to `float`; suite1 PASS=261 suite2 PASS=360.
   - 2026-12-09 increment J: parser_stmt/expr NUM gap pass (write-method push/insert/contains/indexof numeric fmt handles NUM; array elem-type merge promotes int/float mix to NUM; exit accepts NUM; NUM-aware numeric literal/index checks in expr array indexing paths; some NUM fmt/cast paths in array method chains); suite1 PASS=261 suite2 PASS=360.
   - 2026-12-09 increment K: parser_expr NUM preservation pass (tofloat/tonum/unknown-call numeric-result paths keep NUM instead of downgrading to FLOAT where appropriate; string-multiply guard excludes NUM; NUM in conversion-result numeric branches); suite1 PASS=261 suite2 PASS=360.
+  - 2026-12-09 increment L: numeric `/` and `%` now default to num/decimal result in expression typing (5/2 => 2.5); updated phase1_step5_inference expected for ternary mixed-numeric typeof -> num. Suite1 PASS=261 suite2 PASS=360.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.
