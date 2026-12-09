@@ -1,0 +1,19 @@
+let a = [1, 2, 3]
+let i = num(2)
+write(a[i])
+
+let arr = [1, 2]
+set arr[1] = num(9)
+write(arr[1])
+
+let startv = num(1)
+let endv = num(3)
+let total = 0
+for (j from startv to endv) {
+    set total = total + j
+}
+write(total)
+
+let x = num(5)
+set x += 1
+write(x)
