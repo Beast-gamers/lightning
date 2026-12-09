@@ -197,7 +197,7 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                     SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', cname);
                     if (_vt == TYPE_OBJECT) this_elem_type = TYPE_OBJECT;
                     else if (_vt == TYPE_ARRAY) this_elem_type = TYPE_ARRAY;
-                    else this_elem_type = TYPE_NULL;
+                    else this_elem_type = _vt;
                 } else {
                     error_state_add(parser_errors, t1.line, t1.col,
                         "Undeclared identifier in array literal; use a declared variable, or quote strings with \"...\" and chars with '...'");

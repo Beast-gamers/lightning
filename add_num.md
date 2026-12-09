@@ -175,6 +175,8 @@ Requested behavior:
   - 2026-12-09 increment N: added runtime test `phase1_num_semantics.ltng` covering clarified num rules (literal typeof stays int/float; let int/float -> num; const stays concrete; num decl/assign; decimal division; tonum/num conversions). Suite1 PASS=262 suite2 PASS=360.
   - 2026-12-09 increment O (reverted): attempted to type dynamic `_ltng_add_sn` numeric-add as NUM but it broke string-concat inference (typeof add("a","b") became num) and regressed corpus/test_typeof_all; reverted to preserve existing string-typed dynamic-add behavior. Suite1 PASS=262 after revert.
   - 2026-12-09 increment P: unknown method-receiver fallback type changed from TYPE_FLOAT to TYPE_NULL in parser_stmt (safer default; avoids implying numeric). Suite1 PASS=262.
+  - 2026-12-10 increment Q (reverted): marked unknown/untyped params as `has_dynamic_numeric` in string-concat context and typed numeric `*` sub-results as NUM. A/B comparison against a HEAD build showed identical behavior (`typeof(add(1,2))` still string, `mul(2,3)` already num, `mul("ab",3)` already 0), so the change had no net benefit and was reverted.
+  - 2026-12-10 increment R: array literals built from bare identifiers now carry the variable's scalar type instead of falling back to TYPE_NULL, so arrays of `num` variables keep a NUM element type (`typeof(arr[i])` and arithmetic on elements are num). Added runtime test `phase1_num_operations` (mixed arithmetic, comparisons, unary minus, inc/dec, modulo, num params/returns, num-variable arrays). Suite1 PASS=262 (before new test) suite2 PASS=360.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.

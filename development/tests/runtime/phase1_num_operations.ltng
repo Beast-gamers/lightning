@@ -1,0 +1,46 @@
+# num arithmetic, comparisons, functions, and containers
+let a = 5
+let b = 2.5
+
+# mixed arithmetic stays num
+write(a + b)
+write(typeof(a + b))
+write(a - b)
+write(a * b)
+write(a / b)
+
+# comparisons
+write(a < b)
+write(a > b)
+write(a == 5)
+write(a != b)
+
+# unary
+write(-a)
+write(typeof(-a))
+
+# increment/decrement
+a++
+write(a)
+a--
+write(a)
+
+# modulo
+write(a % b)
+let c = 5.5
+write(c % 2)
+
+# function params/returns
+function dbl(x) { return x * 2 }
+write(dbl(3))
+write(typeof(dbl(3)))
+write(dbl(2.5))
+write(typeof(dbl(2.5)))
+
+# arrays of num variables keep num element type
+let n = 5
+let m = 2.5
+let arr = [n, m, 3]
+write(typeof(arr[1]))
+write(arr[1] + arr[2])
+write(typeof(arr[1] + arr[2]))
