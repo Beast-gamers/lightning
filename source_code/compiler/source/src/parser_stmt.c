@@ -1454,7 +1454,7 @@ ASTNode *make_receiver_arg(SymbolTable *table, Token rtok) {
     } else {
         recv->is_expr = 1;
         { free(recv->value); recv->value = ltng_strdup(rtok.value); }
-        recv->var_type = TYPE_FLOAT;
+        recv->var_type = TYPE_NULL;
     }
     return recv;
 }
@@ -1963,7 +1963,7 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
             } else {
                 recv->is_expr = 1;
                 { free(recv->value); recv->value = ltng_strdup(target_src); }
-                recv->var_type = TYPE_FLOAT;
+                recv->var_type = TYPE_NULL;
             }
             ASTNode *call = parse_call_node(lexer, table, mname.value, mname.line, mname.col, recv);
             emit(call);
@@ -8648,7 +8648,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                         } else {
                             recv->is_expr = 1;
                             { free(recv->value); recv->value = ltng_strdup(t.value); }
-                            recv->var_type = TYPE_FLOAT;
+                            recv->var_type = TYPE_NULL;
                         }
                         ASTNode *call = parse_call_node(lexer, table, mname.value, mname.line, mname.col, recv);
                         emit(call);
@@ -8710,7 +8710,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                         /* pass as expression/value - best effort */
                         recv->is_expr = 1;
                         { free(recv->value); recv->value = ltng_strdup(t.value); }
-                        recv->var_type = TYPE_FLOAT;
+                        recv->var_type = TYPE_NULL;
                     }
                     ASTNode *call = parse_call_node(lexer, table, mname.value, mname.line, mname.col, recv);
                     emit(call);

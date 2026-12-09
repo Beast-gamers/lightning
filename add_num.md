@@ -174,6 +174,7 @@ Requested behavior:
   - 2026-12-09 increment M: untyped function params default to TYPE_NUM placeholder (not FLOAT) and effective_param_default_type treats NUM placeholders; updated phase1_step5_inference expected (id(num) numeric result). Suite1 PASS=261 suite2 PASS=360.
   - 2026-12-09 increment N: added runtime test `phase1_num_semantics.ltng` covering clarified num rules (literal typeof stays int/float; let int/float -> num; const stays concrete; num decl/assign; decimal division; tonum/num conversions). Suite1 PASS=262 suite2 PASS=360.
   - 2026-12-09 increment O (reverted): attempted to type dynamic `_ltng_add_sn` numeric-add as NUM but it broke string-concat inference (typeof add("a","b") became num) and regressed corpus/test_typeof_all; reverted to preserve existing string-typed dynamic-add behavior. Suite1 PASS=262 after revert.
+  - 2026-12-09 increment P: unknown method-receiver fallback type changed from TYPE_FLOAT to TYPE_NULL in parser_stmt (safer default; avoids implying numeric). Suite1 PASS=262.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.
