@@ -333,7 +333,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     fmt = "%s";
                 } else if (arg_type == TYPE_INT) {
                     fmt = "%lld";
-                } else if (arg_type == TYPE_FLOAT) {
+                } else if (arg_type == TYPE_FLOAT || arg_type == TYPE_NUM) {
                     fmt = "%g";
                 } else {
                     fmt = "%s";
@@ -373,7 +373,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     fmt = "%s";
                 } else if (arg_type == TYPE_INT) {
                     fmt = "%lld";
-                } else if (arg_type == TYPE_FLOAT) {
+                } else if (arg_type == TYPE_FLOAT || arg_type == TYPE_NUM) {
                     fmt = "%g";
                 } else {
                     fmt = "%s";
@@ -424,7 +424,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     SNPRINTF_FULL(expr, (int){0},
                         "({ char *__cv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
                         arg_expr, arrname, lenname);
-                } else if (arg_type == TYPE_FLOAT) {
+                } else if (arg_type == TYPE_FLOAT || arg_type == TYPE_NUM) {
                     SNPRINTF_FULL(expr, (int){0},
                         "({ char *__cv = _ltng_ds_fmt(\"%%g\", (double)(%s)); char *__r = _ltng_retbuf_fmt(\"%%s\", _ltng_arr_contains(%s, %s, __cv) ? \"true\" : \"false\"); free(__cv); __r; })",
                         arg_expr, arrname, lenname);
@@ -455,7 +455,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     SNPRINTF_FULL(expr, (int){0},
                         "({ char *__iv = _ltng_ds_fmt(\"%%lld\", (long long)(%s)); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
                         arg_expr, arrname, lenname);
-                } else if (arg_type == TYPE_FLOAT) {
+                } else if (arg_type == TYPE_FLOAT || arg_type == TYPE_NUM) {
                     SNPRINTF_FULL(expr, (int){0},
                         "({ char *__iv = _ltng_ds_fmt(\"%%g\", (double)(%s)); char *__r = _ltng_retbuf_fmt(\"%%d\", _ltng_arr_indexof(%s, %s, __iv)); free(__iv); __r; })",
                         arg_expr, arrname, lenname);
@@ -7608,9 +7608,9 @@ void parse_exit(Lexer *lexer, SymbolTable *table) {
     }
     VarType etype = collect_expression(lexer, table, &expr, &expr_cap256, 0, 0, NULL, NULL, NULL, NULL);
     int esl=g_expr_sl,esc=g_expr_sc,eel=g_expr_el,eec=g_expr_ec;
-    if (etype != TYPE_INT && etype != TYPE_FLOAT) {
+    if (etype != TYPE_INT && etype != TYPE_FLOAT && etype != TYPE_NUM) {
         error_state_add(parser_errors, kw.line, kw.col,
-            "Expected integer expression after 'exit'");
+            "Expected numeric expression after 'exit'");
         skip_to_newline(lexer);
         return;
     }
@@ -8502,7 +8502,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
                                 else if (cur_et == TYPE_NULL) cur_et = new_et;
                                 else if (cur_et == new_et) { /* same */ }
-                                else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
+                                else if ((cur_et == TYPE_INT || cur_et == TYPE_FLOAT || cur_et == TYPE_NUM) &&
+                                         (new_et == TYPE_INT || new_et == TYPE_FLOAT || new_et == TYPE_NUM)) cur_et = TYPE_NUM;
                                 else cur_et = TYPE_NULL;
                                 symbol_table_set_array_elem_type(table, rm, cur_et);
                             }
@@ -8546,7 +8547,8 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                                 if (new_et == TYPE_NULL) cur_et = TYPE_NULL;
                                 else if (cur_et == TYPE_NULL) cur_et = new_et;
                                 else if (cur_et == new_et) { /* same */ }
-                                else if ((cur_et == TYPE_INT && new_et == TYPE_FLOAT) || (cur_et == TYPE_FLOAT && new_et == TYPE_INT)) cur_et = TYPE_FLOAT;
+                                else if ((cur_et == TYPE_INT || cur_et == TYPE_FLOAT || cur_et == TYPE_NUM) &&
+                                         (new_et == TYPE_INT || new_et == TYPE_FLOAT || new_et == TYPE_NUM)) cur_et = TYPE_NUM;
                                 else cur_et = TYPE_NULL;
                                 symbol_table_set_array_elem_type(table, rm, cur_et);
                             }

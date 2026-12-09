@@ -1282,7 +1282,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (_left) free(_left);
                         if (_prefix) free(_prefix);
-                        if (!type_locked) result_type = TYPE_FLOAT;
+                        if (!type_locked && result_type != TYPE_NUM) result_type = TYPE_FLOAT;
                         has_dynamic_numeric = 0;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
@@ -1329,7 +1329,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (_left) free(_left);
                         if (_prefix) free(_prefix);
-                        if (!type_locked) result_type = TYPE_FLOAT;
+                        if (!type_locked && result_type != TYPE_NUM) result_type = TYPE_FLOAT;
                         has_dynamic_numeric = 0;
                     } else {
                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))",
@@ -1339,7 +1339,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 } else {
                     CE_SNPRINTF_ADD( "%s", tok.value);
                 }
-                if (!type_locked) result_type = TYPE_FLOAT;
+                if (!type_locked && result_type != TYPE_NUM) result_type = TYPE_FLOAT;
                 pending_divmod = 0; pending_mod_op_pos = -1;
                 break;
             case TOKEN_STRING:
@@ -1763,9 +1763,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         } else if (crt == TYPE_STRING) {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = TYPE_STRING;
-                        } else if (crt == TYPE_NULL || crt == TYPE_VOID) {
+                        } else if (crt == TYPE_NULL || crt == TYPE_VOID || crt == TYPE_NUM) {
                             CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                            if (!type_locked) result_type = TYPE_FLOAT;
+                            if (!type_locked) result_type = (crt == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT);
                         } else {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = TYPE_STRING;
@@ -1834,7 +1834,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 }
                             } else {
                                 CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                                if (!type_locked) result_type = TYPE_FLOAT;
+                                if (!type_locked) result_type = TYPE_NUM;
                             }
                             free(fr_cname2);
                             }
@@ -1944,7 +1944,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 }
                             } else {
                                 CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                                if (!type_locked) result_type = TYPE_FLOAT;
+                                if (!type_locked) result_type = TYPE_NUM;
                             }
                         }
                     } else if (mname.type == TOKEN_IDENT || token_is_name(mname)) {
@@ -2335,7 +2335,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if (_left) free(_left);
                                         if (_prefix) free(_prefix);
                                         has_dynamic_numeric = 0;
-                                        if (!type_locked) result_type = TYPE_FLOAT;
+                                        if (!type_locked && result_type != TYPE_NUM) result_type = TYPE_FLOAT;
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D"), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2386,7 +2386,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if (_left) free(_left);
                                         if (_prefix) free(_prefix);
                                         has_dynamic_numeric = 0;
-                                        if (!type_locked) result_type = TYPE_FLOAT;
+                                        if (!type_locked && result_type != TYPE_NUM) result_type = TYPE_FLOAT;
                                     } else {
                                         CE_SNPRINTF_ADD( "(%s(%s,%d,%d))", ((result_type == TYPE_FLOAT || result_type == TYPE_NUM) ? (pending_divmod_is_mod?"_LTNG_NZMOD_D":"_LTNG_NZDIV_D") : (pending_divmod_is_mod?"_LTNG_NZMOD_LL":"_LTNG_NZDIV_LL")), _opnd, pending_divmod_line, pending_divmod_col);
                                     }
@@ -2769,8 +2769,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                     char *arg_expr = (char*)malloc(256); int arg_expr_cap256 = 256; if(!arg_expr){_chain_err=1;break;} arg_expr[0]=0;
                                                     VarType at = collect_expression(lexer, table, &arg_expr, &arg_expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
                                                     if (lexer_peek(lexer).type != TOKEN_RPAREN) { free(arg_expr); _chain_err=1; break; } lexer_next(lexer);
-                                                    const char *fmt = (at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                                    const char *cast = (at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                                    const char *fmt = (at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                                    const char *cast = (at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                                     EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp, "char *__apv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&%s,&%s,&%s,__apv%d); char *__apr%d=_ltng_retbuf_fmt(\"%%s\",__apv%d); free(__apv%d); ", _chain_step,fmt,cast,arg_expr,_wa,_wl,_wc,_chain_step,_chain_step,_chain_step,_chain_step);
                                                     BUF_SET(&_final_expr, &_final_expr_cap,"__apr%d",_chain_step);
                                                     free(arg_expr);
@@ -2782,8 +2782,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                     if(lexer_peek(lexer).type!=TOKEN_COMMA){free(ie);_chain_err=1;break;} lexer_next(lexer);
                                                     char *ae = (char*)malloc(256); int ae_cap256 = 256; if(!ae){free(ie);_chain_err=1;break;} ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                                     if(lexer_peek(lexer).type!=TOKEN_RPAREN){free(ae);free(ie);_chain_err=1;break;} lexer_next(lexer);
-                                                    const char *fmt = (at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                                    const char *cast = (at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                                    const char *fmt = (at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                                    const char *cast = (at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                                     EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp,"char *__aiv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&%s,&%s,&%s,(int)(%s),__aiv%d); char *__air%d=_ltng_retbuf_fmt(\"%%s\",__aiv%d); free(__aiv%d); ",_chain_step,fmt,cast,ae,_wa,_wl,_wc,ie,_chain_step,_chain_step,_chain_step,_chain_step);
                                                     BUF_SET(&_final_expr, &_final_expr_cap,"__air%d",_chain_step);
                                                     free(ae); free(ie);
@@ -2804,16 +2804,16 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                 } else if (strcmp(_cm.value, "contains") == 0) {
                                                     char *ae = (char*)malloc(256); int ae_cap256 = 256; if(!ae){_chain_err=1;break;} ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                                     if(lexer_peek(lexer).type!=TOKEN_RPAREN){free(ae);_chain_err=1;break;} lexer_next(lexer);
-                                                    const char *fmt = (at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                                    const char *cast = (at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                                    const char *fmt = (at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                                    const char *cast = (at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                                     EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp,"char *__cv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d=_ltng_arr_contains(%s,%s,__cv%d); free(__cv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wa,_wl,_chain_step,_chain_step);
                                                     BUF_SET(&_final_expr, &_final_expr_cap,"({ _ltng_retbuf_fmt(\"%%s\",__cr%d?\"true\":\"false\"); })",_chain_step);
                                                     free(ae);
                                                 } else if (strcmp(_cm.value, "indexof") == 0) {
                                                     char *ae = (char*)malloc(256); int ae_cap256 = 256; if(!ae){_chain_err=1;break;} ae[0]=0; VarType at=collect_expression(lexer,table,&ae, &ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                                     if(lexer_peek(lexer).type!=TOKEN_RPAREN){free(ae);_chain_err=1;break;} lexer_next(lexer);
-                                                    const char *fmt = (at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                                    const char *cast = (at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                                    const char *fmt = (at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                                    const char *cast = (at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                                     EXPR_APPEND(_chain_prefix, _chain_prefix_cap, _cp,"char *__iv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __ir%d=_ltng_arr_indexof(%s,%s,__iv%d); free(__iv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wa,_wl,_chain_step,_chain_step);
                                                     BUF_SET(&_final_expr, &_final_expr_cap,"({ _ltng_retbuf_fmt(\"%%d\",__ir%d); })",_chain_step);
                                                 } else if (strcmp(_cm.value, "copy") == 0) {
@@ -2986,7 +2986,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             VarType _ivt = symbol_table_get(table, _im);
                                             int _ilk = symbol_table_get_locked(table, _im);
                                             free(_im);
-                                            if (_ilk && _ivt != TYPE_INT && _ivt != TYPE_FLOAT) {
+                                            if (_ilk && _ivt != TYPE_INT && _ivt != TYPE_FLOAT && _ivt != TYPE_NUM) {
                                                 error_state_add(parser_errors, _idx_peek.line, _idx_peek.col,
                                                     "Array index must be numeric");
                                             }
@@ -3576,8 +3576,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (strcmp(_cm.value,"push")==0) {
                                     char *ae=(char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                     if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    const char *fmt=(at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                    const char *cast=(at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                     _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__apv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&%s,&%s,&%s,__apv%d); char *__apr%d=_ltng_retbuf_fmt(\"%%s\",__apv%d); free(__apv%d); ",_chain_step,fmt,cast,ae,_wad,_wal,_wac,_chain_step,_chain_step,_chain_step,_chain_step);
                                     _AL_SET(&_final_expr,&_final_cap,"__apr%d",_chain_step);
                                     result_type=TYPE_STRING; free(ae);
@@ -3597,8 +3597,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     if (lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
                                     char *ae=(char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                     if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    const char *fmt=(at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                    const char *cast=(at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                     _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__aiv%d=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&%s,&%s,&%s,(int)(%s),__aiv%d); char *__air%d=_ltng_retbuf_fmt(\"%%s\",__aiv%d); free(__aiv%d); ",_chain_step,fmt,cast,ae,_wad,_wal,_wac,ie,_chain_step,_chain_step,_chain_step,_chain_step);
                                     _AL_SET(&_final_expr,&_final_cap,"__air%d",_chain_step);
                                     result_type=TYPE_STRING; free(ie); free(ae);
@@ -3611,16 +3611,16 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 } else if (strcmp(_cm.value,"contains")==0) {
                                     char *ae=(char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                     if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    const char *fmt=(at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                    const char *cast=(at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                     _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__cv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d=_ltng_arr_contains(%s,%s,__cv%d); free(__cv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wad,_wal,_chain_step,_chain_step);
                                     _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"%%s\", __cr%d?\"true\":\"false\"); })",_chain_step);
                                     result_type=TYPE_STRING; free(ae);
                                 } else if (strcmp(_cm.value,"indexof")==0) {
                                     char *ae=(char*)malloc(256); int ae_cap256 = 256; if(ae) ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                     if (lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                    const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s";
-                                    const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                    const char *fmt=(at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s");
+                                    const char *cast=(at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                     _AL_APP(_chain_prefix,_chain_cap,_cp2,"char *__iv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __ir%d=_ltng_arr_indexof(%s,%s,__iv%d); free(__iv%d); ",_chain_step,fmt,cast,ae,_chain_step,_wad,_wal,_chain_step,_chain_step);
                                     _AL_SET(&_final_expr,&_final_cap,"({ _ltng_retbuf_fmt(\"%%lld\", (long long)__ir%d); })",_chain_step);
                                     result_type=TYPE_STRING; free(ae);
@@ -3832,7 +3832,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         } else if (strcmp(_m.value,"push")==0) {
                                             char *ae=(char*)malloc(256); int ae_cap256 = 256; if(!ae){_pg_err=1;break;} ae[0]=0; VarType at=collect_expression(lexer,table,&ae,&ae_cap256,1,0,NULL,NULL,NULL,NULL);
                                             if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                            char *_oldp=_prefix; const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT)?"%g":"%s"; const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT)?"(double)":"";
+                                            char *_oldp=_prefix; const char *fmt=(at==TYPE_INT)?"%lld":((at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s"); const char *cast=(at==TYPE_INT)?"(long long)":((at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"");
                                             _prefix=_ltng_cfmt("%s{ char *__v=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&%s,&%s,&%s,__v); free(__v); } ", _oldp, fmt, cast, ae, _td, _tl, _tc);
                                             free(_oldp); free(ae); free(_pg_final); _pg_final=_ltng_cfmt("_ltng_retbuf_fmt(\"true\")"); _pg_scalar=1; result_type=TYPE_STRING;
                                         } else if (strcmp(_m.value,"pop")==0) {
@@ -3845,7 +3845,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             if(lexer_peek(lexer).type==TOKEN_COMMA) lexer_next(lexer);
                                             VarType at2=collect_expression(lexer,table,&a2,&a2_cap256,1,0,NULL,NULL,NULL,NULL);
                                             if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                            char *_oldp=_prefix; const char *fmt=(at2==TYPE_INT)?"%lld":(at2==TYPE_FLOAT)?"%g":"%s"; const char *cast=(at2==TYPE_INT)?"(long long)":(at2==TYPE_FLOAT)?"(double)":"";
+                                            char *_oldp=_prefix; const char *fmt=(at2==TYPE_INT)?"%lld":((at2==TYPE_FLOAT||at2==TYPE_NUM)?"%g":"%s"); const char *cast=(at2==TYPE_INT)?"(long long)":((at2==TYPE_FLOAT||at2==TYPE_NUM)?"(double)":"");
                                             _prefix=_ltng_cfmt("%s{ char *__v=_ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&%s,&%s,&%s,(int)(%s),__v); free(__v); } ",_oldp,fmt,cast,a2,_td,_tl,_tc,a1);
                                             free(_oldp); free(a1); free(a2); free(_pg_final); _pg_final=_ltng_cfmt("_ltng_retbuf_fmt(\"true\")"); _pg_scalar=1; result_type=TYPE_STRING;
                                         } else if (strcmp(_m.value,"remove")==0) {
@@ -3858,7 +3858,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             char *a1=(char*)malloc(256); int a1_cap256 = 256; if(!a1){_pg_err=1;break;} a1[0]=0;
                                             VarType at1=collect_expression(lexer,table,&a1,&a1_cap256,1,0,NULL,NULL,NULL,NULL);
                                             if(lexer_peek(lexer).type==TOKEN_RPAREN) lexer_next(lexer);
-                                            char *_oldp=_prefix; const char *fmt=(at1==TYPE_INT)?"%lld":(at1==TYPE_FLOAT)?"%g":"%s"; const char *cast=(at1==TYPE_INT)?"(long long)":(at1==TYPE_FLOAT)?"(double)":"";
+                                            char *_oldp=_prefix; const char *fmt=(at1==TYPE_INT)?"%lld":((at1==TYPE_FLOAT||at1==TYPE_NUM)?"%g":"%s"); const char *cast=(at1==TYPE_INT)?"(long long)":((at1==TYPE_FLOAT||at1==TYPE_NUM)?"(double)":"");
                                             if(strcmp(_m.value,"contains")==0){
                                                 _prefix=_ltng_cfmt("%schar *__cv%d=_ltng_ds_fmt(\"%s\",%s(%s)); int __cr%d=_ltng_arr_contains(%s,%s,__cv%d); free(__cv%d); ",_oldp,_pg_step,fmt,cast,a1,_pg_step,_td,_tl,_pg_step,_pg_step);
                                                 free(_pg_final); _pg_final=_ltng_cfmt("_ltng_retbuf_fmt(\"%%s\",__cr%d?\"true\":\"false\")",_pg_step);
@@ -4038,7 +4038,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "%s", _ops);
                             arithmetic_used = 1;
                             /* switch to numeric mode for this subexpr */
-                            result_type = (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) ? TYPE_FLOAT : TYPE_INT;
+                            result_type = (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) ? TYPE_NUM : TYPE_INT;
                             if (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) {
                                 pending_divmod = 1;
                                 pending_divmod_is_mod = (tok.type == TOKEN_PERCENT);
@@ -4573,7 +4573,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             }
             for(int _i=0;_i<_pcap;_i++){free(parts[_i]);free(new_parts[_i]);free(cparts[_i]);} free(tmp);free(parts);free(norm_buf);free(split_tmp);free(new_parts);free(inner_tmp);free(cparts);free(add_result);free(step);free(cpart);
             }
-        } else if (strstr(out, "*") != NULL && result_type != TYPE_INT && result_type != TYPE_FLOAT) {
+        } else if (strstr(out, "*") != NULL && result_type != TYPE_INT && result_type != TYPE_FLOAT && result_type != TYPE_NUM) {
             /* Use normalize_string_expr for general multiply expressions
                (including nested/chained repeats like (("a"*2)*2)*2). */
             normalize_string_expr(&out, &out_size, array_access_used, table); CE_SYNC();
