@@ -1,0 +1,28 @@
+# num semantics
+write(typeof(5))
+write(typeof(3.14))
+let x = 5
+write(typeof(x))
+let y = 3.14
+write(typeof(y))
+const a = 5
+write(typeof(a))
+const b = 3.14
+write(typeof(b))
+let n = num
+write(typeof(n))
+set n = 7
+write(n)
+write(typeof(n))
+set n = 2.5
+write(n)
+write(typeof(n))
+write(5 / 2)
+write(typeof(5 / 2))
+write(num(5))
+write(typeof(num(5)))
+write(tonum("3.5"))
+write(typeof(tonum("3.5")))
+function half(v) { return v / 2 }
+write(half(5))
+write(typeof(half(5)))
