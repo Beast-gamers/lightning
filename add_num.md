@@ -32,6 +32,17 @@ Requested behavior:
 - `int` and `float` remain explicit/conversion/compatibility types.
 - `num` variables can hold both int and float values after declaration (the key property).
 
+### Known limitations (documented, intentional)
+- `typeof()` of a call to an untyped dynamic function resolves at compile time. For
+  `function add(a, b) { return a + b }`, `typeof(add(1, 2))` reports `string` even though
+  the runtime result prints as `3`. Generated values are string-backed and the same body
+  must also support `add("a", "b")` => `"ab"`, so the result is fundamentally ambiguous at
+  compile time. `development/code/test_typeof_all` therefore continues to expect `string`.
+- Array element type information is not currently propagated through function parameters
+  or function return values. An array built from `num` variables is typed correctly at its
+  declaration site (increment R), but `function f(a){...}` called with such an array, or a
+  function that returns an array literal, still sees unknown element types.
+
 ### Division/modulo
 - `/` on numeric operands defaults to numeric (non-truncating) result for `num` (e.g. `5/2 == 2.5`).
 - `%` for `num` should follow a defined numeric rule (recommend float-safe modulo via existing `_LTNG_*MOD_D` path when num is float-capable; document exact behavior).
