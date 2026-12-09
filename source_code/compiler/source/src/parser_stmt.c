@@ -7842,9 +7842,9 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
                 return NULL;
             }
             char *pm = mangle_name_alloc(p.value);
-            symbol_table_add_param(func_scope, pm, TYPE_FLOAT);
+            symbol_table_add_param(func_scope, pm, TYPE_NUM);
             ASTNode *pn = create_node(NODE_PARAM, pm, "");
-            pn->var_type = TYPE_FLOAT;
+            pn->var_type = TYPE_NUM;
             { free(pn->for_var); pn->for_var = ltng_strdup(p.value); }
             pn->has_default = 0;
             { free(pn->value); pn->value = ltng_strdup(""); }

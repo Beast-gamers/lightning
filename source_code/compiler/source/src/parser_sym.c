@@ -1103,9 +1103,9 @@ FuncInfo *find_funcinfo_by_cname(const char *cname);
 
 VarType effective_param_default_type(const char *src_name, VarType sym_type) {
     if (!(g_enclosing_cname ? g_enclosing_cname[0] : 0)) return sym_type;
-    /* Untyped params are typically stored as TYPE_FLOAT placeholders in scope.
+    /* Untyped params are typically stored as numeric placeholders in scope (legacy FLOAT, now NUM).
        For params with known default types, prefer the default type in typing/inference. */
-    if (sym_type != TYPE_FLOAT) return sym_type;
+    if (sym_type != TYPE_FLOAT && sym_type != TYPE_NUM) return sym_type;
     FuncInfo *efi = find_funcinfo_by_cname(g_enclosing_cname);
     if (!efi) return sym_type;
     for (int pi = 0; pi < efi->param_count; pi++) {
