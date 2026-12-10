@@ -1614,8 +1614,8 @@ void normalize_string_expr(char **bufp, int *cap, int array_access_used, SymbolT
                             for (int si=0; si<2; si++) {
                                 const char *sp = ss[si]; while (*sp==' '||*sp=='\t') sp++;
                                 char *nm = (char*)malloc(small_cap); if(nm){ int nl=0; while(sp[nl]&&(isalnum((unsigned char)sp[nl])||sp[nl]=='_')){nm[nl]=sp[nl];nl++; if(nl>=(int)small_cap-1)break;} nm[nl]=0;
-                                if (symbol_table_has(table, nm)) { VarType vt=symbol_table_get(table,nm); if(vt==TYPE_INT||vt==TYPE_FLOAT||vt==TYPE_BOOL) *nf[si]=1; }
-                                else { char *mn = (char*)malloc(small_cap); if(mn){ mangle_name(nm,mn,(int)small_cap); if(symbol_table_has(table,mn)){VarType vt=symbol_table_get(table,mn); if(vt==TYPE_INT||vt==TYPE_FLOAT||vt==TYPE_BOOL)*nf[si]=1;} free(mn); } }
+                                if (symbol_table_has(table, nm)) { VarType vt=symbol_table_get(table,nm); if(vt==TYPE_INT||vt==TYPE_FLOAT||vt==TYPE_NUM||vt==TYPE_BOOL) *nf[si]=1; }
+                                else { char *mn = (char*)malloc(small_cap); if(mn){ mangle_name(nm,mn,(int)small_cap); if(symbol_table_has(table,mn)){VarType vt=symbol_table_get(table,mn); if(vt==TYPE_INT||vt==TYPE_FLOAT||vt==TYPE_NUM||vt==TYPE_BOOL)*nf[si]=1;} free(mn); } }
                                 free(nm); }
                             }
                         }

@@ -44,6 +44,7 @@ static const char *var_type_name_ir(VarType t) {
     switch (t) {
         case TYPE_INT: return "int";
         case TYPE_FLOAT: return "float";
+        case TYPE_NUM: return "num";
         case TYPE_STRING: return "string";
         case TYPE_CHAR: return "char";
         case TYPE_BOOL: return "bool";
