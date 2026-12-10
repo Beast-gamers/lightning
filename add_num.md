@@ -35,21 +35,26 @@ Requested behavior:
 ### Propagation behavior
 - `typeof()` of a call to an untyped dynamic function is specialized at the call
   site when the shape is statically recognizable:
-  - `function add(a, b) { return a + b }`: the result is `num` when both actual
-    arguments are numeric (`typeof(add(1, 2))` => `num`), otherwise string
-    concatenation (`typeof(add("a", "b"))` => `string`).
-  - `function firstsum(a) { return a[1] + a[2] }`: the result is `num` when the
-    actual array argument has a numeric element type, otherwise `string`.
+  - Dynamic param-add: a function whose body is a single return of a
+    `_ltng_add_sn` tree over bare parameters (e.g. `a+b`, `(a+b)`, `a+b+c`) is
+    treated as `num` when all referenced actual arguments are numeric
+    (`typeof(add(1, 2))` => `num`), otherwise string concatenation
+    (`typeof(add("a", "b"))` => `string`).
+  - Array-index add: `function firstsum(a) { return a[1] + a[2] }` (same-param
+    array-index `_ltng_add_sn` shape) is `num` when the actual array argument has
+    a numeric element type, otherwise `string`.
   Calls whose argument types are not statically known still fall back to `string`.
 - Array element type information is propagated through function parameters (for the
   index-add return shape above) and through function return values: a function that
   returns an array literal keeps its element type, so `let r = mk()` (where `mk`
   returns `[n, m]`) preserves `typeof(r[1])` => `num`. This also applies to
   `.copy()`/`.slice()` chains and to `set` of an array variable from such a call.
-- More general element flow (e.g. returning an array parameter unchanged, or element
-  types chosen from expressions other than the index-add shape) is still inferred
-  conservatively: unknown element types remain `TYPE_NULL` and read as unknown,
-  preserving legacy string behavior.
+- Remaining conservative cases (no speculative generalization): returning an array
+  parameter unchanged, array element expressions outside the recognized shapes
+  (e.g. `a[1]*a[2]` / `a[1]+5` / `return a[1]` when element type is unknown, or
+  constructing a new array literal from unknown elements) may still be inferred as
+  unknown/string-typed. Unknown element types remain `TYPE_NULL` and read as
+  unknown, preserving legacy string behavior.
 
 ### Division/modulo
 - `/` on numeric operands defaults to numeric (non-truncating) result for `num` (e.g. `5/2 == 2.5`).
@@ -198,6 +203,8 @@ Requested behavior:
   - 2026-12-10 increment R: array literals built from bare identifiers now carry the variable's scalar type instead of falling back to TYPE_NULL, so arrays of `num` variables keep a NUM element type (`typeof(arr[i])` and arithmetic on elements are num). Added runtime test `phase1_num_operations` (mixed arithmetic, comparisons, unary minus, inc/dec, modulo, num params/returns, num-variable arrays). Suite1 PASS=262 (before new test) suite2 PASS=360.
   - 2026-12-10 increment S: resolved both documented propagation limitations. Call-site specialization now types `function add(a,b){return a+b}` as `num` when both actual args are numeric and `string` otherwise (`typeof(add(1,2))` => num). Array element types are propagated through function parameters for the `function f(a){return a[1]+a[2]}` shape (numeric arg elements => num, else string), and through function return values for array-literal returns (including `.copy()`/`.slice()` chains and `set` from such a call). Unknown element types still fall back conservatively. Extended `phase1_num_operations` and updated `test_typeof_all` expected. Suite1 PASS=263 suite2 PASS=360.
   - 2026-12-10 increment T: consistency audit of `num` across literals/`let`/`const`, `+ - * / %` and `set x op=`, decimal division, comparisons, unary/`++`/`--`, conversions (`num`/`tonum`/`toint`/`tofloat`/`tostring`/`tobool`/`tochar`), functions (params/returns, dynamic add, `-> num`), arrays (num-var literals, param/return propagation, `for..in`, interpolation), object fields, for-ranges, `switch`, `while`, truthiness, explicit `num` declaration/reassignment, and lock/immutability. Fixed two residual gaps: the IR type-name printer now reports `num` (was `unknown`) and the string-concat normalizer's numeric-var detection now includes `NUM`. Confirmed by design: object literal fields and literal-only arrays keep concrete `int`/`float` element types (matching existing expected tests), `const` stays concrete, mixed `+` chains containing a string remain concatenation (same as before for `int`), and `NUM` arithmetic beyond 2^53 uses double formatting (documented double-backed caveat). Suite1 PASS=263 suite2 PASS=360.
+
+  - 2026-12-10 increment U: generalized dynamic-add call-site specialization beyond the exact two-param form. `detect_dynamic_add_params` now recognizes a paren-tolerant `_ltng_add_sn` tree over bare parameters (so `(a+b)` and `a+b+c` specialize like `a+b`: `num` when all referenced actual args are numeric, else string). Fixed `optimize_add_concat` to compute operand end positions (no greedy paren scan) and synced `pos` after rewrites, fixing malformed C for parenthesized dynamic add (`return (a+b)`). Remaining conservative cases unchanged (array-param passthrough return, unknown-elem array index arithmetic/type propagation beyond the existing index-add shape, and `return [a[1],a[2]]` from an unknown-elem param). Suite1 PASS=263 suite2 PASS=360.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.

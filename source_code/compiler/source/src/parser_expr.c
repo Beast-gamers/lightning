@@ -4223,9 +4223,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
        Keep pure statically-typed numeric arithmetic to preserve int/float semantics. */
     if (!has_string_concat && !has_string_mult &&
         (result_type == TYPE_STRING || has_dynamic_numeric)) {
+        int _oac_changed = 0;
         while (optimize_add_concat(out, out_size, pos)) {
             result_type = TYPE_STRING;
+            _oac_changed = 1;
         }
+        if (_oac_changed) CE_SYNC();
     }
     /* If the expression contains top-level comparisons or logical operators,
        normalize string subexpressions per-segment and emit proper string

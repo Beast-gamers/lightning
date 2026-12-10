@@ -1721,7 +1721,7 @@ void normalize_string_expr(char **bufp, int *cap, int array_access_used, SymbolT
    _ltng_add_sn(X, Y) + atof(Z), etc. with _ltng_add_sn(...) for runtime
    string/number detection on buffer variables (e.g. function params typed
    as float). We only replace atof() (float-typed), never atoi() (int-typed). */
-int is_add_operand(const char *p, char *content, int content_size) {
+static int is_add_operand_end(const char *p, char *content, int content_size, const char **endp) {
     /* Try atof(X) */
     if (strncmp(p, "atof(", 5) == 0) {
         const char *op = p + 5;
@@ -1731,6 +1731,7 @@ int is_add_operand(const char *p, char *content, int content_size) {
         if (*op == ')' && len > 0 && len < content_size - 1) {
             memcpy(content, start, len);
             content[len] = '\0';
+            if (endp) *endp = op + 1;
             return 1; /* single ident */
         }
         return 0;
@@ -1751,9 +1752,14 @@ int is_add_operand(const char *p, char *content, int content_size) {
         /* Build content: _ltng_add_sn(X, Y) */
         int n = snprintf(content, content_size, "_ltng_add_sn(%.*s, %.*s)",
                          len1, start1, len2, start2);
-        return (n > 0 && n < content_size);
+        if (n > 0 && n < content_size) { if (endp) *endp = op + 1; return 1; }
+        return 0;
     }
     return 0;
+}
+
+int is_add_operand(const char *p, char *content, int content_size) {
+    return is_add_operand_end(p, content, content_size, NULL);
 }
 
 int optimize_add_concat(char *out, int out_size, int pos) {
@@ -1778,28 +1784,23 @@ int optimize_add_concat(char *out, int out_size, int pos) {
         }
         left[0]=0; right[0]=0;
 
-        if (is_add_operand(src, left, cap)) {
-            const char *after_left = src;
-            while (*after_left && (isalnum((unsigned char)*after_left) || *after_left == '_' ||
-                                   *after_left == '(' || *after_left == ')' || *after_left == ',' ||
-                                   *after_left == ' ' || *after_left == '\t')) after_left++;
-            while (*after_left == ' ' || *after_left == '\t') after_left++;
-            if (*after_left == '+') {
-                const char *after_plus = after_left + 1;
+        const char *after_left = NULL;
+        if (is_add_operand_end(src, left, cap, &after_left)) {
+            const char *scan = after_left;
+            while (*scan == ' ' || *scan == '\t') scan++;
+            if (*scan == '+') {
+                const char *after_plus = scan + 1;
                 while (*after_plus == ' ' || *after_plus == '\t') after_plus++;
-                if (is_add_operand(after_plus, right, cap)) {
-                    const char *after_right = after_plus;
-                    while (*after_right && (isalnum((unsigned char)*after_right) || *after_right == '_' ||
-                                            *after_right == '(' || *after_right == ')' ||
-                                            *after_right == ',' || *after_right == ' ' ||
-                                            *after_right == '\t')) after_right++;
-                    while (*after_right == ' ' || *after_right == '\t') after_right++;
+                const char *after_right = NULL;
+                if (is_add_operand_end(after_plus, right, cap, &after_right)) {
+                    const char *scan2 = after_right;
+                    while (*scan2 == ' ' || *scan2 == '\t') scan2++;
                     /* Skip replacement if followed by another operator that would change precedence/meaning.
                        Note: ')' can close a grouping around the addition, so allow replacement. */
-                    int next_op = (*after_right == '*' || *after_right == '/' || *after_right == '%' ||
-                                   *after_right == '+' || *after_right == '-' || *after_right == '^' ||
-                                   *after_right == '&' || *after_right == '|' || *after_right == '<' ||
-                                   *after_right == '>' || *after_right == '!' || *after_right == '=');
+                    int next_op = (*scan2 == '*' || *scan2 == '/' || *scan2 == '%' ||
+                                   *scan2 == '+' || *scan2 == '-' || *scan2 == '^' ||
+                                   *scan2 == '&' || *scan2 == '|' || *scan2 == '<' ||
+                                   *scan2 == '>' || *scan2 == '!' || *scan2 == '=');
                     if (!next_op) {
                         int _need = snprintf(NULL, 0, "_ltng_add_sn(%s, %s)", left, right);
                         if (_need < 0) _need = 0;
@@ -1814,7 +1815,7 @@ int optimize_add_concat(char *out, int out_size, int pos) {
                         int n = snprintf(dst, cap - _off, "_ltng_add_sn(%s, %s)", left, right);
                         if (n < 0) n = 0;
                         dst += n;
-                        src = after_right;
+                        src = scan2;
                         replaced = 1;
                         continue;
                     }

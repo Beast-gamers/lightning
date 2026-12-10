@@ -1488,38 +1488,81 @@ static int dynamic_add_param_index(ASTNode *fn, const char *ident) {
     return -1;
 }
 
-/* Detect the canonical dynamic-add function shape:
-       function f(a, b) { return a + b }
-   i.e. an unannotated function whose entire body is one return of
-   `_ltng_add_sn(<param>, <param>)`. On success, writes the two parameter
-   indices to out_i and out_j and returns 1. */
-static int detect_dynamic_add_params(ASTNode *fn, int *out_i, int *out_j) {
+/* Collect param indices referenced by a dynamic-add _ltng_add_sn tree.
+   Accepts bare param identifiers and nested _ltng_add_sn(...) nodes.
+   Returns 1 if the whole expression is composed only of such nodes and
+   references at least 2 param slots (possibly same? no - require >=1 and all are params). */
+static int collect_dynamic_add_param_mask(ASTNode *fn, const char *expr, unsigned int *mask, int *count) {
+    if (!expr) return 0;
+    while (*expr == ' ' || *expr == '\t') expr++;
+    /* strip outer parens that wrap whole expr */
+    {
+        size_t len = strlen(expr);
+        while (len > 0 && (expr[len - 1] == ' ' || expr[len - 1] == '\t')) len--;
+        if (len >= 2 && expr[0] == '(') {
+            int depth = 0, wraps = 1;
+            for (size_t i = 0; i < len; i++) {
+                if (expr[i] == '(') depth++;
+                else if (expr[i] == ')') { depth--; if (depth == 0 && i + 1 < len) { wraps = 0; break; } }
+            }
+            if (wraps && depth == 0) {
+                char tmp[4096]; size_t il = len - 2; if (il >= sizeof(tmp)) return 0;
+                memcpy(tmp, expr + 1, il); tmp[il] = '\0';
+                return collect_dynamic_add_param_mask(fn, tmp, mask, count);
+            }
+        }
+    }
+    const char *pfx = "_ltng_add_sn(";
+    size_t pl = strlen(pfx);
+    if (strncmp(expr, pfx, pl) == 0) {
+        /* find matching close paren */
+        size_t len = strlen(expr);
+        if (len < pl + 2 || expr[len - 1] != ')') return 0;
+        /* split args at top-level comma */
+        const char *inner = expr + pl;
+        size_t il = len - pl - 1;
+        int depth = 0, found = 0; size_t comma = 0;
+        for (size_t k = 0; k < il; k++) {
+            char c = inner[k];
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == ',' && depth == 0) { comma = k; found = 1; break; }
+        }
+        if (!found) return 0;
+        char left[4096], right[4096];
+        if (comma >= sizeof(left) || (il - comma - 1) >= sizeof(right)) return 0;
+        memcpy(left, inner, comma); left[comma] = '\0';
+        memcpy(right, inner + comma + 1, il - comma - 1); right[il - comma - 1] = '\0';
+        return collect_dynamic_add_param_mask(fn, left, mask, count)
+            && collect_dynamic_add_param_mask(fn, right, mask, count);
+    }
+    /* bare identifier = param? */
+    char id[128];
+    if (!dynamic_add_bare_ident(expr, strlen(expr), id, sizeof(id))) return 0;
+    int idx = dynamic_add_param_index(fn, id);
+    if (idx < 0 || idx >= 32) return 0;
+    *mask |= (1u << idx);
+    (*count)++;
+    return 1;
+}
+
+/* Detect the dynamic-add function shape:
+       function f(a, b) { return a + b }  (and paren/nested/_ltng_add_sn-chain variants)
+   i.e. an unannotated function whose entire body is one return of an expression
+   composed only of _ltng_add_sn() over bare parameters. On success returns 1 and
+   sets *out_mask to the bitmask of referenced parameter indices. */
+static int detect_dynamic_add_params(ASTNode *fn, unsigned int *out_mask) {
     if (!fn || fn->has_return_type || !fn->body) return 0;
     ASTNode *st = fn->body;
     if (st->next) return 0; /* exactly one statement */
     if (st->type != NODE_RETURN || !st->value || !st->value[0]) return 0;
     const char *expr = st->value;
-    const char *pfx = "_ltng_add_sn(";
-    size_t pl = strlen(pfx);
-    size_t el = strlen(expr);
-    if (el <= pl || strncmp(expr, pfx, pl) != 0 || expr[el - 1] != ')') return 0;
-    const char *inner = expr + pl;
-    size_t il = el - pl - 1;
-    size_t comma = 0;
-    int found = 0;
-    for (size_t k = 0; k < il; k++) {
-        if (inner[k] == '(' || inner[k] == ')') return 0;
-        if (inner[k] == ',') { comma = k; found = 1; break; }
-    }
-    if (!found) return 0;
-    char a[128], b[128];
-    if (!dynamic_add_bare_ident(inner, comma, a, sizeof(a))) return 0;
-    if (!dynamic_add_bare_ident(inner + comma + 1, il - comma - 1, b, sizeof(b))) return 0;
-    int ia = dynamic_add_param_index(fn, a);
-    int ib = dynamic_add_param_index(fn, b);
-    if (ia < 0 || ib < 0 || ia == ib) return 0;
-    *out_i = ia;
-    *out_j = ib;
+    /* quick reject: must involve _ltng_add_sn */
+    if (!strstr(expr, "_ltng_add_sn(")) return 0;
+    unsigned int mask = 0; int count = 0;
+    if (!collect_dynamic_add_param_mask(fn, expr, &mask, &count)) return 0;
+    if (count < 2 || mask == 0) return 0;
+    *out_mask = mask;
     return 1;
 }
 
@@ -1597,11 +1640,16 @@ VarType infer_call_result_type(ASTNode *call) {
     {
         ASTNode *dfn = find_function_node_by_cname(call->name);
         if (!dfn) dfn = find_function_ast_by_name(call->name);
-        int dai = -1, daj = -1;
-        if (detect_dynamic_add_params(dfn, &dai, &daj)) {
-            VarType ta = call_arg_type_at(call->args, dai);
-            VarType tb = call_arg_type_at(call->args, daj);
-            if (is_numeric_vartype(ta) && is_numeric_vartype(tb)) return TYPE_NUM;
+        unsigned int da_mask = 0;
+        if (detect_dynamic_add_params(dfn, &da_mask)) {
+            int all_num = 1, any = 0;
+            for (int pi = 0; pi < 32; pi++) {
+                if (!(da_mask & (1u << pi))) continue;
+                any = 1;
+                VarType ta = call_arg_type_at(call->args, pi);
+                if (!is_numeric_vartype(ta)) { all_num = 0; break; }
+            }
+            if (any && all_num) return TYPE_NUM;
             return TYPE_STRING;
         }
         /* Array-index add of one parameter: numeric when the actual argument's
