@@ -1461,12 +1461,159 @@ ASTNode *make_receiver_arg(SymbolTable *table, Token rtok) {
 
 int get_function_passthrough_param(const char *fname);
 
+/* Match a bare C identifier (allowing surrounding spaces) into out.
+   Returns 1 on success. */
+static int dynamic_add_bare_ident(const char *s, size_t len, char *out, size_t outsz) {
+    while (len > 0 && (*s == ' ' || *s == '\t')) { s++; len--; }
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t')) len--;
+    if (len == 0 || len >= outsz) return 0;
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = s[i];
+        if (!(isalnum((unsigned char)c) || c == '_')) return 0;
+    }
+    memcpy(out, s, len);
+    out[len] = '\0';
+    return 1;
+}
+
+/* Map an identifier used in a return expression to a parameter index. */
+static int dynamic_add_param_index(ASTNode *fn, const char *ident) {
+    int i = 0;
+    for (ASTNode *p = fn->params; p; p = p->next, i++) {
+        if ((p->for_var[0] && strcmp(p->for_var, ident) == 0) ||
+            (p->name[0] && strcmp(p->name, ident) == 0))
+            return i;
+    }
+    return -1;
+}
+
+/* Detect the canonical dynamic-add function shape:
+       function f(a, b) { return a + b }
+   i.e. an unannotated function whose entire body is one return of
+   `_ltng_add_sn(<param>, <param>)`. On success, writes the two parameter
+   indices to out_i and out_j and returns 1. */
+static int detect_dynamic_add_params(ASTNode *fn, int *out_i, int *out_j) {
+    if (!fn || fn->has_return_type || !fn->body) return 0;
+    ASTNode *st = fn->body;
+    if (st->next) return 0; /* exactly one statement */
+    if (st->type != NODE_RETURN || !st->value || !st->value[0]) return 0;
+    const char *expr = st->value;
+    const char *pfx = "_ltng_add_sn(";
+    size_t pl = strlen(pfx);
+    size_t el = strlen(expr);
+    if (el <= pl || strncmp(expr, pfx, pl) != 0 || expr[el - 1] != ')') return 0;
+    const char *inner = expr + pl;
+    size_t il = el - pl - 1;
+    size_t comma = 0;
+    int found = 0;
+    for (size_t k = 0; k < il; k++) {
+        if (inner[k] == '(' || inner[k] == ')') return 0;
+        if (inner[k] == ',') { comma = k; found = 1; break; }
+    }
+    if (!found) return 0;
+    char a[128], b[128];
+    if (!dynamic_add_bare_ident(inner, comma, a, sizeof(a))) return 0;
+    if (!dynamic_add_bare_ident(inner + comma + 1, il - comma - 1, b, sizeof(b))) return 0;
+    int ia = dynamic_add_param_index(fn, a);
+    int ib = dynamic_add_param_index(fn, b);
+    if (ia < 0 || ib < 0 || ia == ib) return 0;
+    *out_i = ia;
+    *out_j = ib;
+    return 1;
+}
+
+static VarType call_arg_type_at(ASTNode *args, int idx) {
+    int i = 0;
+    for (ASTNode *a = args; a; a = a->next, i++)
+        if (i == idx) return a->var_type;
+    return TYPE_NULL;
+}
+
+static VarType call_arg_elem_type_at(ASTNode *args, int idx) {
+    int i = 0;
+    for (ASTNode *a = args; a; a = a->next, i++)
+        if (i == idx) return a->array_elem_type;
+    return TYPE_NULL;
+}
+
+/* Detect the canonical array-index-add shape:
+       function f(a) { return a[1] + a[2] }
+   i.e. an unannotated function whose entire body is one return of
+   `_ltng_add_sn(<a[i]>, <a[j]>)` where both indexed reads come from the same
+   parameter. On success, writes the parameter index to out_p and returns 1.
+   The caller specializes the numeric/string result from the actual argument's
+   array element type. */
+static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
+    if (!fn || fn->has_return_type || !fn->body) return 0;
+    ASTNode *st = fn->body;
+    if (st->next) return 0;
+    if (st->type != NODE_RETURN || !st->value || !st->value[0]) return 0;
+    const char *expr = st->value;
+    const char *pfx = "_ltng_add_sn(";
+    size_t pl = strlen(pfx);
+    if (strncmp(expr, pfx, pl) != 0) return 0;
+    const char *pat = "_ltng_arr_get(";
+    const char *suf = "__ah->d";
+    const char *p = expr + pl;
+    int seen = 0;
+    char pname[128] = "";
+    while ((p = strstr(p, pat)) != NULL) {
+        p += strlen(pat);
+        while (*p == ' ' || *p == '\t') p++;
+        const char *q = strstr(p, suf);
+        if (!q) return 0;
+        size_t nl = (size_t)(q - p);
+        if (nl == 0 || nl >= sizeof(pname)) return 0;
+        char cur[128];
+        memcpy(cur, p, nl);
+        cur[nl] = '\0';
+        if (seen == 0) snprintf(pname, sizeof(pname), "%s", cur);
+        else if (strcmp(pname, cur) != 0) return 0;
+        seen++;
+        p = q + strlen(suf);
+    }
+    if (seen < 2) return 0;
+    int idx = dynamic_add_param_index(fn, pname);
+    if (idx < 0) return 0;
+    *out_p = idx;
+    return 1;
+}
+
+static int is_numeric_vartype(VarType t) {
+    return t == TYPE_INT || t == TYPE_FLOAT || t == TYPE_NUM;
+}
+
 /* Get the effective result type of a call, applying pass-through specialization
    when feasible. For direct calls to pass-through functions, uses the argument
    type of the passed-through parameter. */
 VarType infer_call_result_type(ASTNode *call) {
     if (!call) return TYPE_STRING;
     if (strcmp(call->name, "__ltng_indirect") == 0) return TYPE_NULL; /* dynamic/unknown: preserve legacy numeric behavior */
+
+    /* Dynamic add of two parameters: the result is numeric when both actual
+       arguments are numeric, otherwise it is string concatenation. This resolves
+       typeof(add(1, 2)) => num while keeping typeof(add("a", "b")) => string. */
+    {
+        ASTNode *dfn = find_function_node_by_cname(call->name);
+        if (!dfn) dfn = find_function_ast_by_name(call->name);
+        int dai = -1, daj = -1;
+        if (detect_dynamic_add_params(dfn, &dai, &daj)) {
+            VarType ta = call_arg_type_at(call->args, dai);
+            VarType tb = call_arg_type_at(call->args, daj);
+            if (is_numeric_vartype(ta) && is_numeric_vartype(tb)) return TYPE_NUM;
+            return TYPE_STRING;
+        }
+        /* Array-index add of one parameter: numeric when the actual argument's
+           element type is numeric, otherwise string. */
+        int aidx = -1;
+        if (detect_array_index_add_param(dfn, &aidx)) {
+            VarType et = call_arg_elem_type_at(call->args, aidx);
+            if (is_numeric_vartype(et)) return TYPE_NUM;
+            return TYPE_STRING;
+        }
+    }
+
     /* Check for pass-through specialization */
     int pt = get_function_passthrough_param(call->name);
     if (pt >= 0) {
@@ -1487,6 +1634,27 @@ VarType infer_call_result_type(ASTNode *call) {
         return TYPE_STRING;
     }
     return infer_function_return_type(call->name);
+}
+
+/* Look up the inferred array element type of a function's return value so
+   callers assigning an array returned from a call can keep element typing.
+   Returns 1 when a known element type exists. */
+int infer_function_array_elem_type(const char *cname, VarType *out_et, int *out_allowed) {
+    if (!cname || !cname[0]) return 0;
+    FuncInfo *fi = find_funcinfo_by_cname(cname);
+    if (!fi) {
+        for (int i = 0; i < g_func_count; i++) {
+            if (strcmp(g_funcs[i].src, cname) == 0 || strcmp(g_funcs[i].name, cname) == 0) {
+                fi = &g_funcs[i];
+                break;
+            }
+        }
+    }
+    if (!fi) return 0;
+    if (fi->return_array_elem_type == TYPE_NULL && fi->return_array_allowed_types == 0) return 0;
+    if (out_et) *out_et = fi->return_array_elem_type;
+    if (out_allowed) *out_allowed = fi->return_array_allowed_types;
+    return 1;
 }
 
 int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int *cexpr_cap, int allow_base_assign, VarType *out_type, char **out_call_cname) {
@@ -2316,21 +2484,27 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                             char *_ac_tmpn = _ltng_cfmt("__ac_let%d", _ac_id);
                             char *_ac_tmpm = mangle_name_alloc(_ac_tmpn); free(_ac_tmpn);
                             symbol_table_add(table, _ac_tmpm, TYPE_ARRAY);
-                            symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            VarType _ac_et = TYPE_NULL; int _ac_et_allowed = 0;
+                            if (infer_function_array_elem_type(_ac_fm, &_ac_et, &_ac_et_allowed))
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, _ac_et);
+                            else
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(table, _ac_tmpm, _ac_et_allowed);
                             const char *_ac_tc = symbol_table_get_cname(table, _ac_tmpm);
                             ASTNode *_ac_let = create_node(NODE_LET, _ac_tc, _ac_cexpr);
                             _ac_let->var_type = TYPE_ARRAY; _ac_let->is_expr = 1; _ac_let->array_elem_count = 0;
                             emit(_ac_let);
                             /* target */
                             symbol_table_add(table, mangled, TYPE_ARRAY);
-                            symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                            symbol_table_set_array_elem_type(table, mangled, _ac_et);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(table, mangled, _ac_et_allowed);
                             const char *_ac_dc = symbol_table_get_cname(table, mangled);
                             ASTNode *_ac_dlet = create_node(NODE_LET, _ac_dc, "");
-                            _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = TYPE_NULL; _ac_dlet->is_expr = 0;
+                            _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = _ac_et; _ac_dlet->is_expr = 0;
                             emit(_ac_dlet);
                             ASTNode *_ac_cp = create_node(strcmp(_ac_mn.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE, _ac_dc, (char*)_ac_tc);
                             if (strcmp(_ac_mn.value,"slice")==0) { char *_idx2=_ltng_cfmt("%s,%s",_ac_se?_ac_se:"0",_ac_ee?_ac_ee:"0"); free(_ac_cp->array_index); _ac_cp->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
-                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=TYPE_NULL; _ac_cp->is_expr=1;
+                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=_ac_et; _ac_cp->is_expr=1;
                             emit(_ac_cp);
                             free(_ac_se); free(_ac_ee); free(_ac_cexpr); free(_ac_fm);
                             return;
@@ -2679,7 +2853,13 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     const char *cname = symbol_table_get_cname(table, mangled);
                     if (store_type == TYPE_ARRAY) {
                         symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
-                        symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                        VarType _ret_et = TYPE_NULL; int _ret_allowed = 0;
+                        if (call_cname && infer_function_array_elem_type(call_cname, &_ret_et, &_ret_allowed)) {
+                            symbol_table_set_array_elem_type(table, mangled, _ret_et);
+                            if (_ret_allowed) symbol_table_set_array_allowed_types(table, mangled, _ret_allowed);
+                        } else {
+                            symbol_table_set_array_elem_type(table, mangled, TYPE_NULL);
+                        }
                         ASTNode *node = create_node(NODE_LET, cname, expr);
                         node->var_type = TYPE_ARRAY;
                         node->is_expr = 1;
@@ -3084,21 +3264,27 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                             char *_ac_tmpn = _ltng_cfmt("__ac_const%d", _ac_id);
                             char *_ac_tmpm = mangle_name_alloc(_ac_tmpn); free(_ac_tmpn);
                             symbol_table_add(table, _ac_tmpm, TYPE_ARRAY);
-                            symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            VarType _ac_et = TYPE_NULL; int _ac_et_allowed = 0;
+                            if (infer_function_array_elem_type(_ac_fm, &_ac_et, &_ac_et_allowed))
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, _ac_et);
+                            else
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(table, _ac_tmpm, _ac_et_allowed);
                             const char *_ac_tc = symbol_table_get_cname(table, _ac_tmpm);
                             ASTNode *_ac_let = create_node(NODE_LET, _ac_tc, _ac_cexpr);
                             _ac_let->var_type = TYPE_ARRAY; _ac_let->is_expr = 1; _ac_let->array_elem_count = 0;
                             emit(_ac_let);
                             symbol_table_add_locked(root, mangled, TYPE_ARRAY);
                             symbol_table_set_const(root, mangled, 1);
-                            symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
+                            symbol_table_set_array_elem_type(root, mangled, _ac_et);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(root, mangled, _ac_et_allowed);
                             const char *_ac_dc = symbol_table_get_cname(root, mangled);
                             ASTNode *_ac_dlet = create_node(NODE_CONST, _ac_dc, "");
-                            _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = TYPE_NULL; _ac_dlet->is_expr = 0;
+                            _ac_dlet->var_type = TYPE_ARRAY; _ac_dlet->array_elem_type = _ac_et; _ac_dlet->is_expr = 0;
                             emit(_ac_dlet);
                             ASTNode *_ac_cp = create_node(strcmp(_ac_mn.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE, _ac_dc, (char*)_ac_tc);
                             if (strcmp(_ac_mn.value,"slice")==0) { char *_idx2=_ltng_cfmt("%s,%s",_ac_se?_ac_se:"0",_ac_ee?_ac_ee:"0"); free(_ac_cp->array_index); _ac_cp->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
-                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=TYPE_NULL; _ac_cp->is_expr=1;
+                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=_ac_et; _ac_cp->is_expr=1;
                             emit(_ac_cp);
                             free(_ac_se); free(_ac_ee); free(_ac_cexpr); free(_ac_fm);
                             return;
@@ -3213,7 +3399,13 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                     symbol_table_set_const(root, mangled, 1);
                     if (store_type == TYPE_ARRAY) {
                         symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
-                        symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
+                        VarType _ret_et = TYPE_NULL; int _ret_allowed = 0;
+                        if (call_cname && infer_function_array_elem_type(call_cname, &_ret_et, &_ret_allowed)) {
+                            symbol_table_set_array_elem_type(root, mangled, _ret_et);
+                            if (_ret_allowed) symbol_table_set_array_allowed_types(root, mangled, _ret_allowed);
+                        } else {
+                            symbol_table_set_array_elem_type(root, mangled, TYPE_NULL);
+                        }
                         ASTNode *node = create_node(NODE_CONST, mangled, expr);
                         node->var_type = TYPE_ARRAY;
                         node->is_expr = 1;
@@ -4077,14 +4269,21 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             char *_ac_tmpn = _ltng_cfmt("__ac_set%d", _ac_id);
                             char *_ac_tmpm = mangle_name_alloc(_ac_tmpn); free(_ac_tmpn);
                             symbol_table_add(table, _ac_tmpm, TYPE_ARRAY);
-                            symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            VarType _ac_et = TYPE_NULL; int _ac_et_allowed = 0;
+                            if (infer_function_array_elem_type(_ac_fm, &_ac_et, &_ac_et_allowed))
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, _ac_et);
+                            else
+                                symbol_table_set_array_elem_type(table, _ac_tmpm, TYPE_NULL);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(table, _ac_tmpm, _ac_et_allowed);
                             const char *_ac_tc = symbol_table_get_cname(table, _ac_tmpm);
                             ASTNode *_ac_let = create_node(NODE_LET, _ac_tc, _ac_cexpr);
                             _ac_let->var_type = TYPE_ARRAY; _ac_let->is_expr = 1; _ac_let->array_elem_count = 0;
                             emit(_ac_let);
+                            symbol_table_set_array_elem_type(table, mangled, _ac_et);
+                            if (_ac_et_allowed) symbol_table_set_array_allowed_types(table, mangled, _ac_et_allowed);
                             ASTNode *_ac_cp = create_node(strcmp(_ac_mn.value,"copy")==0?NODE_ARRAY_COPY:NODE_ARRAY_SLICE, (char*)cname, (char*)_ac_tc);
                             if (strcmp(_ac_mn.value,"slice")==0) { char *_idx2=_ltng_cfmt("%s,%s",_ac_se?_ac_se:"0",_ac_ee?_ac_ee:"0"); free(_ac_cp->array_index); _ac_cp->array_index=_idx2?_idx2:ltng_strdup("0,0"); }
-                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=TYPE_NULL; _ac_cp->is_expr=1;
+                            _ac_cp->var_type=TYPE_ARRAY; _ac_cp->array_elem_type=_ac_et; _ac_cp->is_expr=1;
                             emit(_ac_cp);
                             free(_ac_se); free(_ac_ee); free(_ac_cexpr); free(_ac_fm);
                             return;
@@ -4588,6 +4787,13 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                             node->is_default = 1; /* sole call result */
                             emit(node);
                             return;
+                        }
+                    }
+                    if (vtype == TYPE_ARRAY && call_cname && call_cname[0]) {
+                        VarType _sec_et = TYPE_NULL; int _sec_allowed = 0;
+                        if (infer_function_array_elem_type(call_cname, &_sec_et, &_sec_allowed)) {
+                            symbol_table_set_array_elem_type(table, mangled, _sec_et);
+                            if (_sec_allowed) symbol_table_set_array_allowed_types(table, mangled, _sec_allowed);
                         }
                     }
                     symbol_table_update(table, mangled, vtype);
@@ -5273,13 +5479,9 @@ ASTNode *parse_for(Lexer *lexer, SymbolTable *table) {
                     symbol_table_add(table, tmpm, TYPE_ARRAY);
                     VarType et = TYPE_NULL;
                     int et_allowed = 0;
-                    char *cm = mangle_name_alloc(fname.value);
-                    FuncInfo *fi = find_funcinfo_by_cname(cm);
-                    if (fi) {
-                        if (fi->return_array_elem_type != TYPE_NULL) et = fi->return_array_elem_type;
-                        et_allowed = fi->return_array_allowed_types;
+                    if (infer_function_array_elem_type(fname.value, &et, &et_allowed)) {
+                        /* got elem type */
                     }
-                    free(cm);
                     symbol_table_set_array_elem_type(table, tmpm, et);
                     symbol_table_set_array_allowed_types(table, tmpm, et_allowed);
                     ASTNode *letn = create_node(NODE_LET, tmpm, cexpr);
@@ -6993,6 +7195,14 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     ASTNode *an = create_node(NODE_PARAM, "", cexpr);
                     an->var_type = avt;
                     an->is_expr = 1;
+                    if (avt == TYPE_ARRAY) {
+                        char *_aem = mangle_name_alloc(at.value);
+                        if (symbol_table_has(table, _aem) && symbol_table_get(table, _aem) == TYPE_ARRAY) {
+                            an->array_elem_type = symbol_table_get_array_elem_type(table, _aem);
+                            an->array_allowed_types = symbol_table_get_array_allowed_types(table, _aem);
+                        }
+                        free(_aem);
+                    }
                     if ((avt == TYPE_STRING || avt == TYPE_OBJECT) && cexpr[0] != '"' && cexpr[0] != '\0') {
                         int simple = 1;
                         for (char *p = cexpr; *p; p++) {
@@ -7050,6 +7260,8 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                     an->var_type = TYPE_ARRAY;
                     an->is_variable = 1;
                     an->is_expr = 1;
+                    an->array_elem_type = arr->array_elem_type;
+                    an->array_allowed_types = arr->array_allowed_types;
                     if (!args) args = alast = an; else { alast->next = an; alast = an; }
                 }
                 free(tmpm);
@@ -7060,6 +7272,14 @@ ASTNode *parse_call_node(Lexer *lexer, SymbolTable *table, const char *fname_tok
                 ASTNode *an = create_node(NODE_PARAM, "", aexpr);
                 an->var_type = avt;
                 an->is_expr = 1;
+                if (avt == TYPE_ARRAY && at.type == TOKEN_IDENT) {
+                    char *_aem = mangle_name_alloc(at.value);
+                    if (symbol_table_has(table, _aem) && symbol_table_get(table, _aem) == TYPE_ARRAY) {
+                        an->array_elem_type = symbol_table_get_array_elem_type(table, _aem);
+                        an->array_allowed_types = symbol_table_get_array_allowed_types(table, _aem);
+                    }
+                    free(_aem);
+                }
                 if ((avt == TYPE_STRING || avt == TYPE_OBJECT) && aexpr[0] != '"' && aexpr[0] != '\0') {
                     int simple = 1;
                     for (char *p = aexpr; *p; p++) {

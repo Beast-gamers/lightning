@@ -32,16 +32,24 @@ Requested behavior:
 - `int` and `float` remain explicit/conversion/compatibility types.
 - `num` variables can hold both int and float values after declaration (the key property).
 
-### Known limitations (documented, intentional)
-- `typeof()` of a call to an untyped dynamic function resolves at compile time. For
-  `function add(a, b) { return a + b }`, `typeof(add(1, 2))` reports `string` even though
-  the runtime result prints as `3`. Generated values are string-backed and the same body
-  must also support `add("a", "b")` => `"ab"`, so the result is fundamentally ambiguous at
-  compile time. `development/code/test_typeof_all` therefore continues to expect `string`.
-- Array element type information is not currently propagated through function parameters
-  or function return values. An array built from `num` variables is typed correctly at its
-  declaration site (increment R), but `function f(a){...}` called with such an array, or a
-  function that returns an array literal, still sees unknown element types.
+### Propagation behavior
+- `typeof()` of a call to an untyped dynamic function is specialized at the call
+  site when the shape is statically recognizable:
+  - `function add(a, b) { return a + b }`: the result is `num` when both actual
+    arguments are numeric (`typeof(add(1, 2))` => `num`), otherwise string
+    concatenation (`typeof(add("a", "b"))` => `string`).
+  - `function firstsum(a) { return a[1] + a[2] }`: the result is `num` when the
+    actual array argument has a numeric element type, otherwise `string`.
+  Calls whose argument types are not statically known still fall back to `string`.
+- Array element type information is propagated through function parameters (for the
+  index-add return shape above) and through function return values: a function that
+  returns an array literal keeps its element type, so `let r = mk()` (where `mk`
+  returns `[n, m]`) preserves `typeof(r[1])` => `num`. This also applies to
+  `.copy()`/`.slice()` chains and to `set` of an array variable from such a call.
+- More general element flow (e.g. returning an array parameter unchanged, or element
+  types chosen from expressions other than the index-add shape) is still inferred
+  conservatively: unknown element types remain `TYPE_NULL` and read as unknown,
+  preserving legacy string behavior.
 
 ### Division/modulo
 - `/` on numeric operands defaults to numeric (non-truncating) result for `num` (e.g. `5/2 == 2.5`).
@@ -188,6 +196,7 @@ Requested behavior:
   - 2026-12-09 increment P: unknown method-receiver fallback type changed from TYPE_FLOAT to TYPE_NULL in parser_stmt (safer default; avoids implying numeric). Suite1 PASS=262.
   - 2026-12-10 increment Q (reverted): marked unknown/untyped params as `has_dynamic_numeric` in string-concat context and typed numeric `*` sub-results as NUM. A/B comparison against a HEAD build showed identical behavior (`typeof(add(1,2))` still string, `mul(2,3)` already num, `mul("ab",3)` already 0), so the change had no net benefit and was reverted.
   - 2026-12-10 increment R: array literals built from bare identifiers now carry the variable's scalar type instead of falling back to TYPE_NULL, so arrays of `num` variables keep a NUM element type (`typeof(arr[i])` and arithmetic on elements are num). Added runtime test `phase1_num_operations` (mixed arithmetic, comparisons, unary minus, inc/dec, modulo, num params/returns, num-variable arrays). Suite1 PASS=262 (before new test) suite2 PASS=360.
+  - 2026-12-10 increment S: resolved both documented propagation limitations. Call-site specialization now types `function add(a,b){return a+b}` as `num` when both actual args are numeric and `string` otherwise (`typeof(add(1,2))` => num). Array element types are propagated through function parameters for the `function f(a){return a[1]+a[2]}` shape (numeric arg elements => num, else string), and through function return values for array-literal returns (including `.copy()`/`.slice()` chains and `set` from such a call). Unknown element types still fall back conservatively. Extended `phase1_num_operations` and updated `test_typeof_all` expected. Suite1 PASS=263 suite2 PASS=360.
 
 - [ ] **Step 7: Update/extend tests (both suites)**
   - Update existing tests whose expected behavior changes intentionally.

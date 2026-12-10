@@ -44,3 +44,20 @@ let arr = [n, m, 3]
 write(typeof(arr[1]))
 write(arr[1] + arr[2])
 write(typeof(arr[1] + arr[2]))
+
+# array element type propagation through function parameters
+function firstsum(x) { return x[1] + x[2] }
+write(typeof(firstsum(arr)))
+write(firstsum(arr))
+let strs = ["a", "b"]
+write(typeof(firstsum(strs)))
+write(firstsum(strs))
+
+# array element type propagation through function return values
+function mk() { return [n, m] }
+let r = mk()
+write(typeof(r[1]))
+write(r[1] + r[2])
+write(typeof(r[1] + r[2]))
+let rc = mk().copy()
+write(typeof(rc[1]))

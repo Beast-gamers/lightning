@@ -5,7 +5,7 @@ bool
 bool
 bool
 bool
-string
+num
 string
 bool
 int
