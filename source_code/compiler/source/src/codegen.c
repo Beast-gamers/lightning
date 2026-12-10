@@ -833,7 +833,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                     int _ec = 0;
                     while (*av && _ec < sc->fields[i].array_elem_count) {
                         if (*av=='|') av++;
-                        const char *ae = av; while(*ae && *ae!='|') ae++;
+                        const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
                         int alen = (int)(ae-av);
                         if (alen > 1 && (unsigned char)av[0] == 0x01) {
                             char *_ename = (char*)malloc((size_t)alen);
@@ -928,7 +928,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             while (*val && elem_idx < node->array_elem_count) {
                 if (*val == '|') val++;
                 const char *end = val;
-                while (*end && *end != '|') end++;
+                while (*end && !(*end == '|' && *(end+1) != '|')) { if (*end == '|' && *(end+1) == '|') { end += 2; continue; } end++; }
                 int vlen = (int)(end - val);
                 pad(out, indent);
                 if (vlen > 0 && val[0] == '\x01') {
@@ -1247,7 +1247,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
             while (*val && elem_idx < node->array_elem_count) {
                 if (*val == '|') val++;
                 const char *end = val;
-                while (*end && *end != '|') end++;
+                while (*end && !(*end == '|' && *(end+1) != '|')) { if (*end == '|' && *(end+1) == '|') { end += 2; continue; } end++; }
                 int vlen = (int)(end - val);
                 pad(out, indent);
                 if (vlen > 0 && val[0] == '\x01') {
@@ -1292,7 +1292,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                     int _ec = 0;
                     while (*av && _ec < sc->fields[i].array_elem_count) {
                         if (*av=='|') av++;
-                        const char *ae = av; while(*ae && *ae!='|') ae++;
+                        const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
                         int alen = (int)(ae-av);
                         if (alen > 1 && (unsigned char)av[0] == 0x01) {
                             char *_ename = (char*)malloc((size_t)alen);

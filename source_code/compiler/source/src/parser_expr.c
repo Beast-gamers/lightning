@@ -1,5 +1,10 @@
 #include "parser_internal.h"
 
+/* When a numeric operator (- * / %) encounters a dynamic string-backed operand
+   (e.g. unknown-elem array access), we coerce the left side with atof() and set
+   this flag so the next unknown-elem array read also emits atof(). One-shot. */
+static int g_force_next_dyn_numeric = 0;
+
 #define SNPRINTF_FULL(buf,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(buf); buf=_sf; (cap)=(int)strlen(_sf)+1; } else { (cap)=(buf)?(int)strlen(buf)+1:0; } }while(0)
 #define EXPR_APPEND(buf,cap,pos,...) do{ int _sa_n; for(;;){ _sa_n=snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); if(_sa_n<0){(buf)[pos]=0;break;} if(_sa_n>=(cap)-(pos)){int _sa_nc=(cap)*2; if(_sa_nc<(pos)+_sa_n+1)_sa_nc=(pos)+_sa_n+1; char*_sa_nb=(char*)realloc((buf),_sa_nc); if(!_sa_nb)break; (buf)=_sa_nb; (cap)=_sa_nc; continue;} (pos)+=_sa_n; break;} }while(0)
 
@@ -2993,7 +2998,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         }
                                     }
                                 }
+                                int _saved_fn = g_force_next_dyn_numeric;
                                 int _idx_cap256 = 256; VarType _idx_t = collect_expression(lexer, table, &index_exprs[index_count], &_idx_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                                g_force_next_dyn_numeric = _saved_fn;
                                 if (_idx_t == TYPE_ARRAY) {
                                     error_state_add(parser_errors, nxt.line, nxt.col,
                                         "Array index must be numeric");
@@ -3187,9 +3194,19 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         if (!type_locked) result_type = TYPE_ARRAY;
                                         array_access_used = 1;
                                     } else {
-                                        CE_SNPRINTF_ADD("; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
-                                        if (_aet == TYPE_STRING || _aet == TYPE_CHAR) { result_type = TYPE_STRING; array_access_used = 1; }
-                                        else { result_type = TYPE_STRING; array_access_used = 1; }
+                                        if (_aet == TYPE_STRING || _aet == TYPE_CHAR) {
+                                            CE_SNPRINTF_ADD("; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
+                                            result_type = TYPE_STRING; array_access_used = 1;
+                                        } else if (g_force_next_dyn_numeric) {
+                                            g_force_next_dyn_numeric = 0;
+                                            CE_SNPRINTF_ADD("; const char *__av = _ltng_arr_get(%s, %s, __idx); atof(__av ? __av : \"0\"); })", arrname, lenname);
+                                            if (!type_locked) result_type = TYPE_NUM;
+                                            has_dynamic_numeric = 1;
+                                        } else {
+                                            CE_SNPRINTF_ADD("; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
+                                            result_type = TYPE_STRING; array_access_used = 1;
+                                            has_dynamic_numeric = 1;
+                                        }
                                     }
                                     free(arrname); free(lenname);
                                 } else if (dim_count == 1 && index_count > 1) {
@@ -3338,7 +3355,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 index_exprs[index_count] = (char*)malloc(256);
                                 if (!index_exprs[index_count]) { index_error=1; break; }
                                 index_exprs[index_count][0] = 0;
-                                { int _idx_cap256 = 256; collect_expression(lexer, table, &index_exprs[index_count], &_idx_cap256, 1, 0, NULL, NULL, NULL, NULL); }
+                                { int _saved_fn = g_force_next_dyn_numeric; int _idx_cap256 = 256; collect_expression(lexer, table, &index_exprs[index_count], &_idx_cap256, 1, 0, NULL, NULL, NULL, NULL); g_force_next_dyn_numeric = _saved_fn; }
                                 Token rb = lexer_peek(lexer);
                                 if (rb.type == TOKEN_RBRACKET) lexer_next(lexer);
                                 else { index_error = 1; break; }
@@ -3399,7 +3416,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 lexer_next(lexer);
                                 if (index_count >= idx_cap_ie) { int nc=idx_cap_ie*2; char **nb=(char**)realloc(index_exprs,nc*sizeof(char*)); if(!nb){index_error=1;break;} index_exprs=nb; idx_cap_ie=nc; }
                                 index_exprs[index_count] = (char*)malloc(256); if(!index_exprs[index_count]){index_error=1;break;} index_exprs[index_count][0]=0;
-                                { int _idx_cap256 = 256; collect_expression(lexer, table, &index_exprs[index_count], &_idx_cap256, 1, 0, NULL, NULL, NULL, NULL); }
+                                { int _saved_fn = g_force_next_dyn_numeric; int _idx_cap256 = 256; collect_expression(lexer, table, &index_exprs[index_count], &_idx_cap256, 1, 0, NULL, NULL, NULL, NULL); g_force_next_dyn_numeric = _saved_fn; }
                                 if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer); else { index_error=1; break; }
                                 index_count++;
                                 nxt = lexer_peek(lexer);
@@ -4021,6 +4038,15 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             arithmetic_used = 1;
                             /* stay in numeric subexpr mode - result_type becomes numeric context */
                             result_type = TYPE_INT;
+                        } else if (has_dynamic_numeric) {
+                            {
+                                char *_lhs = ltng_strdup(out ? out : "0");
+                                if (_lhs) { SNPRINTF_FULL(out, out_size, "atof(%s)", _lhs); free(_lhs); pos = (int)strlen(out); CE_SYNC(); }
+                            }
+                            g_force_next_dyn_numeric = 1;
+                            CE_SNPRINTF_ADD( " * ");
+                            arithmetic_used = 1;
+                            result_type = TYPE_INT;
                         } else {
                             CE_SNPRINTF_ADD( " * ");
                             arithmetic_used = 1;
@@ -4038,6 +4064,29 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             CE_SNPRINTF_ADD( "%s", _ops);
                             arithmetic_used = 1;
                             /* switch to numeric mode for this subexpr */
+                            result_type = (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) ? TYPE_NUM : TYPE_INT;
+                            if (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) {
+                                pending_divmod = 1;
+                                pending_divmod_is_mod = (tok.type == TOKEN_PERCENT);
+                                pending_divmod_line = tok.line;
+                                pending_divmod_col = tok.col;
+                            } else {
+                                pending_divmod = 0;
+                            }
+                        } else if (has_dynamic_numeric) {
+                            /* Dynamic/unknown-typed string-backed numeric (e.g. unknown-elem array access).
+                               Coerce left side to number and proceed as numeric arithmetic. */
+                            {
+                                char *_lhs = ltng_strdup(out ? out : "0");
+                                if (_lhs) { SNPRINTF_FULL(out, out_size, "atof(%s)", _lhs); free(_lhs); pos = (int)strlen(out); CE_SYNC(); }
+                            }
+                            g_force_next_dyn_numeric = 1;
+                            const char *_ops = tok.type == TOKEN_MINUS ? " - " :
+                                tok.type == TOKEN_SLASH ? " / " : " % ";
+                            if (tok.type == TOKEN_PERCENT) pending_mod_op_pos = pos;
+                            else pending_mod_op_pos = -1;
+                            CE_SNPRINTF_ADD( "%s", _ops);
+                            arithmetic_used = 1;
                             result_type = (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) ? TYPE_NUM : TYPE_INT;
                             if (tok.type == TOKEN_SLASH || tok.type == TOKEN_PERCENT) {
                                 pending_divmod = 1;
@@ -4228,7 +4277,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             result_type = TYPE_STRING;
             _oac_changed = 1;
         }
-        if (_oac_changed) CE_SYNC();
+        if (_oac_changed) { pos = (int)strlen(out); CE_SYNC(); }
     }
     /* If the expression contains top-level comparisons or logical operators,
        normalize string subexpressions per-segment and emit proper string
