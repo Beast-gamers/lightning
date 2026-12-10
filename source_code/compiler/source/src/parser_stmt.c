@@ -1580,11 +1580,11 @@ static VarType call_arg_elem_type_at(ASTNode *args, int idx) {
     return TYPE_NULL;
 }
 
-/* Detect the canonical array-index-add shape:
-       function f(a) { return a[1] + a[2] }
-   i.e. an unannotated function whose entire body is one return of
-   `_ltng_add_sn(<a[i]>, <a[j]>)` where both indexed reads come from the same
-   parameter. On success, writes the parameter index to out_p and returns 1.
+/* Detect array-index expression shape over a single array param:
+       function f(a) { return a[1] + a[2] }  (add of same-param arr_gets)
+       function f(a) { return a[1] }          (single arr_get)
+   Also matches _ltng_add_sn trees that contain arr_gets of the same param.
+   On success, writes the parameter index to out_p and returns 1.
    The caller specializes the numeric/string result from the actual argument's
    array element type. */
 static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
@@ -1593,12 +1593,9 @@ static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
     if (st->next) return 0;
     if (st->type != NODE_RETURN || !st->value || !st->value[0]) return 0;
     const char *expr = st->value;
-    const char *pfx = "_ltng_add_sn(";
-    size_t pl = strlen(pfx);
-    if (strncmp(expr, pfx, pl) != 0) return 0;
     const char *pat = "_ltng_arr_get(";
     const char *suf = "__ah->d";
-    const char *p = expr + pl;
+    const char *p = expr;
     int seen = 0;
     char pname[128] = "";
     while ((p = strstr(p, pat)) != NULL) {
@@ -1616,7 +1613,16 @@ static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
         seen++;
         p = q + strlen(suf);
     }
-    if (seen < 2) return 0;
+    if (seen < 1) return 0;
+    /* Must be either a single arr_get expression or an _ltng_add_sn chain containing them.
+       Reject if it references other params as bare idents in a way that suggests mixed use. */
+    /* Accept: contains _ltng_add_sn or is just an arr_get block */
+    if (seen == 1 && strstr(expr, "_ltng_add_sn(") == NULL) {
+        /* single element access - ok */
+    } else {
+        /* multi-element or add form: require _ltng_add_sn presence */
+        if (strstr(expr, "_ltng_add_sn(") == NULL) return 0;
+    }
     int idx = dynamic_add_param_index(fn, pname);
     if (idx < 0) return 0;
     *out_p = idx;
@@ -1627,10 +1633,15 @@ static int is_numeric_vartype(VarType t) {
     return t == TYPE_INT || t == TYPE_FLOAT || t == TYPE_NUM;
 }
 
+static VarType g_last_passthrough_array_elem_type = TYPE_NULL;
+static int g_last_passthrough_array_allowed = 0;
+
 /* Get the effective result type of a call, applying pass-through specialization
    when feasible. For direct calls to pass-through functions, uses the argument
    type of the passed-through parameter. */
 VarType infer_call_result_type(ASTNode *call) {
+    g_last_passthrough_array_elem_type = TYPE_NULL;
+    g_last_passthrough_array_allowed = 0;
     if (!call) return TYPE_STRING;
     if (strcmp(call->name, "__ltng_indirect") == 0) return TYPE_NULL; /* dynamic/unknown: preserve legacy numeric behavior */
 
@@ -1671,7 +1682,11 @@ VarType infer_call_result_type(ASTNode *call) {
             if (idx == pt) {
                 VarType at = a->var_type;
                 /* Treat unknown/void/null as non-specializable string pass-through */
-                if (at == TYPE_INT || at == TYPE_FLOAT || at == TYPE_NUM || at == TYPE_BOOL || at == TYPE_STRING || at == TYPE_CHAR) {
+                if (at == TYPE_INT || at == TYPE_FLOAT || at == TYPE_NUM || at == TYPE_BOOL || at == TYPE_STRING || at == TYPE_CHAR || at == TYPE_ARRAY || at == TYPE_OBJECT) {
+                    if (at == TYPE_ARRAY) {
+                        g_last_passthrough_array_elem_type = call_arg_elem_type_at(call->args, pt);
+                        g_last_passthrough_array_allowed = 0;
+                    }
                     return at;
                 }
                 /* If arg is a variable, try to get its actual type? var_type should be set */
@@ -1681,7 +1696,18 @@ VarType infer_call_result_type(ASTNode *call) {
         /* pt might be in variadic rest args? unlikely for simple passthrough */
         return TYPE_STRING;
     }
-    return infer_function_return_type(call->name);
+    {
+        VarType frt = infer_function_return_type(call->name);
+        if (frt == TYPE_ARRAY) {
+            FuncInfo *fi2 = find_funcinfo_by_cname(call->name);
+            if (!fi2) { for (int i = 0; i < g_func_count; i++) { if (strcmp(g_funcs[i].src, call->name) == 0) { fi2 = &g_funcs[i]; break; } } }
+            if (fi2 && fi2->return_array_source_param >= 0) {
+                VarType _et = call_arg_elem_type_at(call->args, fi2->return_array_source_param);
+                if (_et != TYPE_NULL) g_last_passthrough_array_elem_type = _et;
+            }
+        }
+        return frt;
+    }
 }
 
 /* Look up the inferred array element type of a function's return value so
@@ -2902,7 +2928,13 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                     if (store_type == TYPE_ARRAY) {
                         symbol_table_set_array_dims(table, mangled, 1, (int[]){0});
                         VarType _ret_et = TYPE_NULL; int _ret_allowed = 0;
-                        if (call_cname && infer_function_array_elem_type(call_cname, &_ret_et, &_ret_allowed)) {
+                        int _has_ret_et = (call_cname && infer_function_array_elem_type(call_cname, &_ret_et, &_ret_allowed));
+                        if (g_last_passthrough_array_elem_type != TYPE_NULL || g_last_passthrough_array_allowed != 0) {
+                            _ret_et = g_last_passthrough_array_elem_type;
+                            _ret_allowed = g_last_passthrough_array_allowed;
+                            _has_ret_et = 1;
+                        }
+                        if (_has_ret_et) {
                             symbol_table_set_array_elem_type(table, mangled, _ret_et);
                             if (_ret_allowed) symbol_table_set_array_allowed_types(table, mangled, _ret_allowed);
                         } else {
@@ -7738,6 +7770,32 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                     efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
                     if (efi->return_array_elem_type == TYPE_NULL) efi->return_array_elem_type = arr->array_elem_type;
                     if (efi->return_array_allowed_types == 0) efi->return_array_allowed_types = arr->array_allowed_types;
+                    if (efi->return_array_elem_type == TYPE_NULL || efi->return_array_elem_type == TYPE_STRING) {
+                        const char *pat = "_ltng_arr_get(";
+                        const char *suf = "__ah->d";
+                        const char *p2 = arr->value ? arr->value : "";
+                        char pname2[128] = ""; int seen2 = 0; int multi = 0;
+                        while ((p2 = strstr(p2, pat)) != NULL) {
+                            p2 += strlen(pat);
+                            while (*p2 == ' ' || *p2 == '\t') p2++;
+                            const char *q2 = strstr(p2, suf);
+                            if (!q2) break;
+                            size_t nl = (size_t)(q2 - p2);
+                            if (nl == 0 || nl >= sizeof(pname2)) { multi = 1; break; }
+                            char cur[128]; memcpy(cur, p2, nl); cur[nl] = 0;
+                            if (seen2 == 0) snprintf(pname2, sizeof(pname2), "%s", cur);
+                            else if (strcmp(pname2, cur) != 0) { multi = 1; break; }
+                            seen2++; p2 = q2 + strlen(suf);
+                        }
+                        if (seen2 >= 1 && !multi) {
+                            for (int _pi = 0; _pi < efi->param_count; _pi++) {
+                                char *_pm = mangle_name_alloc(efi->param_names[_pi] ? efi->param_names[_pi] : "");
+                                int _match = (_pm && strcmp(_pm, pname2) == 0);
+                                free(_pm);
+                                if (_match) { efi->return_array_source_param = _pi; break; }
+                            }
+                        }
+                    }
                 }
             }
             free(pack);
@@ -7803,6 +7861,14 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                             efi->return_type = TYPE_ARRAY; efi->has_return_type = 1;
                             if (efi->return_array_elem_type == TYPE_NULL) efi->return_array_elem_type = src_et;
                             if (efi->return_array_allowed_types == 0) efi->return_array_allowed_types = symbol_table_get_array_allowed_types(table, rm_src);
+                            if (efi->return_array_elem_type == TYPE_NULL && symbol_table_is_param(table, rm_src)) {
+                                for (int _pi = 0; _pi < efi->param_count; _pi++) {
+                                    char *_pm = mangle_name_alloc(efi->param_names[_pi] ? efi->param_names[_pi] : "");
+                                    int _match = (_pm && strcmp(_pm, rm_src) == 0);
+                                    free(_pm);
+                                    if (_match) { efi->return_array_source_param = _pi; break; }
+                                }
+                            }
                         }
                     }
                     free(pack); free(start_expr); free(end_expr); free(rm_src);

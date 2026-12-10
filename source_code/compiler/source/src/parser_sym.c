@@ -30,13 +30,14 @@ void ensure_func_cap(void) {
         int nc = g_func_cap ? g_func_cap * 2 : 32;
         FuncInfo *n = (FuncInfo*)realloc(g_funcs, nc * sizeof(FuncInfo));
         if (!n) return;
-        for (int i = g_func_cap; i < nc; i++) memset(&n[i], 0, sizeof(FuncInfo));
+        for (int i = g_func_cap; i < nc; i++) { memset(&n[i], 0, sizeof(FuncInfo)); n[i].passthrough_param = -1; n[i].return_array_source_param = -1; }
         g_funcs = n; g_func_cap = nc;
     }
 }
 void funcinfo_init(FuncInfo *fi) {
     memset(fi, 0, sizeof(*fi));
     fi->passthrough_param = -1;
+    fi->return_array_source_param = -1;
     fi->name = ltng_strdup("");
     fi->src = ltng_strdup("");
     fi->return_obj_base = ltng_strdup("");
