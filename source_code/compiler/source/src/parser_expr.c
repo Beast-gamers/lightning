@@ -3204,7 +3204,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             has_dynamic_numeric = 1;
                                         } else {
                                             CE_SNPRINTF_ADD("; _ltng_arr_get(%s, %s, __idx); })", arrname, lenname);
-                                            result_type = TYPE_STRING; array_access_used = 1;
+                                            /* Unknown elem type: keep dynamic (not forced string) so numeric ops/add_sn work. */
+                                            result_type = TYPE_NULL; array_access_used = 1;
                                             has_dynamic_numeric = 1;
                                         }
                                     }
