@@ -1682,6 +1682,13 @@ VarType infer_call_result_type(ASTNode *call) {
     /* Check for pass-through specialization */
     int pt = get_function_passthrough_param(call->name);
     if (pt >= 0) {
+        /* Guard: array-index-add/expr returns are not real passthroughs. */
+        ASTNode *_dfn_pt = find_function_node_by_cname(call->name);
+        if (!_dfn_pt) _dfn_pt = find_function_ast_by_name(call->name);
+        int _aidx_pt = -1;
+        if (detect_array_index_add_param(_dfn_pt, &_aidx_pt)) pt = -1;
+    }
+    if (pt >= 0) {
         /* Find the argument for parameter pt in the expanded args list */
         int idx = 0;
         for (ASTNode *a = call->args; a; a = a->next, idx++) {
@@ -8318,10 +8325,87 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
                             param_as_array = 1; break;
                         } else if (p1.type == TOKEN_IN) {
                             param_as_array = 1; break;
+                        } else if (n1.type == TOKEN_COMMA || n1.type == TOKEN_RPAREN) {
+                            /* param passed as plain arg: check if callee expects array at this position */
+                            /* find enclosing call name by scanning backward for ident ( */
+                            int bk = scan - 1;
+                            /* skip back over previous args to find '(' */
+                            int par = 0; int br = 0;
+                            while (bk >= 0) {
+                                Token bt = lexer->tokens[bk];
+                                if (bt.type == TOKEN_RPAREN) par++;
+                                else if (bt.type == TOKEN_RBRACKET) br++;
+                                else if (bt.type == TOKEN_LBRACKET) { if (br==0) break; br--; }
+                                else if (bt.type == TOKEN_LPAREN) {
+                                    if (par==0) {
+                                        /* bk is '(', bk-1 should be callee name */
+                                        Token cn = (bk-1>=0)?lexer->tokens[bk-1]:bt;
+                                        if (cn.type == TOKEN_IDENT || token_is_name(cn)) {
+                                            /* count arg position */
+                                            int argpos = 0; int pp2=0, bb2=0;
+                                            for (int k=bk+1; k<scan; k++) {
+                                                Token at2 = lexer->tokens[k];
+                                                if (at2.type==TOKEN_LPAREN) pp2++;
+                                                else if (at2.type==TOKEN_RPAREN){ if(pp2>0) pp2--; }
+                                                else if (at2.type==TOKEN_LBRACKET) bb2++;
+                                                else if (at2.type==TOKEN_RBRACKET){ if(bb2>0) bb2--; }
+                                                else if (at2.type==TOKEN_COMMA && pp2==0 && bb2==0) argpos++;
+                                            }
+                                            /* lookup callee */
+                                            char *_cm = mangle_name_alloc(cn.value);
+                                            ASTNode *_cfn = find_function_node_by_cname(_cm);
+                                            if (!_cfn) _cfn = find_function_ast_by_name(cn.value);
+                                            if (_cfn) {
+                                                int _pi2=0; for(ASTNode *_pp2=_cfn->params; _pp2; _pp2=_pp2->next,_pi2++){
+                                                    if(_pi2==argpos && _pp2->var_type==TYPE_ARRAY){ param_as_array=1; free(_cm); goto _param_scan_done; }
+                                                }
+                                            }
+                                            /* also check funcinfo mask */
+                                            FuncInfo *_cfi = find_funcinfo_by_cname(_cm);
+                                            if (!_cfi) { for(int _fi=0;_fi<g_func_count;_fi++){ if(strcmp(g_funcs[_fi].src,cn.value)==0||strcmp(g_funcs[_fi].name,_cm)==0){ _cfi=&g_funcs[_fi]; break; } } }
+                                            if (_cfi && argpos>=0 && argpos<32 && (_cfi->array_param_mask & (1u<<argpos))) { param_as_array=1; free(_cm); goto _param_scan_done; }
+                                            /* passthrough callee: if result of this call is assigned to a local that is indexed, treat as array */
+                                            if (_cfi && _cfi->passthrough_param == argpos) {
+                                                /* check if this call is RHS of let X = ... and X is indexed later */
+                                                /* pattern: let IDENT = callee( ... param ... ) */
+                                                /* easier: look forward from matching ) for nothing special; instead scan whole body for let <name> = <this call pattern> then name[ */
+                                                /* conservative: if passthrough call and param used as the passthrough arg, mark param array IF the call result is assigned to a name that is indexed */
+                                                /* find let name */
+                                                /* scan backward for = then ident then let */
+                                                int eq = bk-2;
+                                                while (eq>=0 && lexer->tokens[eq].type!=TOKEN_EQUALS && lexer->tokens[eq].type!=TOKEN_NEWLINE && lexer->tokens[eq].type!=TOKEN_LBRACE) eq--;
+                                                if (eq>=0 && lexer->tokens[eq].type==TOKEN_EQUALS) {
+                                                    Token lhs = (eq-1>=0)?lexer->tokens[eq-1]:bt;
+                                                    Token letk = (eq-2>=0)?lexer->tokens[eq-2]:bt;
+                                                    if ((lhs.type==TOKEN_IDENT||token_is_name(lhs)) && letk.type==TOKEN_LET) {
+                                                        /* check if lhs is indexed anywhere in body */
+                                                        int scan2 = lexer->current; int depth2=1;
+                                                        while (scan2 < lexer->count && depth2>0) {
+                                                            Token tt=lexer->tokens[scan2];
+                                                            if (tt.type==TOKEN_LBRACE){depth2++; scan2++; continue;}
+                                                            if (tt.type==TOKEN_RBRACE){depth2--; if(depth2==0) break; scan2++; continue;}
+                                                            if ((tt.type==TOKEN_IDENT||token_is_name(tt)) && strcmp(tt.value,lhs.value)==0) {
+                                                                Token nn1=(scan2+1<lexer->count)?lexer->tokens[scan2+1]:tt;
+                                                                if (nn1.type==TOKEN_LBRACKET || nn1.type==TOKEN_DOT) { param_as_array=1; free(_cm); goto _param_scan_done; }
+                                                            }
+                                                            scan2++;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            free(_cm);
+                                        }
+                                        break;
+                                    }
+                                    par--;
+                                }
+                                bk--;
+                            }
                         }
                     }
                     scan++;
                 }
+                _param_scan_done:
                 if (param_as_array) {
                     pp_scan->var_type = TYPE_ARRAY;
                     symbol_table_update(func_scope, pp_scan->name, TYPE_ARRAY);

@@ -2188,7 +2188,16 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     else if ((arg.type == TOKEN_IDENT || token_is_name(arg)) && is_bool_value(arg.value)) vt = TYPE_BOOL;
                     else if (arg.type == TOKEN_IDENT || token_is_name(arg)) {
                         char *mangled = mangle_name_alloc(arg.value);
-                        if (symbol_table_has(table, mangled)) vt = symbol_table_get(table, mangled);
+                        if (symbol_table_has(table, mangled)) {
+                            vt = symbol_table_get(table, mangled);
+                            if (vt == TYPE_NULL) {
+                                const char *cn = symbol_table_get_cname(table, mangled);
+                                CE_SNPRINTF_ADD("_ltng_typeof_dynamic(%s)", cn ? cn : mangled);
+                                free(mangled);
+                                if (!type_locked) result_type = TYPE_STRING;
+                                continue;
+                            }
+                        }
                         free(mangled);
                     }
                     CE_SNPRINTF_ADD( "\"%s\"", type_name_str(vt));
