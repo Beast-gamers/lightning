@@ -39,6 +39,7 @@ typedef struct {
     int param_cap;
     int passthrough_param;
     int return_array_source_param; /* param index if return is copy/slice of that param, else -1 */
+    unsigned int array_param_mask;  /* bitmask of params known to be array-typed */
 } FuncInfo;
 
 extern FuncInfo *g_funcs;

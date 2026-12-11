@@ -1667,6 +1667,12 @@ VarType infer_call_result_type(ASTNode *call) {
            element type is numeric, otherwise string. */
         int aidx = -1;
         if (detect_array_index_add_param(dfn, &aidx)) {
+            /* mark param as array in funcinfo for call-site ABI propagation */
+            FuncInfo *_afi = find_funcinfo_by_cname(call->name);
+            if (!_afi) { for (int _i=0; _i<g_func_count; _i++) { if (strcmp(g_funcs[_i].src, call->name)==0) { _afi=&g_funcs[_i]; break; } } }
+            if (_afi && aidx >= 0 && aidx < 32) _afi->array_param_mask |= (1u << aidx);
+            /* also mark AST param node */
+            { int _pi=0; for (ASTNode *_pp=dfn->params; _pp; _pp=_pp->next,_pi++){ if(_pi==aidx){ _pp->var_type = TYPE_ARRAY; break; } } }
             VarType et = call_arg_elem_type_at(call->args, aidx);
             if (is_numeric_vartype(et)) return TYPE_NUM;
             return TYPE_STRING;
@@ -1689,12 +1695,12 @@ VarType infer_call_result_type(ASTNode *call) {
                     }
                     return at;
                 }
-                /* If arg is a variable, try to get its actual type? var_type should be set */
-                return TYPE_STRING;
+                /* Unknown arg type: keep dynamic to avoid forcing string. */
+                return TYPE_NULL;
             }
         }
         /* pt might be in variadic rest args? unlikely for simple passthrough */
-        return TYPE_STRING;
+        return TYPE_NULL;
     }
     {
         VarType frt = infer_function_return_type(call->name);
