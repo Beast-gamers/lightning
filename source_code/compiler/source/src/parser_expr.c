@@ -4482,7 +4482,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                           if(_t){free(cparts[i]); cparts[i]=_t;} }
                     } else {
                         { char *_t=ltng_strdup(part); if(_t){free(cparts[i]); cparts[i]=_t;} }
-                        if (strstr(cparts[i], "_ltng_ah_pack(")) {
+                        if (strncmp(cparts[i], "_ltng_ah_pack(", 14) == 0 || (strncmp(cparts[i], "({", 2) == 0 && strstr(cparts[i], "_ltng_ah_pack(") != NULL)) {
                             char *_ah=_ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } } _ltng_arena_push(__r); })", cparts[i]);
                             if(_ah){free(cparts[i]); cparts[i]=_ah;}
                         } else {
@@ -4612,7 +4612,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                       if(_t){free(cpart); cpart=_t;} }
                 } else {
                     { char *_t=ltng_strdup(part); if(_t){free(cpart); cpart=_t;} }
-                    if (strstr(cpart, "_ltng_ah_pack(")) {
+                    if (strncmp(cpart, "_ltng_ah_pack(", 14) == 0 || (strncmp(cpart, "({", 2) == 0 && strstr(cpart, "_ltng_ah_pack(") != NULL)) {
                         char *_ah=_ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } } _ltng_arena_push(__r); })", cpart);
                         if(_ah){free(cpart); cpart=_ah;}
                     } else {

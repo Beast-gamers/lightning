@@ -8365,7 +8365,9 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
                                             if (!_cfi) { for(int _fi=0;_fi<g_func_count;_fi++){ if(strcmp(g_funcs[_fi].src,cn.value)==0||strcmp(g_funcs[_fi].name,_cm)==0){ _cfi=&g_funcs[_fi]; break; } } }
                                             if (_cfi && argpos>=0 && argpos<32 && (_cfi->array_param_mask & (1u<<argpos))) { param_as_array=1; free(_cm); goto _param_scan_done; }
                                             /* passthrough callee: if result of this call is assigned to a local that is indexed, treat as array */
-                                            if (_cfi && _cfi->passthrough_param == argpos) {
+                                            int _cpt = (_cfi && _cfi->passthrough_param >= 0) ? _cfi->passthrough_param : get_function_passthrough_param(_cm);
+                                            if (_cpt < 0) _cpt = get_function_passthrough_param(cn.value);
+                                            if (_cpt == argpos) {
                                                 /* check if this call is RHS of let X = ... and X is indexed later */
                                                 /* pattern: let IDENT = callee( ... param ... ) */
                                                 /* easier: look forward from matching ) for nothing special; instead scan whole body for let <name> = <this call pattern> then name[ */
