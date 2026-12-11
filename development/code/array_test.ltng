@@ -7,7 +7,7 @@ write(a[1])
 write(a[4])
 write(a[-1])
 write(a[-4])
-write(a[0])      # invalid -> empty
+try { write(a[0]) } catch (e) { write("idx0_err") }      # invalid -> error
 write(a[5])      # OOB -> empty
 write(a[-5])     # OOB -> empty
 

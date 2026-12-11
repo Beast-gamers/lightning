@@ -160,8 +160,8 @@ write(empty.length)
 
 # --- Invalid index 0 ---
 let z = [10, 20, 30]
-write(z[0])          # index 0 invalid -> ""
-write(z[-0])         # same as 0 -> ""
+try { write(z[0]) } catch (e) { write("error") }          # index 0 invalid -> error
+try { write(z[-0]) } catch (e) { write("error") }         # same as 0 -> error
 
 # --- Out of bounds ---
 write(z[99])         # out of bounds -> ""

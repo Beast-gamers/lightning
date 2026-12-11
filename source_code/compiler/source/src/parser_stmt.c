@@ -725,11 +725,11 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     WAPP("({ ");
                     for (int d = 0; d < idx_n_w; d++) {
                         if (dimc_w == 1) {
-                            WAPP("int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ", d, idx_exprs_w[d], d, d, d, d, lenname_w, d, d, lenname_w, d, lenname_w);
+                            WAPP("int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ", d, idx_exprs_w[d], d, d, d, d, d, lenname_w, d, d, lenname_w, d, lenname_w);
                         } else if (have_dims_w && dims_w && d < dimc_w) {
-                            WAPP("int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ", d, idx_exprs_w[d], d, d, d, d, dims_w[d]);
+                            WAPP("int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ", d, idx_exprs_w[d], d, d, d, d, d, dims_w[d]);
                         } else {
-                            WAPP("int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); ", d, idx_exprs_w[d], d, d, d, d, lenname_w);
+                            WAPP("int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); ", d, idx_exprs_w[d], d, d, d, d, d, lenname_w);
                         }
                     }
                     WAPP("int __idx = __i0");
@@ -3835,12 +3835,12 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             for (int d = 0; d < index_count; d++) {
                 if (dim_count == 1) {
                     STMT_APPEND(idx_code, idx_code_cap, ipos,
-                        "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
-                        d, index_exprs[d], d, d, d, d, lenname, d, d, lenname, d, lenname);
+                        "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
+                        d, index_exprs[d], d, d, d, d, d, lenname, d, d, lenname, d, lenname);
                 } else {
                     STMT_APPEND(idx_code, idx_code_cap, ipos,
-                        "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
-                        d, index_exprs[d], d, d, d, d, dims[d]);
+                        "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                        d, index_exprs[d], d, d, d, d, d, dims[d]);
                 }
             }
             STMT_APPEND(idx_code, idx_code_cap, ipos, "int __idx = __i0");
@@ -4008,12 +4008,12 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         for (int d = 0; d < index_count; d++) {
             if (dim_count == 1) {
                 STMT_APPEND(idx_code, idx_code_cap, ipos,
-                    "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
-                    d, index_exprs[d], d, d, d, d, lenname, d, d, lenname, d, lenname);
+                    "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s); if (__i%d < 0 || __i%d >= %s) __i%d = %s; ",
+                    d, index_exprs[d], d, d, d, d, d, lenname, d, d, lenname, d, lenname);
             } else {
                 STMT_APPEND(idx_code, idx_code_cap, ipos,
-                    "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
-                    d, index_exprs[d], d, d, d, d, dims[d]);
+                    "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                    d, index_exprs[d], d, d, d, d, d, dims[d]);
             }
         }
         STMT_APPEND(idx_code, idx_code_cap, ipos, "int __idx = __i0");
@@ -9158,13 +9158,13 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     for (int _d = 0; _d < _ba_dim; _d++) {
                         if (_ba_dim_count == 1) {
                             STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
-                                "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s__ah->len); if (__i%d < 0 || __i%d >= %s__ah->len) __i%d = %s__ah->len; ",
-                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _acn2, _d, _d, _acn2, _d, _acn2);
+                                "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%s__ah->len); if (__i%d < 0 || __i%d >= %s__ah->len) __i%d = %s__ah->len; ",
+                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _d, _acn2, _d, _d, _acn2, _d, _acn2);
                         } else {
                             int _dimv = (_ba_dims2 && _d < _ba_dim_count) ? _ba_dims2[_d] : 0;
                             STMT_APPEND(_idx_code, _idx_code_cap, _ipos,
-                                "int __i%d = (int)(%s); __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
-                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _dimv);
+                                "int __i%d = (int)(%s); if(__i%d==0){ _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); } __i%d = __i%d > 0 ? __i%d - 1 : __i%d + (%d); ",
+                                _d, _ba_iexprs[_d], _d, _d, _d, _d, _d, _dimv);
                         }
                     }
                     STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "int __idx = __i0");
