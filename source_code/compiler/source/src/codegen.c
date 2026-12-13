@@ -3220,7 +3220,9 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static _ltng_ah *_ltng_v_ah(LtngValue v){ if(v.arr) return v.arr; if(v.s){ _ltng_ah *h=_ltng_ah_unbox(v.s); if(h) return h; } return NULL; }\n");
     fprintf(out, "static const char *_ltng_v_typeof_s(LtngValue v){ return _ltng_v_typeof(v); }\n");
     fprintf(out, "static const char *_ltng_arr_get(char **d,int len,int idx){ if(idx>=0&&idx<len) return d[idx]?d[idx]:\"\"; if(idx<0&&len+idx>=0) return d[len+idx]?d[len+idx]:\"\"; return \"\"; }\n");
+    fprintf(out, "static __attribute__((unused)) LtngValue _ltng_arr_getv(char **d,int len,int idx){ return _ltng_v_from_cstr_dyn(_ltng_arr_get(d,len,idx)); }\n");
     fprintf(out, "static void _ltng_arr_set(char **d,int *len,int *cap,int idx,const char *v){ (void)cap; if(idx<0||idx>=*len) return; _ltng_arr_set_elem(d,idx,v); }\n");
+    fprintf(out, "static __attribute__((unused)) void _ltng_arr_setv(char **d,int *len,int *cap,int idx,LtngValue v){ _ltng_arr_set(d,len,cap,idx,_ltng_v_cstr(v)); }\n");
     fprintf(out, "static void _ltng_arr_push(char ***d,int *len,int *cap,const char *v){ _ltng_arr_ensure(d,len,cap,*len+1); _ltng_arr_set_elem(*d,*len,v); (*len)++; }\n");
     fprintf(out, "static char *_ltng_arr_pop(char **d,int *len){ if(*len<=0){ return _ltng_arena_push(_ltng_ds_new(\"\")); } (*len)--; char *v=d[*len]?d[*len]:_ltng_ds_new(\"\"); d[*len]=NULL; return _ltng_arena_push(v); }\n");
     fprintf(out, "static char *_ltng_arr_pop_index(char **d,int *len,int idx){ /* idx is 1-based positive, negative from end, 0 invalid */ if(idx==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(idx>0) idx=idx-1; else if(idx<0) idx=*len+idx; if(idx<0||idx>=*len){ return _ltng_arena_push(_ltng_ds_new(\"\")); } char *v=d[idx]?d[idx]:_ltng_ds_new(\"\"); for(int j=idx;j<*len-1;j++) d[j]=d[j+1]; d[*len-1]=NULL; (*len)--; return _ltng_arena_push(v); }\n");
