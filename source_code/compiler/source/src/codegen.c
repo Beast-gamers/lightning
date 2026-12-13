@@ -1441,31 +1441,49 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
                 fprintf(out, "_ltng_v_from_cstr(%s)", a->value);
         }
     } else if (a->var_type == TYPE_STRING && a->value[0] == '"') {
-        fprintf(out, "_ltng_v_from_cstr(%s)", a->value);
+        fprintf(out, "_ltng_v_string(%s)", a->value);
     } else if (a->is_variable && a->value[0] != '\0') {
-        fprintf(out, "_ltng_v_from_cstr(%s)", a->value);
+        /* Box based on known static type; unknown/NUM uses dynamic inference to preserve runtime tag. */
+        if (a->var_type == TYPE_INT)
+            fprintf(out, "_ltng_v_int((long long)atoll(%s ? %s : \"0\"))", a->value, a->value);
+        else if (a->var_type == TYPE_FLOAT)
+            fprintf(out, "_ltng_v_float(atof(%s ? %s : \"0\"))", a->value, a->value);
+        else if (a->var_type == TYPE_BOOL)
+            fprintf(out, "_ltng_v_bool((%s && (strcmp(%s,\"true\")==0||strcmp(%s,\"1\")==0))?1:0)", a->value, a->value, a->value);
+        else if (a->var_type == TYPE_STRING || a->var_type == TYPE_CHAR)
+            fprintf(out, "_ltng_v_string(%s ? %s : \"\")", a->value, a->value);
+        else
+            fprintf(out, "_ltng_v_from_cstr_dyn(%s)", a->value);
     } else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0') {
-        fprintf(out, "_ltng_v_from_cstr(%s)", a->value);
+        fprintf(out, "_ltng_v_string(%s)", a->value);
     } else if (a->var_type == TYPE_BOOL && a->value[0] != '\0') {
-        fprintf(out, "_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
+        fprintf(out, "_ltng_v_bool((%s)?1:0)", a->value);
     } else if (a->value[0] == '\0') {
-        fputs("_ltng_v_from_cstr(\"\")", out);
+        fputs("_ltng_v_null()", out);
     } else {
-        const char *_v = a->value;
-        const char *_inner = NULL;
-        if (strncmp(_v, "atof(", 5) == 0) _inner = _v + 5;
-        else if (strncmp(_v, "atoll(", 6) == 0) _inner = _v + 6;
-        else if (strncmp(_v, "(double)atoll(", 14) == 0) _inner = _v + 14;
-        if (_inner) {
-            const char *_end = _inner;
-            while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
-            if (_end > _inner && *_end == ')' && _end[1] == '\0') {
-                fprintf(out, "_ltng_v_from_cstr(%.*s)", (int)(_end - _inner), _inner);
-            } else {
-                fprintf(out, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
-            }
+        if (a->var_type == TYPE_INT) {
+            fprintf(out, "_ltng_v_int((long long)(%s))", a->value);
+        } else if (a->var_type == TYPE_FLOAT) {
+            fprintf(out, "_ltng_v_float((double)(%s))", a->value);
+        } else if (a->var_type == TYPE_NUM) {
+            fprintf(out, "_ltng_v_num((double)(%s))", a->value);
         } else {
-            fprintf(out, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+            const char *_v = a->value;
+            const char *_inner = NULL;
+            if (strncmp(_v, "atof(", 5) == 0) _inner = _v + 5;
+            else if (strncmp(_v, "atoll(", 6) == 0) _inner = _v + 6;
+            else if (strncmp(_v, "(double)atoll(", 14) == 0) _inner = _v + 14;
+            if (_inner) {
+                const char *_end = _inner;
+                while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
+                if (_end > _inner && *_end == ')' && _end[1] == '\0') {
+                    fprintf(out, "_ltng_v_from_cstr_dyn(%.*s)", (int)(_end - _inner), _inner);
+                } else {
+                    fprintf(out, "_ltng_v_num((double)(%s))", a->value);
+                }
+            } else {
+                fprintf(out, "_ltng_v_num((double)(%s))", a->value);
+            }
         }
     }
 }
@@ -3416,10 +3434,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                         p->name, p->name, p->name, p->name);
                     fprintf(out, "    _ltng_at_track(&%s__ah);\n", p->name);
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
-                    fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_a_%s));\n", p->name, p->name);
+                    fprintf(out, "    LtngValue _ltng_vp_%s = _a_%s;\n", p->name, p->name);
+                    fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_ltng_vp_%s));\n", p->name, p->name);
                     fprintf(out, "    _ltng_locals_track_slot(&%s);\n", p->name);
                 } else {
-                    fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_a_%s));\n", p->name, p->name);
+                    fprintf(out, "    LtngValue _ltng_vp_%s = _a_%s;\n", p->name, p->name);
+                    fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_ltng_vp_%s));\n", p->name, p->name);
                     fprintf(out, "    _ltng_locals_track_slot(&%s);\n", p->name);
                 }
             }

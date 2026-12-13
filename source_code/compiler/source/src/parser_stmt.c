@@ -235,6 +235,27 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
                 return 0;
             }
             vtype = effective_param_default_type(arg.value, symbol_table_get(table, mangled));
+            /* Phase 2: untyped unlocked scalar param has no static dtype - use runtime tag */
+            if ((g_enclosing_cname ? g_enclosing_cname[0] : 0) && symbol_table_is_param(table, mangled) && !symbol_table_get_locked(table, mangled)) {
+                FuncInfo *_efi = find_funcinfo_by_cname(g_enclosing_cname);
+                int _is_dyn_param = 1;
+                if (_efi) {
+                    for (int _pi=0; _pi<_efi->param_count; _pi++) {
+                        if (strcmp(_efi->param_names[_pi], arg.value)==0) { if (_efi->has_default[_pi]) _is_dyn_param = 0; break; }
+                    }
+                }
+                {
+                    VarType _pt = symbol_table_get(table, mangled);
+                    if (_pt == TYPE_ARRAY || _pt == TYPE_OBJECT) _is_dyn_param = 0;
+                }
+                if (_is_dyn_param) {
+                    result->type = TOKEN_STRING;
+                    { char *_rt = _ltng_cfmt("\1RT:_ltng_v_typeof(_ltng_vp_%s)", arg.value); free(result->value); result->value = _rt; }
+                    result->line = typeof_tok.line; result->col = typeof_tok.col;
+                    free(mangled);
+                    return 1;
+                }
+            }
         } else if (arg.type == TOKEN_STRING) {
             vtype = TYPE_STRING;
         } else if (arg.type == TOKEN_INT_LIT) {
