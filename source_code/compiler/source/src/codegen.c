@@ -1234,6 +1234,17 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
         write_c_string(out, node->value);
         fprintf(out, "\");\n");
     }
+    /* Phase 2: sync LtngValue companion on scalar set for dynamic locals */
+    if ((node->var_type == TYPE_NULL || node->var_type == TYPE_NUM) && g_codegen_in_function && node->name && node->name[0]) {
+        char *_m = mangle_name_alloc(node->name);
+        int _is_param = (codegen_table && _m) ? symbol_table_is_param(codegen_table, _m) : 0;
+        free(_m);
+        int _is_cap = (g_codegen_current_fn && g_codegen_all_fns && is_var_captured_by_nested(g_codegen_current_fn, g_codegen_all_fns, node->name)) ? 1 : 0;
+        if (!_is_param && !_is_cap) {
+            pad(out, indent);
+            fprintf(out, "_ltng_vv_%s = _ltng_v_from_cstr_dyn(%s); (void)_ltng_vv_%s;\n", node->name, node->name, node->name);
+        }
+    }
 }
 
 static void codegen_read(FILE *out, ASTNode *node, int indent) {
