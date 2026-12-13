@@ -261,7 +261,8 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
                     const char *_cn = symbol_table_get_cname(table, mangled);
                     if (_cn && _cn[0]) {
                         result->type = TOKEN_STRING;
-                        { char *_rt = _ltng_cfmt("\1RT:_ltng_typeof_dynamic(%s)", _cn); free(result->value); result->value = _rt; }
+                        /* Phase 2: use LtngValue companion tag when available (function-local scalar) */
+                        { char *_rt = _ltng_cfmt("\1RT:_ltng_v_typeof(_ltng_vv_%s)", arg.value); free(result->value); result->value = _rt; }
                         result->line = typeof_tok.line; result->col = typeof_tok.col;
                         free(mangled);
                         return 1;
