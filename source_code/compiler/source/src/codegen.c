@@ -974,12 +974,18 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
     int _is_captured = (g_codegen_current_fn && g_codegen_all_fns &&
                         is_var_captured_by_nested(g_codegen_current_fn, g_codegen_all_fns, node->name));
     if (node->is_expr) {
+        int _decl_vv = 0;
         if (declare_here) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
             fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
+            if ((node->var_type == TYPE_NULL || node->var_type == TYPE_NUM) && g_codegen_in_function && !_is_captured) {
+                pad(out, indent);
+                fprintf(out, "LtngValue _ltng_vv_%s = _ltng_v_null();\n", node->name);
+                _decl_vv = 1;
+            }
         }
         int is_add_sn = strncmp(node->value, "_ltng_add_sn", 12) == 0;
         if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
@@ -1030,33 +1036,58 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                 }
             }
         }
+        /* Phase 2: sync LtngValue companion for dynamic scalar locals (is_expr decl path) */
+        if (_decl_vv) {
+            pad(out, indent);
+            fprintf(out, "_ltng_vv_%s = _ltng_v_from_cstr_dyn(%s); (void)_ltng_vv_%s;\n", node->name, node->name, node->name);
+        }
     } else if (node->var_type == TYPE_STRING && has_interpolation(node->value)) {
+        int _decl_vv = 0;
         if (declare_here) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
             fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
+            if ((node->var_type == TYPE_NULL || node->var_type == TYPE_NUM) && g_codegen_in_function && !_is_captured) {
+                pad(out, indent);
+                fprintf(out, "LtngValue _ltng_vv_%s = _ltng_v_null();\n", node->name);
+                _decl_vv = 1;
+            }
         }
         codegen_assign_interpolated(out, node->name, node->value, indent);
+        if (_decl_vv) { pad(out, indent); fprintf(out, "_ltng_vv_%s = _ltng_v_from_cstr_dyn(%s); (void)_ltng_vv_%s;\n", node->name, node->name, node->name); }
     } else if ((node->var_type == TYPE_CHAR || node->var_type == TYPE_STRING) &&
                node->value[0] == '\0') {
+        int _decl_vv = 0;
         if (declare_here) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
             fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
+            if ((node->var_type == TYPE_NULL || node->var_type == TYPE_NUM) && g_codegen_in_function && !_is_captured) {
+                pad(out, indent);
+                fprintf(out, "LtngValue _ltng_vv_%s = _ltng_v_null();\n", node->name);
+                _decl_vv = 1;
+            }
         }
         pad(out, indent);
         fprintf(out, "%s[0] = '\\0';\n", node->name);
+        if (_decl_vv) { pad(out, indent); fprintf(out, "_ltng_vv_%s = _ltng_v_from_cstr_dyn(%s); (void)_ltng_vv_%s;\n", node->name, node->name, node->name); }
     } else {
+        int _decl_vv = 0;
         if (declare_here) {
             pad(out, indent);
             if (_is_captured) fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             else fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", node->name);
             pad(out, indent);
             fprintf(out, "_ltng_locals_track_slot(&%s);\n", node->name);
+            if ((node->var_type == TYPE_NULL || node->var_type == TYPE_NUM) && g_codegen_in_function && !_is_captured) {
+                pad(out, indent);
+                fprintf(out, "LtngValue _ltng_vv_%s = _ltng_v_null();\n", node->name);
+                _decl_vv = 1;
+            }
         }
         pad(out, indent);
         fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
@@ -1070,6 +1101,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             write_c_string(out, node->value);
         }
         fprintf(out, "\");\n");
+        if (_decl_vv) { pad(out, indent); fprintf(out, "_ltng_vv_%s = _ltng_v_from_cstr_dyn(%s); (void)_ltng_vv_%s;\n", node->name, node->name, node->name); }
     }
 }
 
