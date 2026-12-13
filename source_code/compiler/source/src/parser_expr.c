@@ -3292,21 +3292,21 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             CE_SNPRINTF_ADD("int __cr=0; if(__lah){ char *__cv=_ltng_ds_fmt(\"%s\",%s(%s)); __cr=_ltng_arr_contains(__lah->d,__lah->len,__cv); free(__cv);} _ltng_ds_free(__rv); __rv=NULL; free(__cur); ", (_at0==TYPE_INT?"%lld":(_at0==TYPE_FLOAT||_at0==TYPE_NUM)?"%g":"%s"), (_at0==TYPE_INT?"(long long)":(_at0==TYPE_FLOAT||_at0==TYPE_NUM)?"(double)":""), _a0?_a0:"\"\"");
                                             /* write-back chain before returning int */
                                             { int _ld = index_count - 1;
-                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0){ char *__nb=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__lah); char *__old=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__old)==__lah){ if(__old) free(__old); __ah%d->d[__ii%d]=__nb; } else { if(__old){ _ltng_elem_release(__old); free(__old);} __ah%d->d[__ii%d]=__nb; } } ", _ld,_ld,_ld,_ld,_ld,_ld,_ld,_ld);
+                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0) _ltng_arr_writeback_ah(__ah%d->d,__ii%d,__lah); ", _ld,_ld,_ld,_ld);
                                               for (int _wb = _ld; _wb >= 2; _wb--) {
-                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
+                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0) _ltng_arr_writeback_ah(__ah%d->d,__ii%d,__ah%d); ", _wb,_wb-1,_wb-1,_wb-1,_wb-1,_wb);
                                               }
-                                              CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } __cr; })", arrname, arrname, arrname);
+                                              CE_SNPRINTF_ADD("if(__ah1) _ltng_arr_writeback_ah(%s,__i0,__ah1); __cr; })", arrname);
                                             }
                                             result_type = TYPE_BOOL; array_access_used=1; free(_a0); free(_a1); free(arrname); free(lenname); goto _arr_method_result_done;
                                         } else if (strcmp(_mmname,"indexof")==0) {
                                             CE_SNPRINTF_ADD("int __ir=0; if(__lah){ char *__cv=_ltng_ds_fmt(\"%s\",%s(%s)); __ir=_ltng_arr_indexof(__lah->d,__lah->len,__cv); free(__cv);} _ltng_ds_free(__rv); __rv=NULL; free(__cur); ", (_at0==TYPE_INT?"%lld":(_at0==TYPE_FLOAT||_at0==TYPE_NUM)?"%g":"%s"), (_at0==TYPE_INT?"(long long)":(_at0==TYPE_FLOAT||_at0==TYPE_NUM)?"(double)":""), _a0?_a0:"\"\"");
                                             { int _ld = index_count - 1;
-                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0){ char *__nb=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__lah); char *__old=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__old)==__lah){ if(__old) free(__old); __ah%d->d[__ii%d]=__nb; } else { if(__old){ _ltng_elem_release(__old); free(__old);} __ah%d->d[__ii%d]=__nb; } } ", _ld,_ld,_ld,_ld,_ld,_ld,_ld,_ld);
+                                              CE_SNPRINTF_ADD("if(__lah&&__ah%d&&__ii%d>=0) _ltng_arr_writeback_ah(__ah%d->d,__ii%d,__lah); ", _ld,_ld,_ld,_ld);
                                               for (int _wb = _ld; _wb >= 2; _wb--) {
-                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
+                                                  CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0) _ltng_arr_writeback_ah(__ah%d->d,__ii%d,__ah%d); ", _wb,_wb-1,_wb-1,_wb-1,_wb-1,_wb);
                                               }
-                                              CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } __ir; })", arrname, arrname, arrname);
+                                              CE_SNPRINTF_ADD("if(__ah1) _ltng_arr_writeback_ah(%s,__i0,__ah1); __ir; })", arrname);
                                             }
                                             result_type = TYPE_INT; array_access_used=1; free(_a0); free(_a1); free(arrname); free(lenname); goto _arr_method_result_done;
                                         } else if (strcmp(_mmname,"insert")==0) {
@@ -3322,7 +3322,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                           for (int _wb = _ld; _wb >= 2; _wb--) {
                                               CE_SNPRINTF_ADD("if(__ah%d&&__ah%d&&__ii%d>=0){ char *__nbw=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah%d); char *__oldw=__ah%d->d[__ii%d]; if(_ltng_ah_unbox(__oldw)==__ah%d){ if(__oldw) free(__oldw); __ah%d->d[__ii%d]=__nbw; } else { if(__oldw){ _ltng_elem_release(__oldw); free(__oldw);} __ah%d->d[__ii%d]=__nbw; } } ", _wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb,_wb-1,_wb-1,_wb-1,_wb-1);
                                           }
-                                          CE_SNPRINTF_ADD("if(__ah1){ char *__nb2=_ltng_ds_fmt(\"__ltng_ah:%%llu\",(unsigned long long)(uintptr_t)__ah1); char *__old2=%s[__i0]; if(_ltng_ah_unbox(__old2)==__ah1){ if(__old2) free(__old2); %s[__i0]=__nb2; } else { if(__old2){ _ltng_elem_release(__old2); free(__old2);} %s[__i0]=__nb2; } } ", arrname, arrname, arrname);
+                                          CE_SNPRINTF_ADD("if(__ah1) _ltng_arr_writeback_ah(%s,__i0,__ah1); ", arrname);
                                         }
                                         CE_SNPRINTF_ADD("free(__cur); _ltng_arena_push(__rv); })");
                                         array_access_used = 1; free(_a0); free(_a1); free(arrname); free(lenname);
