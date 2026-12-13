@@ -126,6 +126,29 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
             if (close2.type == TOKEN_RPAREN) {
                 lexer_next(lexer); /* consume outer ) of typeof */
                 VarType ftype = infer_call_result_type(tcall);
+                {
+                    /* dynamic: emit runtime typeof from LtngValue return */
+                    char *_cb = (char*)malloc(256); int _cbcap=256; if(_cb) _cb[0]=0;
+                    /* build raw LtngValue call expression */
+                    if (strcmp(tcall->name, "__ltng_indirect") == 0) {
+                        int _argc = 0; for (ASTNode *_a=tcall->args; _a; _a=_a->next) _argc++;
+                        int _cpos = 0; STMT_APPEND(_cb, _cbcap, _cpos, "__ltng_call_indirect(%s, _ltng_v_null(), %d, %d, %d", tcall->for_var, tcall->line>0?tcall->line:1, tcall->col>0?tcall->col:1, _argc);
+                        for (ASTNode *_a=tcall->args; _a; _a=_a->next) { STMT_APPEND(_cb,_cbcap,_cpos,", "); append_arg_expr(&_cb,&_cpos,&_cbcap,_a,0); }
+                        STMT_APPEND(_cb,_cbcap,_cpos,")");
+                    } else {
+                        int _cpos = 0;
+                        STMT_APPEND(_cb,_cbcap,_cpos, "%s(_ltng_v_null(), %d, %d", tcall->name, tcall->line>0?tcall->line:1, tcall->col>0?tcall->col:1);
+                        for (ASTNode *_a=tcall->args; _a; _a=_a->next) { STMT_APPEND(_cb,_cbcap,_cpos,", "); append_arg_expr(&_cb,&_cpos,&_cbcap,_a,0); }
+                        STMT_APPEND(_cb,_cbcap,_cpos,")");
+                    }
+                    char *_rt = _ltng_cfmt("\1RT:_ltng_v_typeof_s(%s)", _cb ? _cb : "_ltng_v_null()");
+                    free(_cb);
+                    result->type = TOKEN_STRING;
+                    { free(result->value); result->value = _rt ? _rt : ltng_strdup("null"); }
+                    result->line = typeof_tok.line;
+                    result->col = typeof_tok.col;
+                    return 1;
+                }
                 result->type = TOKEN_STRING;
                 { free(result->value); result->value = ltng_strdup(var_type_name(ftype == TYPE_NULL ? TYPE_STRING : ftype)); }
                 result->line = typeof_tok.line;
@@ -249,6 +272,14 @@ typeof_general_expr:
             lexer_next(lexer); /* consume ) */
             /* Discard errors introduced by speculative typeof arg parse */
             if (parser_errors && parser_errors->count > err_before) parser_errors->count = err_before;
+            if (etype == TYPE_NULL || etype == TYPE_STRING) {
+                char *_rt = _ltng_cfmt("\1RT:_ltng_typeof_dynamic(%s)", exprbuf ? exprbuf : "\"\"");
+                result->type = TOKEN_STRING;
+                { free(result->value); result->value = _rt ? _rt : ltng_strdup("string"); }
+                result->line = typeof_tok.line;
+                result->col = typeof_tok.col;
+                return 1;
+            }
             result->type = TOKEN_STRING;
             { free(result->value); result->value = ltng_strdup(var_type_name(etype)); }
             result->line = typeof_tok.line;
@@ -612,18 +643,18 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
                 char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
                 static int _wcid = 0; int cid = _wcid++;
-                STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
+                STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); const char *__ctr%d=_ltng_v_cstr(__ltng_call_indirect(__ct%d,_ltng_v_null(),%d,%d,%d",
                     cid,cexpr,cid,cid,cline>0?cline:1,ccol>0?ccol:1,argc);
                 /* p grown dynamically */
                 for (ASTNode *a = args; a ; a = a->next) {
-                    if (a->var_type == TYPE_STRING && a->value[0] == '"') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                    else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                    else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                    else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",\"\"");
-                    else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_ad((double)(%s))", a->value);
+                    if (a->var_type == TYPE_STRING && a->value[0] == '"') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                    else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                    else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                    else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
+                    else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
                     /* p grown dynamically */
                 }
-                STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
+                STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
                 if (p < next_expr_cap) next_expr[p] = 0;
                 if (p >= next_expr_cap) {
                     error_state_add(parser_errors, cline, ccol, "Chained call expression too deep/complex");
@@ -800,6 +831,19 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         lexer->current--;
         if (try_parse_typeof(lexer, table, &typeof_val)) {
             arg = typeof_val;
+            if (arg.type == TOKEN_STRING && arg.value && strncmp(arg.value, "\1RT:", 4) == 0) {
+                node = create_node(NODE_WRITE, "", arg.value + 4);
+                node->is_variable = 0;
+                node->is_expr = 1;
+                node->var_type = TYPE_STRING;
+                emit(node);
+                Token close = lexer_next(lexer);
+                if (close.type != TOKEN_RPAREN) {
+                    error_state_add(parser_errors, write_tok.line, write_tok.col,
+                        "Expected ')' after write() argument");
+                }
+                return;
+            }
         }
     }
 
@@ -1099,25 +1143,25 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
     if (a->var_type == TYPE_ARRAY && a->value[0] != '\0') {
         if (native_array) {
             if (a->is_variable && _ltng_is_plain_ident(a->value))
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_array(_ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap))", a->value, a->value, a->value);
             else
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_unbox(%s)", a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_array(_ltng_ah_unbox(%s))", a->value);
         } else {
             if (a->is_variable && _ltng_is_plain_ident(a->value))
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap)", a->value, a->value, a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(_ltng_ah_pack(%s__ah->d, %s__ah->len, %s__ah->cap))", a->value, a->value, a->value);
             else
-                STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
         }
     } else if (a->var_type == TYPE_STRING && a->value[0] == '"') {
-        STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
     } else if (a->is_variable && a->value[0] != '\0') {
-        STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
     } else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0') {
-        STMT_APPEND(*outp, *cap, *pos, "%s", a->value);
+        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
     } else if (a->var_type == TYPE_BOOL && a->value[0] != '\0') {
-        STMT_APPEND(*outp, *cap, *pos, "((%s)?\"true\":\"false\")", a->value);
+        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
     } else if (a->value[0] == '\0') {
-        STMT_APPEND(*outp, *cap, *pos, "\"\"");
+        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(\"\")");
     } else {
         /* Unwrap simple numeric var reads (atof(x)/atoll(x)/(double)atoll(x)) to preserve raw string handles. */
         const char *_v = a->value;
@@ -1129,12 +1173,12 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
             const char *_end = _inner;
             while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
             if (_end > _inner && *_end == ')' && _end[1] == '\0') {
-                STMT_APPEND(*outp, *cap, *pos, "%.*s", (int)(_end - _inner), _inner);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%.*s)", (int)(_end - _inner), _inner);
             } else {
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_ad((double)(%s))", a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
             }
         } else {
-            STMT_APPEND(*outp, *cap, *pos, "_ltng_ad((double)(%s))", a->value);
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
         }
     }
 }
@@ -1166,12 +1210,12 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
     if (strcmp(call->name, "__ltng_indirect") == 0) {
         int argc = 0;
         for (ASTNode *a = call->args; a; a = a->next) argc++;
-        STMT_APPEND(*cexpr, *cexpr_cap, cpos, "__ltng_call_indirect(%s, _ltng_retbuf(), %d, %d, %d", call->for_var, cline, ccol, argc);
+        STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_cstr(__ltng_call_indirect(%s, _ltng_v_null(), %d, %d, %d", call->for_var, cline, ccol, argc);
         for (ASTNode *a = call->args; a; a = a->next) {
             STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
             append_arg_expr(cexpr, &cpos, cexpr_cap, a, 0);
         }
-        STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")");
+        STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
     } else {
         ASTNode *fn = find_function_node_by_cname(call->name);
         int variadic = fn ? fn->is_variadic : 0;
@@ -1188,17 +1232,17 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
                 restn > 0 ? restn : 1);
             for (ASTNode *a = call->rest_args; a; a = a->next) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    " { char *__av = _ltng_ds_fmt(\"%%s\", ");
+                    " { char *__av = _ltng_ds_fmt(\"%%s\", _ltng_v_cstr(");
                 append_arg_expr(cexpr, &cpos, cexpr_cap, a, 0);
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    "); _ltng_arr_push(&__rv, &__rn, &__rc, __av); free(__av); }");
+                    ")); _ltng_arr_push(&__rv, &__rn, &__rc, __av); free(__av); }");
             }
             if (_ret_arr)
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    " char *__rr = _ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+                    " char *__rr = _ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
             else
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    " char *__rr = %s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+                    " char *__rr = (char*)_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
             int ai = 0;
             for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
@@ -1206,25 +1250,25 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
             }
             if (_ret_arr)
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    ", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })");
+                    ", __rn, (const char**)__rv))); _ltng_arr_free(__rv, __rn); __rr; })");
             else
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    ", __rn, (const char**)__rv); _ltng_arr_free(__rv, __rn); __rr; })");
+                    ", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })");
         } else {
             int _ret_arr = _ltng_call_returns_array(call->name);
             if (_ret_arr)
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(%s(NULL, %d, %d", call->name, cline, ccol);
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
             else
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "%s(_ltng_retbuf(), %d, %d", call->name, cline, ccol);
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
             int ai = 0;
             for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
                 append_arg_expr(cexpr, &cpos, cexpr_cap, a, _ltng_call_param_is_array(call->name, ai));
             }
             if (_ret_arr)
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")))");
             else
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")");
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
         }
     }
 }
@@ -1261,25 +1305,25 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
             char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
             static int _chain_id = 0; int cid = _chain_id++;
             STMT_APPEND(next_expr, next_expr_cap, p,
-                "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
+                "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); const char *__ctr%d=_ltng_v_cstr(__ltng_call_indirect(__ct%d,_ltng_v_null(),%d,%d,%d",
                 cid, *cexpr, cid, cid, cline > 0 ? cline : 1, ccol > 0 ? ccol : 1, argc);
             /* p grown dynamically */
             for (ASTNode *a = args; a ; a = a->next) {
                 if (a->var_type == TYPE_STRING && a->value[0] == '"')
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                 else if (a->is_variable && a->value[0] != '\0')
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                 else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0')
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                 else if (a->var_type == TYPE_BOOL && a->value[0] != '\0')
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",((%s)?\"true\":\"false\")", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
                 else if (a->value[0] == '\0')
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",\"\"");
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
                 else
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_ad((double)(%s))", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
                 /* p grown dynamically */
             }
-            STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
+            STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
             if (p < next_expr_cap) next_expr[p] = 0;
             SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", next_expr);
             continue;
@@ -1675,6 +1719,7 @@ VarType infer_call_result_type(ASTNode *call) {
             { int _pi=0; for (ASTNode *_pp=dfn->params; _pp; _pp=_pp->next,_pi++){ if(_pi==aidx){ _pp->var_type = TYPE_ARRAY; break; } } }
             VarType et = call_arg_elem_type_at(call->args, aidx);
             if (is_numeric_vartype(et)) return TYPE_NUM;
+            if (et == TYPE_NULL) return TYPE_NULL; /* unknown/mixed elem - preserve dynamic dtype */
             return TYPE_STRING;
         }
     }
@@ -1816,25 +1861,25 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
         char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256;
         int p = 0;
         static int _scid = 0; int cid = _scid++;
-        STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
+        STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); const char *__ctr%d=_ltng_v_cstr(__ltng_call_indirect(__ct%d,_ltng_v_null(),%d,%d,%d",
             cid, cur_expr, cid, cid, cline>0?cline:1, ccol>0?ccol:1, argc);
         /* p grown dynamically */
         for (ASTNode *a = args; a ; a = a->next) {
             if (a->var_type == TYPE_STRING && a->value[0] == '"')
-                STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
             else if (a->is_variable && a->value[0] != '\0')
-                STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
             else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0')
-                STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
             else if (a->var_type == TYPE_BOOL && a->value[0] != '\0')
-                STMT_APPEND(next_expr, next_expr_cap, p, ",((%s)?\"true\":\"false\")", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
             else if (a->value[0] == '\0')
-                STMT_APPEND(next_expr, next_expr_cap, p, ",\"\"");
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
             else
-                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_ad((double)(%s))", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
             /* p grown dynamically */
         }
-        STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
+        STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
         if (p < next_expr_cap) next_expr[p] = 0;
         SNPRINTF_FULL(cur_expr, (int){0}, "%s", next_expr);
     }
@@ -2998,6 +3043,12 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         }
         Token typeof_val = {0};
         if (try_parse_typeof(lexer, table, &typeof_val)) {
+            if (typeof_val.type == TOKEN_STRING && typeof_val.value && strncmp(typeof_val.value, "\1RT:", 4) == 0) {
+                if (dtype_decl) { symbol_table_add_locked(table, mangled, TYPE_STRING); } else { symbol_table_add(table, mangled, TYPE_STRING); }
+                const char *_tcname = symbol_table_get_cname(table, mangled);
+                ASTNode *_tn = create_node(NODE_LET, _tcname, typeof_val.value + 4);
+                _tn->var_type = TYPE_STRING; _tn->is_expr = 1; emit(_tn); return;
+            }
             value = typeof_val;
         } else {
             Token peek_check = lexer_peek(lexer);
@@ -3540,6 +3591,13 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
         }
         Token typeof_val = {0};
         if (try_parse_typeof(lexer, table, &typeof_val)) {
+            if (typeof_val.type == TOKEN_STRING && typeof_val.value && strncmp(typeof_val.value, "\1RT:", 4) == 0) {
+                symbol_table_add_locked(root, mangled, TYPE_STRING);
+                symbol_table_set_const(root, mangled, 1);
+                const char *_tcname = symbol_table_get_cname(table, mangled);
+                ASTNode *_tn = create_node(NODE_CONST, _tcname, typeof_val.value + 4);
+                _tn->var_type = TYPE_STRING; _tn->is_expr = 1; emit(_tn); return;
+            }
             value = typeof_val;
         } else {
             Token peek_check = lexer_peek(lexer);
@@ -4571,6 +4629,10 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
 
         Token typeof_val = {0};
         if (try_parse_typeof(lexer, table, &typeof_val)) {
+            if (typeof_val.type == TOKEN_STRING && typeof_val.value && strncmp(typeof_val.value, "\1RT:", 4) == 0) {
+                ASTNode *_tn = create_node(NODE_SET, cname, typeof_val.value + 4);
+                _tn->var_type = TYPE_STRING; _tn->is_expr = 1; emit(_tn); return;
+            }
             value = typeof_val;
         } else {
             value = lexer_next(lexer);
@@ -4923,6 +4985,11 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         }
         Token typeof_val = {0};
         if (try_parse_typeof(lexer, table, &typeof_val)) {
+            if (typeof_val.type == TOKEN_STRING && typeof_val.value && strncmp(typeof_val.value, "\1RT:", 4) == 0) {
+                symbol_table_update(table, mangled, TYPE_STRING);
+                ASTNode *_tn = create_node(NODE_SET, cname, typeof_val.value + 4);
+                _tn->var_type = TYPE_STRING; _tn->is_expr = 1; emit(_tn); return;
+            }
             value = typeof_val;
         } else {
             Token peek_check = lexer_peek(lexer);
@@ -6526,6 +6593,7 @@ int var_types_return_compatible_nodes(ASTNode *a, ASTNode *b) {
     if (!a || !b) return 1;
     VarType ta = a->var_type, tb = b->var_type;
     if (ta == tb) return 1;
+    if (ta == TYPE_NULL || tb == TYPE_NULL) return 1; /* dynamic unknown: runtime-inferred dtype */
     if ((ta == TYPE_INT || ta == TYPE_FLOAT || ta == TYPE_NUM) && (tb == TYPE_INT || tb == TYPE_FLOAT || tb == TYPE_NUM)) return 1;
     /* Variable pass-through returns are represented as TYPE_STRING in current implementation;
        treat them as compatible unless clearly conflicting string literals. */
@@ -6777,6 +6845,8 @@ VarType analyze_function_returns(ASTNode *node, int *has_return) {
             *has_return = 1;
             if (!have_type) { result = child; have_type = 1; }
             else if (result == child) { /* same */ }
+            else if (result == TYPE_NULL) { result = child; }
+            else if (child == TYPE_NULL) { /* keep concrete */ }
             else if ((result == TYPE_INT || result == TYPE_FLOAT || result == TYPE_NUM) &&
                      (child == TYPE_INT || child == TYPE_FLOAT || child == TYPE_NUM)) {
                 if (result == TYPE_NUM || child == TYPE_NUM) result = TYPE_NUM;
@@ -7625,16 +7695,17 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                         else if (pdt == TYPE_FLOAT || pdt == TYPE_NUM) SNPRINTF_FULL(expr, (int){0}, "atof(%s)", cname);
                         else SNPRINTF_FULL(expr, (int){0}, "(%s[0]=='t'?1:0)", cname);
                     } else {
-                        etype = TYPE_STRING;
+                        /* Untyped/dynamic passthrough: keep dynamic (runtime infers dtype). */
+                        etype = TYPE_NULL;
                     }
                 }
                 ASTNode *node = create_node(NODE_RETURN, "", expr);
                 node->var_type = etype;
                 node->is_expr = 1;
-                node->is_variable = (etype == TYPE_OBJECT || etype == TYPE_STRING) ? 1 : 0;
+                node->is_variable = (etype == TYPE_OBJECT || etype == TYPE_STRING || etype == TYPE_NULL) ? 1 : 0;
                 /* Mark pure pass-through of an untyped parameter (no default type coercion)
                    so call sites can specialize return type when feasible. */
-                if (etype == TYPE_STRING && symbol_table_is_param(table, m) && (g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
+                if ((etype == TYPE_STRING || etype == TYPE_NULL) && symbol_table_is_param(table, m) && (g_enclosing_cname ? g_enclosing_cname[0] : 0)) {
                     int _is_pt = 1;
                     /* exclude if param has a concrete default type (we'd have taken pdt branch above) */
                     VarType _pdt2 = TYPE_NULL;
@@ -8590,18 +8661,18 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     int argc = 0; for (ASTNode *a = args; a; a = a->next) argc++;
                     char *next_expr = (char*)malloc(256); if(next_expr) next_expr[0]=0; int next_expr_cap = 256; int p = 0;
                     static int _stcid = 0; int cid = _stcid++;
-                    STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); char *__ctr%d=__ltng_call_indirect(__ct%d,_ltng_retbuf(),%d,%d,%d",
+                    STMT_APPEND(next_expr, next_expr_cap, p, "({ char *__ct%d=_ltng_ds_fmt(\"%%s\",%s); const char *__ctr%d=_ltng_v_cstr(__ltng_call_indirect(__ct%d,_ltng_v_null(),%d,%d,%d",
                         cid,cexpr,cid,cid,cline>0?cline:1,ccol>0?ccol:1,argc);
                     /* p grown dynamically */
                     for (ASTNode *a = args; a ; a = a->next) {
-                        if (a->var_type == TYPE_STRING && a->value[0] == '"') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                        else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                        else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",%s", a->value);
-                        else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",\"\"");
-                        else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_ad((double)(%s))", a->value);
+                        if (a->var_type == TYPE_STRING && a->value[0] == '"') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                        else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                        else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
+                        else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
+                        else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
                         /* p grown dynamically */
                     }
-                    STMT_APPEND(next_expr, next_expr_cap, p, "); free(__ct%d); __ctr%d; })", cid, cid);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
                     if (p < next_expr_cap) next_expr[p] = 0;
                     SNPRINTF_FULL(cexpr, (int){0}, "%s", next_expr);
                 }

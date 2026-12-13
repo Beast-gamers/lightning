@@ -657,14 +657,22 @@ void normalize_or_expr(char **bufp, int *cap, int array_access_used, SymbolTable
                             } else {
                                 if (lnumh) {
                                     int is_f = (strstr(left,"atof(")||strstr(left,"_ltng_from_double(")||strstr(left,"_ltng_ad(")||strstr(left,"_LTNG_FMOD_D(")||strstr(left,"_LTNG_DIV_D("));
-                                    if (is_f)
+                                    int is_s = (strstr(left,"_ltng_v_cstr(") != NULL);
+                                    if (is_s) {
+                                        char *_t=_ltng_cfmt("%s", left);
+                                        if(_t){free(lsc); lsc=_t;}
+                                    } else if (is_f)
                                         { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%%g\",(double)(%s)); })", left); if(_t){free(lsc); lsc=_t;} }
                                     else
                                         { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%%lld\",(long long)(%s)); })", left); if(_t){free(lsc); lsc=_t;} }
                                 }
                                 if (rnumh) {
                                     int is_f = (strstr(right,"atof(")||strstr(right,"_ltng_from_double(")||strstr(right,"_ltng_ad(")||strstr(right,"_LTNG_FMOD_D(")||strstr(right,"_LTNG_DIV_D("));
-                                    if (is_f)
+                                    int is_s = (strstr(right,"_ltng_v_cstr(") != NULL);
+                                    if (is_s) {
+                                        char *_t=_ltng_cfmt("%s", right);
+                                        if(_t){free(rsc); rsc=_t;}
+                                    } else if (is_f)
                                         { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%%g\",(double)(%s)); })", right); if(_t){free(rsc); rsc=_t;} }
                                     else
                                         { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%%lld\",(long long)(%s)); })", right); if(_t){free(rsc); rsc=_t;} }
@@ -1770,7 +1778,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             if (!type_locked) result_type = TYPE_STRING;
                         } else if (crt == TYPE_NULL || crt == TYPE_VOID || crt == TYPE_NUM) {
                             CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                            if (!type_locked) result_type = (crt == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT);
+                            if (!type_locked) result_type = TYPE_NUM;
                         } else {
                             CE_SNPRINTF_ADD( "%s", cexpr);
                             if (!type_locked) result_type = TYPE_STRING;
@@ -1817,7 +1825,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     CE_SNPRINTF_ADD( "%s", cexpr);
                                 } else {
                                     CE_SNPRINTF_ADD( "atof(%s)", cexpr);
-                                    if (!type_locked) result_type = (irt == TYPE_NUM ? TYPE_NUM : TYPE_FLOAT);
+                                    if (!type_locked) {
+                                        if (irt == TYPE_NUM) result_type = TYPE_NUM;
+                                        else if (irt == TYPE_FLOAT) result_type = TYPE_FLOAT;
+                                        else result_type = TYPE_NUM; /* unknown/void dynamic numeric */
+                                    }
                                 }
                             } else if (irt == TYPE_STRING) {
                                 CE_SNPRINTF_ADD( "%s", cexpr);
@@ -2158,6 +2170,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 } else if (strcmp(tok.value, "typeof") == 0) {
                     /* typeof was already consumed by lexer_next; parse typeof(arg) */
                     lexer->current--; /* unconsume typeof for try_parse_typeof */
+
                     Token tres = {0};
                     if (try_parse_typeof(lexer, table, &tres)) {
                         CE_SNPRINTF_ADD( "\"%s\"", tres.value);
@@ -2171,37 +2184,28 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         goto collect_ident_var;
                     }
                     lexer_next(lexer); /* consume ( */
-                    Token arg = lexer_next(lexer);
-                    Token close = lexer_next(lexer);
-                    if (close.type != TOKEN_RPAREN) {
-                        error_state_add(parser_errors, close.line, close.col,
-                            "Expected ')' after typeof argument");
-                        skip_to_newline(lexer);
-                        CE_SNPRINTF_ADD( "0");
-                        continue;
-                    }
-                    VarType vt = TYPE_STRING;
-                    if (arg.type == TOKEN_INT_LIT) vt = TYPE_INT;
-                    else if (arg.type == TOKEN_FLOAT_LIT) vt = TYPE_FLOAT;
-                    else if (arg.type == TOKEN_STRING) vt = TYPE_STRING;
-                    else if (arg.type == TOKEN_CHAR) vt = TYPE_STRING;
-                    else if ((arg.type == TOKEN_IDENT || token_is_name(arg)) && is_bool_value(arg.value)) vt = TYPE_BOOL;
-                    else if (arg.type == TOKEN_IDENT || token_is_name(arg)) {
-                        char *mangled = mangle_name_alloc(arg.value);
-                        if (symbol_table_has(table, mangled)) {
-                            vt = symbol_table_get(table, mangled);
-                            if (vt == TYPE_NULL) {
-                                const char *cn = symbol_table_get_cname(table, mangled);
-                                CE_SNPRINTF_ADD("_ltng_typeof_dynamic(%s)", cn ? cn : mangled);
-                                free(mangled);
-                                if (!type_locked) result_type = TYPE_STRING;
-                                continue;
-                            }
+                    {
+                        char *_te = NULL; int _tecap = 256; _te = (char*)malloc(256); if(_te) _te[0]=0;
+                        int _err_before = parser_errors ? parser_errors->count : 0;
+                        int _sl=0,_sc=0,_el=0,_ec=0;
+                        VarType _ety = collect_expression(lexer, table, &_te, &_tecap, 1, 0, &_sl,&_sc,&_el,&_ec);
+                        (void)_ety;
+                        Token _close = lexer_peek(lexer);
+                        if (_close.type == TOKEN_RPAREN) {
+                            lexer_next(lexer); /* consume ) */
+                            if (parser_errors && parser_errors->count > _err_before) parser_errors->count = _err_before;
+                            CE_SNPRINTF_ADD("_ltng_typeof_dynamic(%s)", _te ? _te : "\"\"");
+                            free(_te);
+                            if (!type_locked) result_type = TYPE_STRING;
+                            continue;
                         }
-                        free(mangled);
+                        if (parser_errors && parser_errors->count > _err_before) parser_errors->count = _err_before;
+                        free(_te);
                     }
-                    CE_SNPRINTF_ADD( "\"%s\"", type_name_str(vt));
-                    if (!type_locked) result_type = TYPE_STRING;
+                    error_state_add(parser_errors, open.line, open.col,
+                        "Expected ')' after typeof argument");
+                    skip_to_newline(lexer);
+                    CE_SNPRINTF_ADD("0");
                     continue;
                 } else {
                 collect_ident_var:
@@ -2413,6 +2417,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             default:
                                 CE_SNPRINTF_ADD( "%s", cname);
                                 has_dynamic_numeric = 1;
+                                if (!type_locked && result_type != TYPE_STRING && result_type != TYPE_ARRAY && result_type != TYPE_OBJECT) result_type = TYPE_NUM;
                                 if (!type_locked) result_type = TYPE_STRING;
                                 pending_divmod = 0; pending_mod_op_pos = -1;
                                 break;
@@ -4283,11 +4288,25 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     if (!has_string_concat && !has_string_mult &&
         (result_type == TYPE_STRING || has_dynamic_numeric)) {
         int _oac_changed = 0;
+        int _was_dyn = has_dynamic_numeric;
         while (optimize_add_concat(out, out_size, pos)) {
-            result_type = TYPE_STRING;
+            /* Dynamic numeric: keep dynamic (runtime will infer num/string/bool). */
+            if (_was_dyn || strstr(out, "_ltng_arr_get(") != NULL) result_type = TYPE_NULL;
+            else result_type = TYPE_STRING;
             _oac_changed = 1;
         }
-        if (_oac_changed) { pos = (int)strlen(out); CE_SYNC(); }
+        if (_oac_changed) { 
+            pos = (int)strlen(out); CE_SYNC();
+            if (result_type == TYPE_NULL) {
+                /* dynamic add_sn result - keep as NULL (runtime infers dtype) */
+                g_expr_sl=sl; g_expr_sc=sc; g_expr_el=el; g_expr_ec=ec;
+                if (out_sl) *out_sl = sl;
+                if (out_sc) *out_sc = sc;
+                if (out_el) *out_el = el;
+                if (out_ec) *out_ec = ec;
+                return result_type;
+            }
+        }
     }
     /* If the expression contains top-level comparisons or logical operators,
        normalize string subexpressions per-segment and emit proper string
@@ -4475,7 +4494,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             strstr(part, "_LTNG_NZDIV_D") != NULL ||
                             strstr(part, "_LTNG_NZMOD_D") != NULL ||
                             strstr(part, "_LTNG_FMOD_D") != NULL);
-                        { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%s\",(%s)(%s)); })",
+                        { int is_s = (strstr(part,"_ltng_v_cstr(") != NULL);
+                          char *_t = NULL;
+                          if (is_s)
+                              _t = _ltng_cfmt("%s", part); /* already a string */
+                          else
+                              _t = _ltng_cfmt("({ _ltng_retbuf_fmt(\"%s\",(%s)(%s)); })",
                                  is_float_expr ? "%g" : "%lld",
                                  is_float_expr ? "double" : "long long",
                                  part);
@@ -4605,7 +4629,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         strstr(part, "_LTNG_NZDIV_D") != NULL ||
                         strstr(part, "_LTNG_NZMOD_D") != NULL ||
                         strstr(part, "_LTNG_FMOD_D") != NULL);
-                    { char *_t=_ltng_cfmt("({ _ltng_retbuf_fmt(\"%s\",(%s)(%s)); })",
+                    { int is_s = (strstr(part,"_ltng_v_cstr(") != NULL);
+                      char *_t = NULL;
+                      if (is_s)
+                          _t = _ltng_cfmt("%s", part); /* already a string */
+                      else
+                          _t = _ltng_cfmt("({ _ltng_retbuf_fmt(\"%s\",(%s)(%s)); })",
                              is_float_expr ? "%g" : "%lld",
                              is_float_expr ? "double" : "long long",
                              part);
@@ -4644,6 +4673,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             result_type = TYPE_STRING;
         }
     }
+    if (has_dynamic_numeric && (result_type == TYPE_INT || result_type == TYPE_FLOAT)) result_type = TYPE_NUM;
     g_expr_sl=sl; g_expr_sc=sc; g_expr_el=el; g_expr_ec=ec;
     if (out_sl) *out_sl = sl;
     if (out_sc) *out_sc = sc;
