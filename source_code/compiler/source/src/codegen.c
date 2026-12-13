@@ -1716,12 +1716,12 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 1);
             fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++, _ltng_at_reset_frame(), _ltng_roots_reset_frame()) {\n", id, id, start, id);
             pad(out, indent + 2);
-            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s__ah->d[__fe_i%d]); %s__ah->len=0; if (__ah) { _ltng_arr_copy(__ah->d, &%s__ah->d, &%s__ah->len, &%s__ah->cap, __ah->len); } else { /* not ah: clear */ for(int _k=0;_k<%s__ah->cap;_k++){ if(%s__ah->d[_k]){ _ltng_elem_release(%s__ah->d[_k]); free(%s__ah->d[_k]); %s__ah->d[_k]=NULL; } } %s__ah->len=0; } }\n",
-                start, id, var, var, var, var, var, var, var, var, var, var);
+            fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(_ltng_arr_get(%s__ah->d, %s__ah->len, __fe_i%d)); _ltng_arr_clear(%s__ah->d, &%s__ah->len); if (__ah) { _ltng_arr_copy(__ah->d, &%s__ah->d, &%s__ah->len, &%s__ah->cap, __ah->len); } }\n",
+                start, start, id, var, var, var, var, var);
             if (node->body) emit_block(out, node->body, table, indent + 2);
             pad(out, indent + 2);
-            fprintf(out, "{ _ltng_ah *__nah = _ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap); char *__nb = _ltng_ds_fmt(\"__ltng_ah:%%llu\", (unsigned long long)(uintptr_t)__nah); char *__old = %s__ah->d[__fe_i%d]; if(__old){ _ltng_elem_release(__old); free(__old); } %s__ah->d[__fe_i%d] = __nb; }\n",
-                var, var, var, start, id, start, id);
+            fprintf(out, "{ _ltng_ah *__nah = _ltng_ah_new_copy(%s__ah->d, %s__ah->len, %s__ah->cap); char *__nb = _ltng_ds_fmt(\"__ltng_ah:%%llu\", (unsigned long long)(uintptr_t)__nah); _ltng_arr_set_elem(%s__ah->d, __fe_i%d, __nb); free(__nb); }\n",
+                var, var, var, start, id);
             pad(out, indent + 1);
             fprintf(out, "}\n");
             pad(out, indent + 1);
