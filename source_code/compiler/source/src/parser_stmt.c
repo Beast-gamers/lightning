@@ -255,6 +255,18 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
                     free(mangled);
                     return 1;
                 }
+            } else if ((g_enclosing_cname ? g_enclosing_cname[0] : 0) && !symbol_table_get_locked(table, mangled)) {
+                VarType _svt = symbol_table_get(table, mangled);
+                if (_svt == TYPE_NULL || _svt == TYPE_NUM) {
+                    const char *_cn = symbol_table_get_cname(table, mangled);
+                    if (_cn && _cn[0]) {
+                        result->type = TOKEN_STRING;
+                        { char *_rt = _ltng_cfmt("\1RT:_ltng_typeof_dynamic(%s)", _cn); free(result->value); result->value = _rt; }
+                        result->line = typeof_tok.line; result->col = typeof_tok.col;
+                        free(mangled);
+                        return 1;
+                    }
+                }
             }
         } else if (arg.type == TOKEN_STRING) {
             vtype = TYPE_STRING;
