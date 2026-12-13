@@ -1268,10 +1268,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
         if (node->is_expr && node->array_elem_count == 0) {
             /* Reassign from array-returning expression (ah handle). */
             pad(out, indent);
-            fprintf(out, "for (int _i = 0; _i < %s__ah->len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
-                node->name, arrname, arrname, arrname);
-            pad(out, indent);
-            fprintf(out, "%s__ah->len = 0;\n", node->name);
+            fprintf(out, "_ltng_arr_clear(%s, &%s__ah->len);\n", arrname, node->name);
             pad(out, indent);
             fprintf(out, "{ _ltng_ah *__ah = _ltng_ah_unbox(%s); if (__ah) { _ltng_arr_copy(__ah->d, &%s, &%s__ah->len, &%s__ah->cap, __ah->len); } }\n",
                 node->value, arrname, node->name, node->name);
@@ -1281,10 +1278,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
         if (!node->is_expr) {
             /* Reassign array literal: clear existing elements and push new ones */
             pad(out, indent);
-            fprintf(out, "for (int _i = 0; _i < %s__ah->len; _i++) { if (%s[_i]) free(%s[_i]); %s[_i] = NULL; }\n",
-                node->name, arrname, arrname, arrname);
-            pad(out, indent);
-            fprintf(out, "%s__ah->len = 0;\n", node->name);
+            fprintf(out, "_ltng_arr_clear(%s, &%s__ah->len);\n", arrname, node->name);
             const char *val = node->value;
             int elem_idx = 0;
             while (*val && elem_idx < node->array_elem_count) {
@@ -3237,6 +3231,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static void _ltng_arr_copy(char **sd,char ***dd,int *dl,int *dc,int sl){ _ltng_arr_ensure(dd,dl,dc,sl); for(int i=sl;i<*dl;i++){ if((*dd)[i]){ _ltng_elem_release((*dd)[i]); free((*dd)[i]); (*dd)[i]=NULL; } } for(int i=0;i<sl;i++){ if((*dd)[i]){ _ltng_elem_release((*dd)[i]); free((*dd)[i]); } (*dd)[i]=sd[i]?_ltng_elem_dup_retain(sd[i]):_ltng_arr_strdup(\"\"); } *dl=sl; }\n");
     fprintf(out, "static void _ltng_arr_slice(char **sd,int sl,int start,int end,char ***dd,int *dl,int *dc){ if(start==0||end==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(start>0) start=start-1; else if(start<0) start=sl+start; if(end>0) end=end-1; else if(end<0) end=sl+end; if(start<0) start=0; if(end<0) end=0; if(end>sl) end=sl; if(start>sl) start=sl; if(start>end) start=end; int n=end-start; _ltng_arr_ensure(dd,dl,dc,n); for(int i=0;i<*dl;i++){ if((*dd)[i]){ _ltng_elem_release((*dd)[i]); free((*dd)[i]); (*dd)[i]=NULL; } } *dl=0; for(int i=0;i<n;i++){ _ltng_arr_ensure(dd,dl,dc,*dl+1); (*dd)[*dl]=_ltng_elem_dup_retain(sd[start+i]?sd[start+i]:\"\"); (*dl)++; } }\n");
     fprintf(out, "static void _ltng_arr_free(char **d,int len){ if(!d) return; for(int i=0;i<len;i++){ if(d[i]){ _ltng_elem_release(d[i]); free(d[i]); } } free(d); }\n");
+    fprintf(out, "static void _ltng_arr_clear(char **d,int *len){ if(!d||!len) return; for(int i=0;i<*len;i++){ if(d[i]){ _ltng_elem_release(d[i]); free(d[i]); d[i]=NULL; } } *len=0; }\n");
     fprintf(out, "static int _ltng_idx2(int i0, int i1, int d1) { return i0 * d1 + i1; }\n");
     fprintf(out, "static int _ltng_idx3(int i0, int i1, int i2, int d1, int d2) { return (i0 * d1 + i1) * d2 + i2; }\n");
     fprintf(out, "static char *_ltng_retbuf(void){ return _ltng_arena_dsnew(\"\"); }\n");
