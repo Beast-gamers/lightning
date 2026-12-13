@@ -1202,7 +1202,7 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
             fprintf(out, "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
         } else if (node->var_type == TYPE_ARRAY) {
             pad(out, indent);
-            fprintf(out, "{ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ for(int __wi=0;__wi<__ah->len;__wi++){ if(__wi) printf(\", \"); printf(\"%%s\", __ah->d[__wi]?__ah->d[__wi]:\"\"); } _ltng_ah_free(__ah); } printf(\"\\n\"); }\n", node->value);
+            fprintf(out, "{ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ for(int __wi=0;__wi<__ah->len;__wi++){ if(__wi) printf(\", \"); printf(\"%%s\", _ltng_arr_get(__ah->d,__ah->len,__wi)); } _ltng_ah_free(__ah); } printf(\"\\n\"); }\n", node->value);
         } else {
             pad(out, indent);
             fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\\n\"); } else { printf(\"%%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
@@ -1215,8 +1215,8 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
             for (int i = 0; i < table->count; i++) {
                 if (strcmp(table->vars[i].name, node->name) == 0 && table->vars[i].type == TYPE_ARRAY) {
                     pad(out, indent);
-                    fprintf(out, "{ for (int __wi = 0; __wi < %s__ah->len; __wi++) { if (__wi) printf(\", \"); printf(\"%%s\", %s__ah->d[__wi]); } printf(\"\\n\"); }\n",
-                        node->name, node->name);
+                    fprintf(out, "{ for (int __wi = 0; __wi < %s__ah->len; __wi++) { if (__wi) printf(\", \"); printf(\"%%s\", _ltng_arr_get(%s__ah->d,%s__ah->len,__wi)); } printf(\"\\n\"); }\n",
+                        node->name, node->name, node->name);
                     return;
                 }
             }
@@ -1748,8 +1748,8 @@ static void codegen_for(FILE *out, ASTNode *node, SymbolTable *table, int indent
         pad(out, indent + 1);
         fprintf(out, "for (int __fe_i%d = 0; __fe_i%d < %s__ah->len; __fe_i%d++, _ltng_at_reset_frame(), _ltng_roots_reset_frame()) {\n", id, id, start, id);
         pad(out, indent + 2);
-        fprintf(out, "_ltng_ds_set(&%s, %s__ah->d[__fe_i%d] ? %s__ah->d[__fe_i%d] : \"\");\n",
-            var, start, id, start, id);
+        fprintf(out, "_ltng_ds_set(&%s, _ltng_arr_get(%s__ah->d, %s__ah->len, __fe_i%d));\n",
+            var, start, start, id);
         if (node->body) emit_block(out, node->body, table, indent + 2);
         pad(out, indent + 1);
         fprintf(out, "}\n");
