@@ -2314,14 +2314,17 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                     fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                         arrname, node->name, node->name);
                 } else if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
-                    node->value, arrname, node->name, node->name);
+                fprintf(out, "_ltng_arr_pushv(&%s, &%s__ah->len, &%s__ah->cap, _ltng_v_bool((%s) ? 1 : 0));\n",
+                    arrname, node->name, node->name, node->value);
             } else if (node->var_type == TYPE_INT) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
-                    node->value, arrname, node->name, node->name);
-            } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
-                fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
-                    node->value, arrname, node->name, node->name);
+                fprintf(out, "_ltng_arr_pushv(&%s, &%s__ah->len, &%s__ah->cap, _ltng_v_int((long long)(%s)));\n",
+                    arrname, node->name, node->name, node->value);
+            } else if (node->var_type == TYPE_FLOAT) {
+                fprintf(out, "_ltng_arr_pushv(&%s, &%s__ah->len, &%s__ah->cap, _ltng_v_float((double)(%s)));\n",
+                    arrname, node->name, node->name, node->value);
+            } else if (node->var_type == TYPE_NUM) {
+                fprintf(out, "_ltng_arr_pushv(&%s, &%s__ah->len, &%s__ah->cap, _ltng_v_num((double)(%s)));\n",
+                    arrname, node->name, node->name, node->value);
             } else {
                 fprintf(out, "{ char *__apv = _ltng_arena_dsfmt(\"%%s\", %s); _ltng_arr_push(&%s, &%s__ah->len, &%s__ah->cap, __apv); }\n",
                     node->value, arrname, node->name, node->name);
