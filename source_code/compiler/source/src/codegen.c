@@ -2349,14 +2349,17 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             pad(out, indent);
             if (node->is_expr) {
                 if (node->var_type == TYPE_INT) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
-                        node->array_index, node->value, arrname, node->name, node->name);
-                } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
-                        node->array_index, node->value, arrname, node->name, node->name);
+                    fprintf(out, "{ int __aidx = %s; _ltng_arr_setv(%s, &%s__ah->len, &%s__ah->cap, __aidx, _ltng_v_int((long long)(%s))); }\n",
+                        node->array_index, arrname, node->name, node->name, node->value);
+                } else if (node->var_type == TYPE_FLOAT) {
+                    fprintf(out, "{ int __aidx = %s; _ltng_arr_setv(%s, &%s__ah->len, &%s__ah->cap, __aidx, _ltng_v_float((double)(%s))); }\n",
+                        node->array_index, arrname, node->name, node->name, node->value);
+                } else if (node->var_type == TYPE_NUM) {
+                    fprintf(out, "{ int __aidx = %s; _ltng_arr_setv(%s, &%s__ah->len, &%s__ah->cap, __aidx, _ltng_v_num((double)(%s))); }\n",
+                        node->array_index, arrname, node->name, node->name, node->value);
                 } else if (node->var_type == TYPE_BOOL) {
-                    fprintf(out, "{ int __aidx = %s; char *__asv = _ltng_arena_dsfmt(\"%%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_set(%s, &%s__ah->len, &%s__ah->cap, __aidx, __asv); }\n",
-                        node->array_index, node->value, arrname, node->name, node->name);
+                    fprintf(out, "{ int __aidx = %s; _ltng_arr_setv(%s, &%s__ah->len, &%s__ah->cap, __aidx, _ltng_v_bool((%s) ? 1 : 0)); }\n",
+                        node->array_index, arrname, node->name, node->name, node->value);
                 } else {
                     ObjSchema *_osc = (node->value && node->value[0]) ? obj_lookup(node->value) : NULL;
                     if (_osc && (node->var_type == TYPE_OBJECT || node->var_type == TYPE_STRING)) {
