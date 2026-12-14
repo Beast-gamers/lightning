@@ -2410,20 +2410,23 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
             /* arr.insert(i, x) statement: node->name = arr cname,
                node->value = index expr, node->array_index = element expr. */
-            const char *fmt;
-            const char *cast;
-            if (node->var_type == TYPE_INT) { fmt = "%lld"; cast = "(long long)("; }
-            else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) { fmt = "%g"; cast = "(double)("; }
-            else if (node->var_type == TYPE_BOOL) { fmt = "%s"; cast = ""; }
-            else { fmt = "%s"; cast = ""; }
             pad(out, indent);
-            if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", (%s) ? \"true\" : \"false\"); _ltng_arr_insert(&%s, &%s__ah->len, &%s__ah->cap, __ii, __aiv); }\n",
-                    node->value, fmt, node->array_index, arrname, node->name, node->name);
-            } else
-            fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%s\", %s%s%s); _ltng_arr_insert(&%s, &%s__ah->len, &%s__ah->cap, __ii, __aiv); }\n",
-                node->value, fmt, cast, node->array_index, cast[0] ? ")" : "",
-                arrname, node->name, node->name);
+            if (node->var_type == TYPE_INT) {
+                fprintf(out, "{ int __ii = (int)(%s); _ltng_arr_insertv(&%s, &%s__ah->len, &%s__ah->cap, __ii, _ltng_v_int((long long)(%s))); }\n",
+                    node->value, arrname, node->name, node->name, node->array_index);
+            } else if (node->var_type == TYPE_FLOAT) {
+                fprintf(out, "{ int __ii = (int)(%s); _ltng_arr_insertv(&%s, &%s__ah->len, &%s__ah->cap, __ii, _ltng_v_float((double)(%s))); }\n",
+                    node->value, arrname, node->name, node->name, node->array_index);
+            } else if (node->var_type == TYPE_NUM) {
+                fprintf(out, "{ int __ii = (int)(%s); _ltng_arr_insertv(&%s, &%s__ah->len, &%s__ah->cap, __ii, _ltng_v_num((double)(%s))); }\n",
+                    node->value, arrname, node->name, node->name, node->array_index);
+            } else if (node->var_type == TYPE_BOOL) {
+                fprintf(out, "{ int __ii = (int)(%s); _ltng_arr_insertv(&%s, &%s__ah->len, &%s__ah->cap, __ii, _ltng_v_bool((%s) ? 1 : 0)); }\n",
+                    node->value, arrname, node->name, node->name, node->array_index);
+            } else {
+                fprintf(out, "{ int __ii = (int)(%s); char *__aiv = _ltng_arena_dsfmt(\"%%s\", %s); _ltng_arr_insert(&%s, &%s__ah->len, &%s__ah->cap, __ii, __aiv); }\n",
+                    node->value, node->array_index, arrname, node->name, node->name);
+            }
             free(arrname);
             break;
         }
@@ -3231,6 +3234,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static char *_ltng_arr_pop(LtngValue *d,int *len){ if(*len<=0){ return _ltng_arena_push(_ltng_ds_new(\"\")); } (*len)--; LtngValue v=d[*len]; d[*len]=_ltng_v_null(); char *s=_ltng_ds_new(_ltng_v_cstr(v)); _ltng_arr_release_v(v); return _ltng_arena_push(s); }\n");
     fprintf(out, "static char *_ltng_arr_pop_index(LtngValue *d,int *len,int idx){ /* idx is 1-based positive, negative from end, 0 invalid */ if(idx==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(idx>0) idx=idx-1; else if(idx<0) idx=*len+idx; if(idx<0||idx>=*len){ return _ltng_arena_push(_ltng_ds_new(\"\")); } char *s=_ltng_ds_new(_ltng_v_cstr(d[idx])); _ltng_arr_release_v(d[idx]); for(int j=idx;j<*len-1;j++) d[j]=d[j+1]; d[*len-1]=_ltng_v_null(); (*len)--; return _ltng_arena_push(s); }\n");
     fprintf(out, "static void _ltng_arr_insert(LtngValue **d,int *len,int *cap,int idx,const char *v){ /* idx 1-based */ if(idx==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(idx>0) idx=idx-1; else if(idx<0) idx=*len+idx; if(idx<0) idx=0; if(idx>*len) idx=*len; _ltng_arr_ensure(d,len,cap,*len+1); for(int j=*len;j>idx;j--) (*d)[j]=(*d)[j-1]; (*d)[idx]=_ltng_v_from_cstr_dyn(v?v:\"\"); _ltng_arr_retain_v((*d)[idx]); (*len)++; }\n");
+    fprintf(out, "static __attribute__((unused)) void _ltng_arr_insertv(LtngValue **d,int *len,int *cap,int idx,LtngValue v){ /* idx 1-based */ if(idx==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(idx>0) idx=idx-1; else if(idx<0) idx=*len+idx; if(idx<0) idx=0; if(idx>*len) idx=*len; _ltng_arr_ensure(d,len,cap,*len+1); for(int j=*len;j>idx;j--) (*d)[j]=(*d)[j-1]; (*d)[idx]=v; _ltng_arr_retain_v((*d)[idx]); (*len)++; }\n");
     fprintf(out, "static char *_ltng_arr_remove(LtngValue *d,int *len,int idx){ /* idx is 1-based positive, negative from end, 0 invalid */ if(idx==0) _ltng_throw_value(\"Error\",\"Array index 0 is invalid (1-based indexing)\",0,0); if(idx>0) idx=idx-1; else if(idx<0) idx=*len+idx; if(idx<0||idx>=*len) return _ltng_arena_push(_ltng_ds_new(\"\")); char *s=_ltng_ds_new(_ltng_v_cstr(d[idx])); _ltng_arr_release_v(d[idx]); for(int j=idx;j<*len-1;j++) d[j]=d[j+1]; d[*len-1]=_ltng_v_null(); (*len)--; return _ltng_arena_push(s); }\n");
     fprintf(out, "static int _ltng_arr_contains(LtngValue *d,int len,const char *v){ for(int i=0;i<len;i++){ const char *s=_ltng_v_cstr(d[i]); if(s&&strcmp(s,v)==0) return 1; } return 0; }\n");
     fprintf(out, "static int _ltng_arr_indexof(LtngValue *d,int len,const char *v){ for(int i=0;i<len;i++){ const char *s=_ltng_v_cstr(d[i]); if(s&&strcmp(s,v)==0) return i+1; } return 0; }\n");
