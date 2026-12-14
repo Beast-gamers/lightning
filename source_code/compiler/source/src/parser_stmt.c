@@ -702,7 +702,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                 if (_wct == TYPE_ARRAY) {
                     char *_fmt = (char*)malloc(256); if(_fmt) _fmt[0]=0;
                     SNPRINTF_FULL(_fmt, (int){0},
-                        "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,__ah->d[_i]?__ah->d[_i]:\"\"); } _ltng_ah_free(__ah); } _ltng_arena_push(__r); })",
+                        "({ _ltng_ah *__ah=_ltng_ah_unbox(%s); char *__r=_ltng_ds_new(\"\"); if(__ah){ for(int _i=0;_i<__ah->len;_i++){ if(_i) _ltng_ds_append(&__r,\", \"); _ltng_ds_append(&__r,_ltng_v_cstr(__ah->d[_i])); } _ltng_ah_free(__ah); } _ltng_arena_push(__r); })",
                         cexpr);
                     SNPRINTF_FULL(cexpr, (int){0}, "%s", _fmt);
                 }
@@ -1262,14 +1262,14 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
             int restn = 0;
             for (ASTNode *a = call->rest_args; a; a = a->next) restn++;
             STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                "({ int __rn = 0; int __rc = 0; char **__rv = _ltng_arr_new(%d);",
+                "({ int __rn = 0; int __rc = %d; char **__rv = (char**)malloc(sizeof(char*) * (size_t)(__rc > 0 ? __rc : 1));",
                 restn > 0 ? restn : 1);
             for (ASTNode *a = call->rest_args; a; a = a->next) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
                     " { char *__av = _ltng_ds_fmt(\"%%s\", _ltng_v_cstr(");
                 append_arg_expr(cexpr, &cpos, cexpr_cap, a, 0);
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    ")); _ltng_arr_push(&__rv, &__rn, &__rc, __av); free(__av); }");
+                    ")); if(__rn>=__rc){ __rc=__rc*2; __rv=(char**)realloc(__rv,sizeof(char*)*(size_t)__rc); } __rv[__rn++] = __av; }");
             }
             if (_ret_arr)
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
@@ -1284,10 +1284,10 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap) {
             }
             if (_ret_arr)
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    ", __rn, (const char**)__rv))); _ltng_arr_free(__rv, __rn); __rr; })");
+                    ", __rn, (const char**)__rv))); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })");
             else
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
-                    ", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })");
+                    ", __rn, (const char**)__rv)); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })");
         } else {
             int _ret_arr = _ltng_call_returns_array(call->name);
             if (_ret_arr)
@@ -1376,7 +1376,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                 static int _ahc_id = 0; int aid = _ahc_id++;
                 char *prefix = (char*)malloc(16384); int prefix_cap = 16384; if(!prefix){SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "");chained=1;continue;} prefix[0]=0; int pp = 0;
                 STMT_APPEND(prefix,prefix_cap,pp,
-                    "char *__ahsrc%d=_ltng_ds_new(%s); _ltng_ah *__ah%d=_ltng_ah_unpack(__ahsrc%d); char **__td%d=NULL; int __tl%d=0,__tc%d=0; if(__ah%d){ _ltng_arr_copy(__ah%d->d,&__td%d,&__tl%d,&__tc%d,__ah%d->len); } ",
+                    "char *__ahsrc%d=_ltng_ds_new(%s); _ltng_ah *__ah%d=_ltng_ah_unpack(__ahsrc%d); LtngValue *__td%d=NULL; int __tl%d=0,__tc%d=0; if(__ah%d){ _ltng_arr_copy(__ah%d->d,&__td%d,&__tl%d,&__tc%d,__ah%d->len); } ",
                     aid,*cexpr,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid,aid);
                 char *final_expr = (char*)malloc(4096); if(!final_expr){SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "\"\"");chained=1;continue;} strcpy(final_expr,"\"\""); int chain_err=0; int has_scalar=0; int step=0; int result_is_array=0;
                 Token cm = mname; int has_chain=1;
@@ -1399,7 +1399,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                             char *_ix=(char*)malloc(256); int _ix_cap256 = 256; if(_ix)_ix[0]=0;
                             collect_expression(lexer,table,&_ix,&_ix_cap256,1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
-                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(_ltng_v_cstr(__td%d[__i])):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
                             SNPRINTF_FULL(final_expr, (int){0},"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
@@ -1411,13 +1411,13 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         if(lexer_peek(lexer).type!=TOKEN_COMMA){chain_err=1;break;} lexer_next(lexer);
                         collect_expression(lexer,table,&s1, &s1_cap256,1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
-                        STMT_APPEND(prefix,prefix_cap,pp,"{ char **__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td%d,__tl%d,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); __td%d=__ns; __tl%d=__nl; __tc%d=__nc; } ",aid,aid,s0,s1,aid,aid,aid,aid,aid,aid,aid);
+                        STMT_APPEND(prefix,prefix_cap,pp,"{ LtngValue *__ns=NULL; int __nl=0,__nc=0; _ltng_arr_slice(__td%d,__tl%d,(int)(%s),(int)(%s),&__ns,&__nl,&__nc); for(int _i=0;_i<__tl%d;_i++){_ltng_arr_release_v(__td%d[_i]); if(0)(void)__td%d[_i].tag;} free(__td%d); __td%d=__ns; __tl%d=__nl; __tc%d=__nc; } ",aid,aid,s0,s1,aid,aid,aid,aid,aid,aid,aid);
                         if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                             lexer_next(lexer);
                             char *_ix=(char*)malloc(256); int _ix_cap256 = 256; if(_ix)_ix[0]=0;
                             collect_expression(lexer,table,&_ix,&_ix_cap256,1,0,NULL,NULL,NULL,NULL);
                             if(lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
-                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(__td%d[__i]?__td%d[__i]:\"\"):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid,aid);
+                            SNPRINTF_FULL(final_expr, (int){0},"({ int __i=(int)(%s); if(__i>0)__i--; else if(__i<0)__i=__tl%d+__i; (__i>=0&&__i<__tl%d)?_ltng_ds_new(_ltng_v_cstr(__td%d[__i])):_ltng_ds_new(\"\"); })",_ix,aid,aid,aid);
                             free(_ix); has_scalar=1;
                         } else {
                             SNPRINTF_FULL(final_expr, (int){0},"_ltng_ah_pack(__td%d,__tl%d,__tc%d)",aid,aid,aid);
@@ -1429,7 +1429,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__v%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_push(&__td%d,&__tl%d,&__tc%d,__v%d_%d); free(__v%d_%d); ",aid,step,fmt,cast,ae,aid,aid,aid,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%s\",__td%d[__tl%d-1]?__td%d[__tl%d-1]:\"\"); })",aid,aid,aid,aid);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ _ltng_retbuf_fmt(\"%%s\",_ltng_v_cstr(__td%d[__tl%d-1])); })",aid,aid);
                     } else if (strcmp(cm.value,"pop")==0) {
                         if(lexer_peek(lexer).type==TOKEN_RPAREN){ lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop(__td%d,&__tl%d); ",aid,step,aid,aid); SNPRINTF_FULL(final_expr, (int){0},"__pv%d_%d",aid,step); }
                         else { char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,0,NULL,NULL,NULL,NULL); if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer); STMT_APPEND(prefix,prefix_cap,pp,"char *__pv%d_%d=_ltng_arr_pop_index(__td%d,&__tl%d,(int)(%s)); ",aid,step,aid,aid,ie); SNPRINTF_FULL(final_expr, (int){0},"__pv%d_%d",aid,step); }
@@ -1441,7 +1441,7 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                         const char *fmt=(at==TYPE_INT)?"%lld":(at==TYPE_FLOAT||at==TYPE_NUM)?"%g":"%s";
                         const char *cast=(at==TYPE_INT)?"(long long)":(at==TYPE_FLOAT||at==TYPE_NUM)?"(double)":"";
                         STMT_APPEND(prefix,prefix_cap,pp,"char *__iv%d_%d = _ltng_ds_fmt(\"%s\",%s(%s)); _ltng_arr_insert(&__td%d,&__tl%d,&__tc%d,(int)(%s),__iv%d_%d); free(__iv%d_%d); ",aid,step,fmt,cast,ae,aid,aid,aid,ie,aid,step,aid,step);
-                        SNPRINTF_FULL(final_expr, (int){0},"({ int __ii=(int)(%s); if(__ii<0)__ii=__tl%d+__ii; if(__ii<0)__ii=0; if(__ii>__tl%d)__ii=__tl%d; _ltng_retbuf_fmt(\"%%s\",__td%d[__ii]?__td%d[__ii]:\"\"); })",ie,aid,aid,aid,aid,aid);
+                        SNPRINTF_FULL(final_expr, (int){0},"({ int __ii=(int)(%s); if(__ii<0)__ii=__tl%d+__ii; if(__ii<0)__ii=0; if(__ii>__tl%d)__ii=__tl%d; _ltng_retbuf_fmt(\"%%s\",_ltng_v_cstr(__td%d[__ii])); })",ie,aid,aid,aid,aid);
                     } else if (strcmp(cm.value,"remove")==0) {
                         char *ie = (char*)malloc(256); int ie_cap256 = 256; if(ie) ie[0]=0; collect_expression(lexer,table,&ie, &ie_cap256,1,0,NULL,NULL,NULL,NULL);
                         if(lexer_peek(lexer).type!=TOKEN_RPAREN){chain_err=1;break;} lexer_next(lexer);
@@ -1477,8 +1477,8 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                 else {
                     int _fres_ap = (strstr(final_expr, "_ltng_ah_pack(") == NULL && strstr(final_expr, "_ltng_arena_push(") == NULL);
                     char *buf = _ltng_cfmt(_fres_ap
-                        ? "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); _ltng_arena_push_once(__fres%d); })"
-                        : "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){if(__td%d[_i])free(__td%d[_i]);} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); __fres%d; })",
+                        ? "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){_ltng_arr_release_v(__td%d[_i]); if(0)(void)__td%d[_i].tag;} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); _ltng_arena_push_once(__fres%d); })"
+                        : "({ %schar *__fres%d=(char*)(%s); for(int _i=0;_i<__tl%d;_i++){_ltng_arr_release_v(__td%d[_i]); if(0)(void)__td%d[_i].tag;} free(__td%d); _ltng_ah_free(__ah%d); free(__ahsrc%d); __fres%d; })",
                         prefix,aid,final_expr,aid,aid,aid,aid,aid,aid,aid);
                     if(buf){ SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", buf); free(buf); }
                     else SNPRINTF_FULL(*cexpr, *cexpr_cap, "%s", "");
@@ -4217,7 +4217,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         if (rtype==TYPE_INT||rtype==TYPE_BOOL) OFAS("char *__v=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); ", rhs);
                         else if (rtype==TYPE_FLOAT || rtype==TYPE_NUM) OFAS("char *__v=_ltng_ds_fmt(\"%%g\",(double)(%s)); ", rhs);
                         else OFAS("char *__v=_ltng_ds_new(%s); ", rhs);
-                        OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++) __ah->d[__j]=_ltng_ds_new(\"\"); __ah->len=__idx+1; } _ltng_arr_set_elem(__ah->d,__idx,__v); free(__v); } } \"\"; })");
+                        OFAS("if(__idx>=__ah->len){ _ltng_arr_ensure(&__ah->d,&__ah->len,&__ah->cap,__idx+1); for(int __j=__ah->len;__j<__idx;__j++){ __ah->d[__j]=_ltng_v_from_cstr_dyn(\"\"); _ltng_arr_retain_v(__ah->d[__j]); } __ah->len=__idx+1; } _ltng_arr_set_elem_s(__ah->d,__idx,__v); free(__v); } } \"\"; })");
                         #undef OFAS
                         ASTNode *sn = create_node(NODE_CALL, "", ce); sn->is_expr=1; emit(sn);
                         for(int i=0;i<ic;i++) free(iexprs[i]);
@@ -8786,7 +8786,13 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx = __i%d", _d);
                         }
                         STMT_APPEND(_idx_code, _idx_code_cap, _ipos, "; __idx; })");
-                        char *_setc = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __aidx = %s; if(__aidx>=0 && __aidx<__ah->len) _ltng_arr_set_elem(__ah->d,__aidx,%s); } 0; })", _fv, _idx_code ? _idx_code : "0", _tmpc);
+                        char *_setc;
+                        if (et == TYPE_INT || et == TYPE_BOOL)
+                            _setc = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __aidx = %s; if(__aidx>=0 && __aidx<__ah->len){ char *__sv=_ltng_ds_fmt(\"%%lld\",(long long)(%s)); _ltng_arr_set_elem_s(__ah->d,__aidx,__sv); free(__sv);} } 0; })", _fv, _idx_code ? _idx_code : "0", _tmpc);
+                        else if (et == TYPE_FLOAT || et == TYPE_NUM)
+                            _setc = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __aidx = %s; if(__aidx>=0 && __aidx<__ah->len){ char *__sv=_ltng_ds_fmt(\"%%g\",(double)(%s)); _ltng_arr_set_elem_s(__ah->d,__aidx,__sv); free(__sv);} } 0; })", _fv, _idx_code ? _idx_code : "0", _tmpc);
+                        else
+                            _setc = _ltng_cfmt("({ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ int __aidx = %s; if(__aidx>=0 && __aidx<__ah->len) _ltng_arr_set_elem_s(__ah->d,__aidx,(%s)?(%s):\"\"); } 0; })", _fv, _idx_code ? _idx_code : "0", _tmpc, _tmpc);
                         ASTNode *sn = create_node(NODE_CALL, "", _setc ? _setc : "");
                         sn->is_expr = 1; emit(sn);
                         free(_setc); free(_idx_code); free(_fv); free(_objrm);
