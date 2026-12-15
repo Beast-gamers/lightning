@@ -115,7 +115,7 @@ let dv = deep[1][1][1][1]
 write(dv)
 
 # typeof inside string interpolation uses array/call result typing
-function id(x) { return x }
+function id(v) { return v }
 write("{(typeof(ai[1]))}")
 let it = "{(typeof(af[1]))}"
 write(it)

@@ -2466,6 +2466,16 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         }
         return;
     }
+    if (table->parent != NULL && ltng_global_let_name_exists(mangled)) {
+        error_state_add(parser_errors, name.line, name.col,
+            "Cannot redeclare global variable in local scope");
+        while (lexer->current < lexer->count) {
+            Token _t = lexer_peek(lexer);
+            if (_t.type == TOKEN_NEWLINE || _t.type == TOKEN_EOF || _t.type == TOKEN_RBRACE) break;
+            lexer_next(lexer);
+        }
+        return;
+    }
     if (symbol_table_is_const(root, mangled)) {
         error_state_add(parser_errors, name.line, name.col,
             "Cannot redefine const");
@@ -2473,6 +2483,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
         return;
     }
     ltng_register_decl_name(mangled);
+    if (table->parent == NULL) ltng_register_global_let_name(mangled);
 
     /* Check for bare 'let x' (no assignment) - creates a null variable */
     if (lexer_peek(lexer).type == TOKEN_NEWLINE ||
@@ -3282,6 +3293,12 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
     SymbolTable *root = table;
     while (root->parent) root = root->parent;
 
+    if (table->parent != NULL && ltng_global_let_name_exists(mangled)) {
+        error_state_add(parser_errors, name.line, name.col,
+            "Cannot redeclare global variable in local scope");
+        skip_to_newline(lexer);
+        return;
+    }
     if (ltng_decl_name_exists(mangled) || symbol_table_has(table, mangled) || symbol_table_has(root, mangled)) {
         error_state_add(parser_errors, name.line, name.col,
             "Variable already declared in this scope");
@@ -6392,11 +6409,15 @@ ASTNode *parse_try(Lexer *lexer, SymbolTable *table) {
 
         if (has_var) {
             char *mangled = mangle_name_alloc(catch_var_src);
-            symbol_table_add_in_ex(catch_scope, mangled, TYPE_OBJECT, 1);
-            const char *cname = symbol_table_get_cname(catch_scope, mangled);
-            { free(cn->name); cn->name = ltng_strdup(cname); }
-            { free(cn->for_var); cn->for_var = ltng_strdup(catch_var_src); }
-            build_catch_schema(cname);
+            if (ltng_global_let_name_exists(mangled)) {
+                error_state_add(parser_errors, cn->line, cn->col, "Cannot redeclare global variable in local scope");
+            } else {
+                symbol_table_add_in_ex(catch_scope, mangled, TYPE_OBJECT, 1);
+                const char *cname = symbol_table_get_cname(catch_scope, mangled);
+                { free(cn->name); cn->name = ltng_strdup(cname); }
+                { free(cn->for_var); cn->for_var = ltng_strdup(catch_var_src); }
+                build_catch_schema(cname);
+            }
         }
         free(catch_var_src);
 
@@ -8408,6 +8429,13 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
                 variadic = 1;
                 { free(variadic_name); variadic_name = ltng_strdup(rn.value); }
                 char *rm = mangle_name_alloc(rn.value);
+                if (ltng_global_let_name_exists(rm)) {
+                    error_state_add(parser_errors, rn.line, rn.col, "Cannot redeclare global variable in local scope");
+                    free(rm);
+                    /* skip rest of params; leave ')' for normal handling */
+                    while (lexer_peek(lexer).type != TOKEN_RPAREN && lexer_peek(lexer).type != TOKEN_EOF && lexer_peek(lexer).type != TOKEN_NEWLINE) lexer_next(lexer);
+                    goto _func_params_done;
+                }
                 symbol_table_add_param(func_scope, rm, TYPE_ARRAY);
                 int zero_dim = 0;
                 symbol_table_set_array_dims(func_scope, rm, 1, &zero_dim);
@@ -8432,6 +8460,12 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
                 return NULL;
             }
             char *pm = mangle_name_alloc(p.value);
+            if (ltng_global_let_name_exists(pm)) {
+                error_state_add(parser_errors, p.line, p.col, "Cannot redeclare global variable in local scope");
+                free(pm);
+                while (lexer_peek(lexer).type != TOKEN_RPAREN && lexer_peek(lexer).type != TOKEN_EOF && lexer_peek(lexer).type != TOKEN_NEWLINE) lexer_next(lexer);
+                goto _func_params_done;
+            }
             symbol_table_add_param(func_scope, pm, TYPE_NUM);
             ASTNode *pn = create_node(NODE_PARAM, pm, "");
             pn->var_type = TYPE_NUM;
@@ -8453,6 +8487,7 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
             break;
         }
     }
+_func_params_done:
     /* update metadata on the signature/registration and local binding */
     {
         FuncInfo *fi = sig;

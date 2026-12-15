@@ -2,11 +2,11 @@ let e = "outer"
 try {
     try {
         throw error("Inner", "in")
-    } catch (e) {
-        write(e.type + "/" + e.message)
+    } catch (err) {
+        write(err.type + "/" + err.message)
     }
     throw error("Outer", "out")
-} catch (e) {
-    write(e.type + "/" + e.message)
+} catch (err) {
+    write(err.type + "/" + err.message)
 }
 write(e)
