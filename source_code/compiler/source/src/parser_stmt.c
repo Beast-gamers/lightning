@@ -9701,7 +9701,7 @@ VarType parse_expression_from_string(const char *expr, SymbolTable *table,
         parser_errors = saved;
         free(tmp_lexer);
         free(tmp_errors.filename);
-        if ((int)strlen(*out) < cap - 1) { if (out_cap) *out_cap = cap; free(buf); return result; }
+        if ((int)strlen(*out) < cap) { if (out_cap) *out_cap = cap; free(buf); return result; }
         cap *= 2;
         char *nb = (char*)realloc(*out, cap);
         if (!nb) { free(buf); return result; }

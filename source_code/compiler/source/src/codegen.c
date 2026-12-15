@@ -334,6 +334,28 @@ static int is_simple_var_or_keyword(const char *name, SymbolTable *table) {
     return 0;
 }
 
+static const char *ltng_interp_end(const char *p) {
+    int depth = 0;
+    int in_str = 0;
+    char q = 0;
+    for (const char *s = p; *s; s++) {
+        char c = *s;
+        if (in_str) {
+            if (c == '\\' && s[1]) { s++; continue; }
+            if (c == q) in_str = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
+        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
+        if (c == ')' || c == ']' || c == '}') {
+            if (depth == 0 && c == ')' && s[1] == '}') return s;
+            if (depth > 0) depth--;
+            continue;
+        }
+    }
+    return NULL;
+}
+
 static void codegen_assign_interpolated(FILE *out, const char *varname, const char *str, int indent) {
     pad(out, indent);
     fprintf(out, "_ltng_ds_setfmt(&%s, \"", varname);
@@ -347,16 +369,12 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                 p++;
             }
             if (*p == '>') p++;
-        } else if (*p == '$' && p[1] == '[') {
+        } else if (*p == '{' && p[1] == '(') {
             p += 2;
             const char *start = p;
-            int ibd = 0;
-            while (*p) {
-                if (*p == '[') ibd++;
-                else if (*p == ']') { if (ibd == 0) break; ibd--; }
-                p++;
-            }
-            if (*p == ']') {
+            const char *end = ltng_interp_end(p);
+            if (end) {
+                p = end;
                 int len = (int)(p - start);
                 char *vname = (char*)malloc((size_t)len + 1);
                 if (!vname) { p++; continue; }
@@ -383,9 +401,9 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                 }
                 free(vname);
                 arg_count++;
-                p++;
+                p += 2;
             } else {
-                write_c_string(out, "$[");
+                write_c_string(out, "{(");
             }
         } else if (*p == '%') {
             fprintf(out, "%%%%");
@@ -403,16 +421,12 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                 p++;
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
-            } else if (*p == '$' && p[1] == '[') {
+            } else if (*p == '{' && p[1] == '(') {
                 p += 2;
                 const char *start = p;
-                int ibd = 0;
-                while (*p) {
-                    if (*p == '[') ibd++;
-                    else if (*p == ']') { if (ibd == 0) break; ibd--; }
-                    p++;
-                }
-                if (*p == ']') {
+                const char *end = ltng_interp_end(p);
+                if (end) {
+                    p = end;
                     int len = (int)(p - start);
                     char *vname = (char*)malloc((size_t)len + 1);
                     if (!vname) { p++; continue; }
@@ -449,7 +463,7 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                     }
                     free(vname);
                     arg_count++;
-                    p++;
+                    p += 2;
                 }
             } else {
                 p++;
@@ -472,16 +486,12 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                 p++;
             }
             if (*p == '>') p++;
-        } else if (*p == '$' && p[1] == '[') {
+        } else if (*p == '{' && p[1] == '(') {
             p += 2;
             const char *start = p;
-            int ibd = 0;
-            while (*p) {
-                if (*p == '[') ibd++;
-                else if (*p == ']') { if (ibd == 0) break; ibd--; }
-                p++;
-            }
-            if (*p == ']') {
+            const char *end = ltng_interp_end(p);
+            if (end) {
+                p = end;
                 int len = (int)(p - start);
                 char *vname = (char*)malloc((size_t)len + 1);
                 if (!vname) { p++; continue; }
@@ -508,9 +518,9 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                 }
                 free(vname);
                 arg_count++;
-                p++;
+                p += 2;
             } else {
-                write_c_string(out, "$[");
+                write_c_string(out, "{(");
             }
         } else if (*p == '%') {
             fprintf(out, "%%%%");
@@ -528,16 +538,12 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                 p++;
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
-            } else if (*p == '$' && p[1] == '[') {
+            } else if (*p == '{' && p[1] == '(') {
                 p += 2;
                 const char *start = p;
-                int ibd = 0;
-                while (*p) {
-                    if (*p == '[') ibd++;
-                    else if (*p == ']') { if (ibd == 0) break; ibd--; }
-                    p++;
-                }
-                if (*p == ']') {
+                const char *end = ltng_interp_end(p);
+                if (end) {
+                    p = end;
                     int len = (int)(p - start);
                     char *vname = (char*)malloc((size_t)len + 1);
                     if (!vname) { p++; continue; }
@@ -574,7 +580,7 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                     }
                     free(vname);
                     arg_count++;
-                    p++;
+                    p += 2;
                 }
             } else {
                 p++;
@@ -586,7 +592,7 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
 
 static int has_interpolation(const char *str) {
     for (const char *p = str; *p; p++) {
-        if (*p == '$' && p[1] == '[') return 1;
+        if (*p == '{' && p[1] == '(') return 1;
     }
     return 0;
 }
@@ -1119,20 +1125,26 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
                 *w++ = '>';
                 p++;
             }
-        } else if (*p == '$' && p[1] == '[') {
+        } else if (*p == '{' && p[1] == '(') {
             const char *start = p + 2;
             const char *q = start;
-            while (*q && *q != ']') q++;
-            if (*q == ']' && strncmp(start, "typeof(", 7) == 0) {
+            int pd = 0;
+            while (*q) {
+                if (*q == '(') pd++;
+                else if (*q == ')') { if (pd == 0 && q[1] == '}') break; if (pd > 0) pd--; }
+                q++;
+            }
+            if (*q == ')' && q[1] == '}' && strncmp(start, "typeof(", 7) == 0) {
                 const char *arg_start = start + 7;
-                const char *arg_end = q - 1;
+                const char *arg_end = q - 1; /* points to ')' before '}' but typeof arg ends before final ')' */
                 int arg_len = (int)(arg_end - arg_start);
+                if (arg_len < 0) arg_len = 0;
                 char *argname = (char*)malloc((size_t)arg_len + 1);
-                if (!argname) { p = q + 1; continue; }
+                if (!argname) { p = q + 2; continue; }
                 memcpy(argname, arg_start, arg_len);
                 argname[arg_len] = '\0';
                 char *margname = (char*)malloc((size_t)arg_len + 16);
-                if (!margname) { free(argname); p = q + 1; continue; }
+                if (!margname) { free(argname); p = q + 2; continue; }
                 mangle_name(argname, margname, (size_t)arg_len + 16);
                 const char *type_str = "unknown";
                 int found = 0;
@@ -1159,9 +1171,9 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
                 const char *ts = type_str;
                 while (*ts) *w++ = *ts++;
                 free(argname); free(margname);
-                p = q + 1;
+                p = q + 2;
             } else {
-                *w++ = '$'; *w++ = '[';
+                *w++ = '{'; *w++ = '(';
                 p = start;
             }
         } else {

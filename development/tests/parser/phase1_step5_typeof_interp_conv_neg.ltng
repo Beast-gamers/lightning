@@ -1,1 +1,1 @@
-write("$[typeof(toint(\"abc\"))]")
+let x = "{(typeof(toint(\"abc\")))}"

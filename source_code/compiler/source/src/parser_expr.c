@@ -2173,7 +2173,27 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
 
                     Token tres = {0};
                     if (try_parse_typeof(lexer, table, &tres)) {
-                        CE_SNPRINTF_ADD( "\"%s\"", tres.value);
+                        {
+                            const char *_tv = tres.value ? tres.value : "";
+                            if (_tv[0] == '\1' && strncmp(_tv + 1, "RT:", 3) == 0) {
+                                /* runtime sentinel: emit expression directly (returns const char*) */
+                                CE_SNPRINTF_ADD("%s", _tv + 4);
+                            } else {
+                                CE_GROW(1); out[pos++] = '"';
+                                for (const char *_sp = _tv; *_sp; _sp++) {
+                                    CE_GROW(2);
+                                    unsigned char _c = (unsigned char)*_sp;
+                                    if (_c == '\\') { out[pos++]='\\'; out[pos++]='\\'; }
+                                    else if (_c == '"') { out[pos++]='\\'; out[pos++]='"'; }
+                                    else if (_c == '\n') { out[pos++]='\\'; out[pos++]='n'; }
+                                    else if (_c == '\t') { out[pos++]='\\'; out[pos++]='t'; }
+                                    else if (_c == '\r') { out[pos++]='\\'; out[pos++]='r'; }
+                                    else { out[pos++] = (char)_c; }
+                                }
+                                CE_GROW(1); out[pos++] = '"';
+                                out[pos] = '\0';
+                            }
+                        }
                         if (!type_locked) result_type = TYPE_STRING;
                         continue;
                     }
@@ -4945,9 +4965,31 @@ int resolve_typeof_interpolation(const char *vname, SymbolTable *table,
     return 1;
 }
 
+static const char *ltng_interp_end(const char *p) {
+    int depth = 0;
+    int in_str = 0;
+    char q = 0;
+    for (const char *s = p; *s; s++) {
+        char c = *s;
+        if (in_str) {
+            if (c == '\\' && s[1]) { s++; continue; }
+            if (c == q) in_str = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
+        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
+        if (c == ')' || c == ']' || c == '}') {
+            if (depth == 0 && c == ')' && s[1] == '}') return s;
+            if (depth > 0) depth--;
+            continue;
+        }
+    }
+    return NULL;
+}
+
 void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int col) {
     if (tok->type != TOKEN_STRING) return;
-    if (!strchr(tok->value, '$')) return;
+    if (!strchr(tok->value, '{')) return;
 
     size_t res_cap = 256;
     char *resolved = (char*)malloc(res_cap);
@@ -4955,16 +4997,11 @@ void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int 
     size_t rlen = 0;
     #define RES_ENSURE(n) do { size_t _need = rlen + (size_t)(n) + 1; if (_need > res_cap) { while (res_cap < _need) res_cap *= 2; char *_nr = (char*)realloc(resolved, res_cap); if (!_nr) { free(resolved); return; } resolved = _nr; } } while(0)
     for (const char *sp = tok->value; *sp; sp++) {
-        if (*sp == '$' && sp[1] == '[') {
+        if (*sp == '{' && sp[1] == '(') {
             const char *vstart = sp + 2;
-            sp += 2;
-            int ibd = 0;
-            while (*sp) {
-                if (*sp == '[') ibd++;
-                else if (*sp == ']') { if (ibd == 0) break; ibd--; }
-                sp++;
-            }
-            if (*sp == ']') {
+            const char *end = ltng_interp_end(vstart);
+            if (end) {
+                sp = end;
                 int vlen = (int)(sp - vstart);
                 char *vname = (char*)malloc((size_t)vlen + 1);
                 if (!vname) { sp++; continue; }
@@ -5084,15 +5121,16 @@ void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int 
                             char *check = (char*)malloc(check_cap);
                             if (check) { check[0]=0; (void)parse_expression_from_string(vname, table, &check, &check_cap); free(check); }
                             int voff = (int)(vstart - 2 - tok->value);
-                            int vtotal = (int)(sp - (vstart - 2) + 1);
+                            int vtotal = (int)(sp - (vstart - 2) + 2);
                             for (int ci = voff; ci < voff + vtotal; ci++) { RES_ENSURE(1); resolved[rlen++] = tok->value[ci]; }
                         }
                     }
                     }
                 }
+                sp++; /* point to '}', for-loop will advance past it */
                 free(vname);
             } else {
-                RES_ENSURE(2); resolved[rlen++] = '$'; resolved[rlen++] = '[';
+                RES_ENSURE(2); resolved[rlen++] = '{'; resolved[rlen++] = '(';
             }
         } else {
             RES_ENSURE(1); resolved[rlen++] = *sp;

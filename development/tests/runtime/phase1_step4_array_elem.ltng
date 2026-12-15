@@ -116,10 +116,10 @@ write(dv)
 
 # typeof inside string interpolation uses array/call result typing
 function id(x) { return x }
-write("$[typeof(ai[1])]")
-let it = "$[typeof(af[1])]"
+write("{(typeof(ai[1]))}")
+let it = "{(typeof(af[1]))}"
 write(it)
-write("$[typeof(id(ab[1]))]")
+write("{(typeof(id(ab[1])))}")
 
 # typed element returns from a local array
 function getElem() {

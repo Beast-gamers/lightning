@@ -48,7 +48,7 @@ if ("hello") { write("okstr") } else { write("bad") }
 
 # typeof in interpolation with object field
 let o = { n = 1 }
-write("$[typeof(o.n)]")
+write("{(typeof(o.n))}")
 
 # inc/dec typing on string/bool
 let sn = "3"
@@ -178,14 +178,14 @@ write(toint(3) + 1.5)
 write(tobool(1) + 1.5)
 
 # typeof in interpolation with complex expressions
-write("$[typeof(toint(3) + 1.5)]")
-write("$[typeof(1.5 + toint(3))]")
-write("$[typeof(1 + 1.5)]")
-write("$[typeof(toint(3) + 1)]")
-write("$[typeof(42)]")
-write("$[typeof(3.14)]")
-write("$[typeof(true && false)]")
-write("$[typeof(1 < 2)]")
+write("{(typeof(toint(3) + 1.5))}")
+write("{(typeof(1.5 + toint(3)))}")
+write("{(typeof(1 + 1.5))}")
+write("{(typeof(toint(3) + 1))}")
+write("{(typeof(42))}")
+write("{(typeof(3.14))}")
+write("{(typeof(true && false))}")
+write("{(typeof(1 < 2))}")
 
 # compound assignment with ternary RHS
 let cy = 10
@@ -226,4 +226,4 @@ let lb = [1, 2]
 write(la.length == lb.length)
 write(la.length > lb.length)
 if (la.length == 3 && lb.length == 2) { write("ok") } else { write("bad") }
-write("len=$[la.length]")
+write("len={(la.length)}")

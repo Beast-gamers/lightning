@@ -69,8 +69,8 @@ write(cube[1][1][1] + cube[2][2][2])
 write("sum: " + arr[3])
 
 # Test array elements in string interpolation
-write("first=$[names[1]] last=$[names[-1]]")
-write("m22=$[m[2][2]] cube222=$[cube[2][2][2]]")
+write("first={(names[1])} last={(names[-1])}")
+write("m22={(m[2][2])} cube222={(cube[2][2][2])}")
 write(names2d[1][1] + "/" + names2d[2][2])
 
 # Test 4D array

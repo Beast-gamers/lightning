@@ -116,11 +116,11 @@ let ti = typeof(toint(1))
 write(ti)
 
 # interpolation in write/let, runtime/dynamic vars
-write("i=$[toint(1)] f=$[tofloat(2)] s=$[tostring(3)] b=$[tobool(1)] c=$[tochar(74)]")
-let si = "x=$[int(4)] y=$[float(5.5)] z=$[string(6)] w=$[bool(0)] v=$[char(75)]"
+write("i={(toint(1))} f={(tofloat(2))} s={(tostring(3))} b={(tobool(1))} c={(tochar(74))}")
+let si = "x={(int(4))} y={(float(5.5))} z={(string(6))} w={(bool(0))} v={(char(75))}"
 write(si)
 let dv = "65"
-write("d=$[toint(dv)] f=$[tofloat(dv)] c=$[tochar(dv)] b=$[tobool(dv)] s=$[tostring(dv)]")
+write("d={(toint(dv))} f={(tofloat(dv))} c={(tochar(dv))} b={(tobool(dv))} s={(tostring(dv))}")
 
 # nested conversions
 write(toint(tofloat("3.9")))

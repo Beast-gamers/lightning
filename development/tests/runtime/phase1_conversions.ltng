@@ -11,7 +11,7 @@ write(typeof(tobool("t")))
 
 # interpolation
 let n = 66
-write("x=$[tofloat(2)] y=$[tochar(n)]")
+write("x={(tofloat(2))} y={(tochar(n))}")
 
 # conditions
 if (tofloat("1.0") == 1.0) { write("ok1") } else { write("bad1") }

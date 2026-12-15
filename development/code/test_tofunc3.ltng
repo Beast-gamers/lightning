@@ -25,8 +25,8 @@ write(typeof(tobool("1")))
 
 # In interpolation with variables (no nested quotes)
 let tv = "t"
-write("$[tobool(tv)]")
+write("{(tobool(tv))}")
 let iv = "10"
-write("$[toint(iv)]")
+write("{(toint(iv))}")
 let xv = "x"
-write("$[tostring(xv)]")
+write("{(tostring(xv))}")
