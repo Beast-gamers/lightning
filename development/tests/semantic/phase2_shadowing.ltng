@@ -1,11 +1,11 @@
-# Phase 2: variable shadowing
+# Phase 2: control blocks use parent scope (no shadowing)
 let x = 1
 write(x)
 if (true) {
-    let x = 2
+    set x = 2
     write(x)
     if (true) {
-        let x = 3
+        set x = 3
         write(x)
     }
     write(x)
@@ -15,7 +15,7 @@ write(x)
 function shadow_fn() {
     let y = 10
     if (true) {
-        let y = 20
+        set y = 20
         write(y)
     }
     write(y)

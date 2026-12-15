@@ -7730,15 +7730,19 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
             Token after = lexer_peek(lexer);
             lexer->current = saved;
             if (after.type == TOKEN_NEWLINE || after.type == TOKEN_EOF || after.type == TOKEN_RBRACE) {
-                lexer_next(lexer);
-                SNPRINTF_FULL(expr, (int){0}, "\"%s\"", next.value);
-                etype = TYPE_STRING;
-                ASTNode *node = create_node(NODE_RETURN, "", expr);
+                if (strstr(next.value, "{(") != NULL) {
+                    /* interpolated string: fall through to expression parsing */
+                } else {
+                    lexer_next(lexer);
+                    SNPRINTF_FULL(expr, (int){0}, "\"%s\"", next.value);
+                    etype = TYPE_STRING;
+                    ASTNode *node = create_node(NODE_RETURN, "", expr);
     node->line = kw.line; node->col = kw.col;
-                node->var_type = etype;
-                node->is_expr = 1;
-                emit(node);
-                return;
+                    node->var_type = etype;
+                    node->is_expr = 1;
+                    emit(node);
+                    return;
+                }
             }
             /* fall through to full expression parsing */
         }

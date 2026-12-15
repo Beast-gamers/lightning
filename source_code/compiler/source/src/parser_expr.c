@@ -18,6 +18,83 @@ static void _expr_ensure(char **p, int *cap, int need) {
     *p = nb; *cap = nc;
 }
 
+
+static const char *ltng_interp_end(const char *p) {
+    int depth = 0;
+    int in_str = 0;
+    char q = 0;
+    for (const char *s = p; *s; s++) {
+        char c = *s;
+        if (in_str) {
+            if (c == '\\' && s[1]) { s++; continue; }
+            if (c == q) in_str = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
+        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
+        if (c == ')' || c == ']' || c == '}') {
+            if (depth == 0 && c == ')' && s[1] == '}') return s;
+            if (depth > 0) depth--;
+            continue;
+        }
+    }
+    return NULL;
+}
+static char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
+    int has = 0;
+    for (const char *p = str; *p; p++) { if (p[0]=='{' && p[1]=='(') { has = 1; break; } }
+    if (!has) return NULL;
+    int fmtc=256, fmtl=0; char *fmt=(char*)malloc(fmtc); if(!fmt) return NULL; fmt[0]=0;
+    int argc2=256, argl=0; char *args=(char*)malloc(argc2); if(!args){ free(fmt); return NULL; } args[0]=0;
+    #define _BIE_FE(n) do{ int _need=fmtl+(n)+4; if(_need>fmtc){ int _nc=fmtc*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(fmt,_nc); if(!_nb) goto _bie_err; fmt=_nb; fmtc=_nc; } }while(0)
+    #define _BIE_AE(n) do{ int _need=argl+(n)+4; if(_need>argc2){ int _nc=argc2*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(args,_nc); if(!_nb) goto _bie_err; args=_nb; argc2=_nc; } }while(0)
+    #define _BIE_AADD(...) do{ for(;;){ int _av=argc2-argl; int _sn=snprintf(args+argl,_av>0?_av:0,__VA_ARGS__); if(_sn<0) goto _bie_err; if(_sn>=_av){ _BIE_AE(_sn+1); continue; } argl+=_sn; break; } }while(0)
+    for (const char *sp = str; *sp; ) {
+        if (*sp == '{' && sp[1] == '(') {
+            const char *vstart = sp + 2;
+            const char *end = ltng_interp_end(vstart);
+            if (end) {
+                int vlen = (int)(end - vstart);
+                char *vname = (char*)malloc((size_t)vlen + 1);
+                if (!vname) goto _bie_err;
+                memcpy(vname, vstart, (size_t)vlen); vname[vlen]=0;
+                {
+                    int esz=256; char *eo=(char*)malloc(esz); if(eo) eo[0]=0;
+                    VarType et = eo ? parse_expression_from_string(vname, table, &eo, &esz) : TYPE_INT;
+                    if (et == TYPE_FLOAT || et == TYPE_NUM) { _BIE_FE(2); fmt[fmtl++]='%'; fmt[fmtl++]='g'; fmt[fmtl]=0; _BIE_AADD(", (double)(%s)", eo?eo:"0"); }
+                    else if (et == TYPE_BOOL) { _BIE_FE(2); fmt[fmtl++]='%'; fmt[fmtl++]='s'; fmt[fmtl]=0; _BIE_AADD(", ((%s)?\"true\":\"false\")", eo?eo:"0"); }
+                    else if (et == TYPE_STRING || et == TYPE_CHAR || et == TYPE_OBJECT) { _BIE_FE(2); fmt[fmtl++]='%'; fmt[fmtl++]='s'; fmt[fmtl]=0; _BIE_AADD(", (%s)", eo?eo:"\"\""); }
+                    else { _BIE_FE(4); fmt[fmtl++]='%'; fmt[fmtl++]='l'; fmt[fmtl++]='l'; fmt[fmtl++]='d'; fmt[fmtl]=0; _BIE_AADD(", (long long)(%s)", eo?eo:"0"); }
+                    free(eo);
+                }
+                free(vname);
+                sp = end + 2;
+            } else { _BIE_FE(2); fmt[fmtl++]='{'; fmt[fmtl++]='('; fmt[fmtl]=0; sp+=2; }
+        } else if (*sp == '%') { _BIE_FE(2); fmt[fmtl++]='%'; fmt[fmtl++]='%'; fmt[fmtl]=0; sp++; }
+        else if (*sp == '\\') { _BIE_FE(2); fmt[fmtl++]='\\'; fmt[fmtl++]='\\'; fmt[fmtl]=0; sp++; }
+        else if (*sp == '"') { _BIE_FE(2); fmt[fmtl++]='\\'; fmt[fmtl++]='"'; fmt[fmtl]=0; sp++; }
+        else if (*sp == '\n') { _BIE_FE(2); fmt[fmtl++]='\\'; fmt[fmtl++]='n'; fmt[fmtl]=0; sp++; }
+        else if (*sp == '\t') { _BIE_FE(2); fmt[fmtl++]='\\'; fmt[fmtl++]='t'; fmt[fmtl]=0; sp++; }
+        else { _BIE_FE(1); fmt[fmtl++]=*sp; fmt[fmtl]=0; sp++; }
+    }
+    {
+        size_t nlen = strlen("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"\"%s); __is; })") + strlen(fmt) + strlen(args) + 16;
+        char *out = (char*)malloc(nlen);
+        if (!out) goto _bie_err;
+        snprintf(out, nlen, "({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); __is; })", fmt, args);
+        free(fmt); free(args);
+        #undef _BIE_FE
+        #undef _BIE_AE
+        #undef _BIE_AADD
+        return out;
+    }
+_bie_err:
+    free(fmt); free(args);
+    #undef _BIE_FE
+    #undef _BIE_AE
+    #undef _BIE_AADD
+    return NULL;
+}
 int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
     /* The caller has already consumed the opening '['. Parse the remaining
        elements/nested arrays until the matching ']'. Arrays are stored as a
@@ -172,7 +249,13 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
                 SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
                 this_elem_type = TYPE_FLOAT;
             } else if (t1.type == TOKEN_STRING) {
-                SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
+                if (strstr(t1.value, "{(") != NULL) {
+                    char *_iexpr = ltng_build_interp_expr(t1.value, table);
+                    if (_iexpr) { SNPRINTF_FULL(val, (int){0}, "%c%s", '\x01', _iexpr); free(_iexpr); }
+                    else { SNPRINTF_FULL(val, (int){0}, "%s", t1.value); }
+                } else {
+                    SNPRINTF_FULL(val, (int){0}, "%s", t1.value);
+                }
                 this_elem_type = TYPE_STRING;
             } else if (t1.type == TOKEN_IDENT && is_bool_value(t1.value)) {
                 if (strcmp(t1.value, "true") == 0 || strcmp(t1.value, "t") == 0)
@@ -898,27 +981,6 @@ void normalize_mixed_expr(char **bufp, int *cap, int array_access_used, SymbolTa
 }
 
 
-static const char *ltng_interp_end(const char *p) {
-    int depth = 0;
-    int in_str = 0;
-    char q = 0;
-    for (const char *s = p; *s; s++) {
-        char c = *s;
-        if (in_str) {
-            if (c == '\\' && s[1]) { s++; continue; }
-            if (c == q) in_str = 0;
-            continue;
-        }
-        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
-        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
-        if (c == ')' || c == ']' || c == '}') {
-            if (depth == 0 && c == ')' && s[1] == '}') return s;
-            if (depth > 0) depth--;
-            continue;
-        }
-    }
-    return NULL;
-}
 
 VarType collect_expression(Lexer *lexer, SymbolTable *table,
                                   char **outp, int *out_cap,
