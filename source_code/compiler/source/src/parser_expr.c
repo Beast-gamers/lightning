@@ -1617,6 +1617,8 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         /* escaped-quote literal form: \"...\" */
                         is_simple_str_lit = 1; lit_start = 2; lit_end = ipos - 2;
                     }
+                    /* Interpolated string literals must be evaluated, not treated as raw literal content. */
+                    if (is_simple_str_lit && strstr(inner, "{(") != NULL) is_simple_str_lit = 0;
                     /* Validate numeric string literals for toint/tofloat (and aliases) */
                     if (is_simple_str_lit && (_ck_int || _ck_float || _ck_num)) {
                         const char *sv = inner + lit_start;
