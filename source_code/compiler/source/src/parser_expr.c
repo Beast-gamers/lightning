@@ -42,7 +42,7 @@ const char *ltng_interp_end(const char *p) {
 }
 char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
     int has = 0;
-    for (const char *p = str; *p; p++) { if (p[0]=='{' && p[1]=='(') { has = 1; break; } }
+    for (const char *p = str; *p; p++) { if (p[0]=='\\' && p[1]=='{' && p[2]=='(') { p += 2; continue; } if (p[0]=='{' && p[1]=='(') { has = 1; break; } }
     if (!has) return NULL;
     int fmtc=256, fmtl=0; char *fmt=(char*)malloc(fmtc); if(!fmt) return NULL; fmt[0]=0;
     int argc2=256, argl=0; char *args=(char*)malloc(argc2); if(!args){ free(fmt); return NULL; } args[0]=0;
@@ -50,7 +50,9 @@ char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
     #define _BIE_AE(n) do{ int _need=argl+(n)+4; if(_need>argc2){ int _nc=argc2*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(args,_nc); if(!_nb) goto _bie_err; args=_nb; argc2=_nc; } }while(0)
     #define _BIE_AADD(...) do{ for(;;){ int _av=argc2-argl; int _sn=snprintf(args+argl,_av>0?_av:0,__VA_ARGS__); if(_sn<0) goto _bie_err; if(_sn>=_av){ _BIE_AE(_sn+1); continue; } argl+=_sn; break; } }while(0)
     for (const char *sp = str; *sp; ) {
-        if (*sp == '{' && sp[1] == '(') {
+        if (*sp == '\\' && sp[1] == '{' && sp[2] == '(') {
+            _BIE_FE(2); fmt[fmtl++]='{'; fmt[fmtl++]='('; fmt[fmtl]=0; sp+=3;
+        } else if (*sp == '{' && sp[1] == '(') {
             const char *vstart = sp + 2;
             const char *end = ltng_interp_end(vstart);
             if (end) {
@@ -1448,7 +1450,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 {
                     /* Interpolated string in expression context: build at runtime */
                     int _has_interp = 0;
-                    for (const char *_ip = tok.value; *_ip; _ip++) { if (_ip[0]=='{' && _ip[1]=='(') { _has_interp = 1; break; } }
+                    for (const char *_ip = tok.value; *_ip; _ip++) { if (_ip[0]=='\\' && _ip[1]=='{' && _ip[2]=='(') { _ip+=2; continue; } if (_ip[0]=='{' && _ip[1]=='(') { _has_interp = 1; break; } }
                     if (_has_interp) {
                         /* Build: ({ char *__is=_ltng_ds_new(""); _ltng_ds_setfmt(&__is,"fmt",args...); __is; }) */
                         char *_fmt = (char*)malloc(256); int _fmtc=256; int _fmtl=0;
@@ -1459,7 +1461,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         #define _IARG_ENS(n) do { int _need=_argsl+(n)+4; if(_need>_argsc){ int _nc=_argsc*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(_args,_nc); if(!_nb) goto _interp_done; _args=_nb; _argsc=_nc; } } while(0)
                         #define _IARG_ADD(...) do { for(;;){ int _av=_argsc-_argsl; int _sn=snprintf(_args+_argsl,_av>0?_av:0,__VA_ARGS__); if(_sn<0) goto _interp_done; if(_sn>=_av){ _IARG_ENS(_sn+1); continue; } _argsl+=_sn; break; } } while(0)
                         for (const char *sp = tok.value; *sp; ) {
-                            if (*sp == '<') {
+                            if (*sp == '\\' && sp[1] == '{' && sp[2] == '(') {
+                                _IFMT_ENS(2); _fmt[_fmtl++]='{'; _fmt[_fmtl++]='('; _fmt[_fmtl]=0; sp += 3;
+                            } else if (*sp == '<') {
                                 sp++;
                                 while (*sp && *sp != '>') {
                                     unsigned char c=(unsigned char)*sp;
@@ -5131,6 +5135,13 @@ void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int 
     size_t rlen = 0;
     #define RES_ENSURE(n) do { size_t _need = rlen + (size_t)(n) + 1; if (_need > res_cap) { while (res_cap < _need) res_cap *= 2; char *_nr = (char*)realloc(resolved, res_cap); if (!_nr) { free(resolved); return; } resolved = _nr; } } while(0)
     for (const char *sp = tok->value; *sp; sp++) {
+        if (*sp == '\\' && sp[1] == '{' && sp[2] == '(') {
+            RES_ENSURE(2);
+            resolved[rlen++] = '{';
+            resolved[rlen++] = '(';
+            sp += 2;
+            continue;
+        }
         if (*sp == '{' && sp[1] == '(') {
             const char *vstart = sp + 2;
             const char *end = ltng_interp_end(vstart);

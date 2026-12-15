@@ -122,6 +122,7 @@ typedef enum {
 
 typedef enum {
     NODE_WRITE,
+    NODE_WARN,
     NODE_READ,
     NODE_LET,
     NODE_CONST,
@@ -166,6 +167,8 @@ typedef struct ASTNode {
     int is_variable;
     int is_expr;
     int is_exc_rethrow; /* NODE_THROW: throw exception-like object, preserve fields */
+    int write_no_nl;    /* NODE_WRITE: suppress trailing newline (for multi-arg write) */
+    int write_space;    /* NODE_WRITE: emit trailing space separator */
     int is_default;
     int is_base_assign; /* UFCS call whose return value is assigned to receiver (base param) */
     int base_is_array;  /* NODE_FUNCTION: first 'base' param used as array */

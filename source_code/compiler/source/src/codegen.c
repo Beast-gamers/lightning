@@ -161,6 +161,7 @@ ErrorState *codegen_get_errors(void) {
 static const char *node_type_name_cg(NodeType t) {
     switch (t) {
         case NODE_WRITE: return "WRITE";
+        case NODE_WARN: return "WARN";
         case NODE_READ: return "READ";
         case NODE_LET: return "LET";
         case NODE_CONST: return "CONST";
@@ -271,6 +272,11 @@ static void pad(FILE *out, int indent) {
 
 static void write_c_string(FILE *out, const char *str) {
     for (const char *p = str; *p; p++) {
+        if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            fputc('{', out); fputc('(', out);
+            p += 2;
+            continue;
+        }
         switch (*p) {
             case '\\': fputc('\\', out); fputc('\\', out); break;
             case '"': fputc('\\', out); fputc('"', out); break;
@@ -369,6 +375,9 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                 p++;
             }
             if (*p == '>') p++;
+        } else if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            write_c_string(out, "{(");
+            p += 3;
         } else if (*p == '{' && p[1] == '(') {
             p += 2;
             const char *start = p;
@@ -421,7 +430,10 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
                 p++;
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
-            } else if (*p == '{' && p[1] == '(') {
+            } else if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            write_c_string(out, "{(");
+            p += 3;
+        } else if (*p == '{' && p[1] == '(') {
                 p += 2;
                 const char *start = p;
                 const char *end = ltng_interp_end(p);
@@ -473,7 +485,8 @@ static void codegen_assign_interpolated(FILE *out, const char *varname, const ch
     fprintf(out, ");\n");
 }
 
-static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
+static void codegen_write_interpolated(FILE *out, const char *str, int indent, int no_nl) {
+    (void)no_nl;
     pad(out, indent);
     fprintf(out, "printf(\"");
     int arg_count = 0;
@@ -486,6 +499,9 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                 p++;
             }
             if (*p == '>') p++;
+        } else if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            write_c_string(out, "{(");
+            p += 3;
         } else if (*p == '{' && p[1] == '(') {
             p += 2;
             const char *start = p;
@@ -538,7 +554,10 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
                 p++;
                 while (*p && *p != '>') p++;
                 if (*p == '>') p++;
-            } else if (*p == '{' && p[1] == '(') {
+            } else if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            write_c_string(out, "{(");
+            p += 3;
+        } else if (*p == '{' && p[1] == '(') {
                 p += 2;
                 const char *start = p;
                 const char *end = ltng_interp_end(p);
@@ -592,6 +611,7 @@ static void codegen_write_interpolated(FILE *out, const char *str, int indent) {
 
 static int has_interpolation(const char *str) {
     for (const char *p = str; *p; p++) {
+        if (*p == '\\' && p[1] == '{' && p[2] == '(') { p += 2; continue; }
         if (*p == '{' && p[1] == '(') return 1;
     }
     return 0;
@@ -1137,6 +1157,10 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
                 *w++ = '>';
                 p++;
             }
+        } else if (*p == '\\' && p[1] == '{' && p[2] == '(') {
+            *w++ = '{';
+            *w++ = '(';
+            p += 3;
         } else if (*p == '{' && p[1] == '(') {
             const char *start = p + 2;
             const char *q = start;
@@ -1196,34 +1220,45 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
 }
 
 static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int indent) {
+    int _warn = (node->type == NODE_WARN);
+    if (!node->is_expr && !node->is_variable && node->is_default && node->value[0] == '\0') {
+        pad(out, indent);
+        fprintf(out, "printf(\"\\n\");\n");
+        return;
+    }
     if (node->is_expr) {
         /* expression result (string or computed) */
         if (node->var_type == TYPE_STRING || node->var_type == TYPE_OBJECT || node->var_type == TYPE_CHAR ||
             strstr(node->value, "_ltng_add_sn") == node->value) {
             pad(out, indent);
-            fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\\n\"); } else { printf(\"%%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
+            if (_warn)
+                fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ fprintf(stderr,\"Warning: object\\n\"); } else { fprintf(stderr,\"Warning: %%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
+            else if (node->write_no_nl)
+                fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\"); } else { printf(\"%%s\", __ws ? __ws : \"\"); } }\n", node->value);
+            else
+                fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\\n\"); } else { printf(\"%%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
         } else if (node->var_type == TYPE_INT || (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) || node->var_type == TYPE_NUM) {
             pad(out, indent);
             if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
                 int _rex_cap = (int)strlen(node->value ? node->value : "") + 64;
                 char *_rex = (char*)malloc(_rex_cap);
                 if (_rex && cg_rewrite_divmod(_rex, _rex_cap, node->value, 1, node->line, node->col))
-                    fprintf(out, "printf(\"%%g\\n\", (double)(%s));\n", _rex);
+                    fprintf(out, node->write_no_nl ? "printf(\"%%g\", (double)(%s));\n" : "printf(\"%%g\\n\", (double)(%s));\n", _rex);
                 else
-                    fprintf(out, "printf(\"%%g\\n\", (double)(%s));\n", node->value);
+                    fprintf(out, node->write_no_nl ? "printf(\"%%g\", (double)(%s));\n" : "printf(\"%%g\\n\", (double)(%s));\n", node->value);
                 free(_rex);
             } else {
                 int _rex_cap = (int)strlen(node->value ? node->value : "") + 64;
                 char *_rex = (char*)malloc(_rex_cap);
                 if (_rex && cg_rewrite_divmod(_rex, _rex_cap, node->value, 0, node->line, node->col))
-                    fprintf(out, "printf(\"%%lld\\n\", (long long)(%s));\n", _rex);
+                    fprintf(out, node->write_no_nl ? "printf(\"%%lld\", (long long)(%s));\n" : "printf(\"%%lld\\n\", (long long)(%s));\n", _rex);
                 else
-                    fprintf(out, "printf(\"%%lld\\n\", (long long)(%s));\n", node->value);
+                    fprintf(out, node->write_no_nl ? "printf(\"%%lld\", (long long)(%s));\n" : "printf(\"%%lld\\n\", (long long)(%s));\n", node->value);
                 free(_rex);
             }
         } else if (node->var_type == TYPE_BOOL) {
             pad(out, indent);
-            fprintf(out, "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
+            fprintf(out, node->write_no_nl ? "printf(\"%%s\", (%s) ? \"true\" : \"false\");\n" : "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
         } else if (node->var_type == TYPE_ARRAY) {
             pad(out, indent);
             fprintf(out, "{ _ltng_ah *__ah=_ltng_ah_unbox(%s); if(__ah){ for(int __wi=0;__wi<__ah->len;__wi++){ if(__wi) printf(\", \"); printf(\"%%s\", _ltng_arr_get(__ah->d,__ah->len,__wi)); } _ltng_ah_free(__ah); } printf(\"\\n\"); }\n", node->value);
@@ -1251,10 +1286,20 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
     }
     /* literal */
     if (has_interpolation(node->value)) {
-        codegen_write_interpolated(out, node->value, indent);
+        codegen_write_interpolated(out, node->value, indent, node->write_no_nl);
     } else {
         pad(out, indent);
-        fprintf(out, "printf(\"%%s\\n\", \"");
+        if (_warn) {
+            if (node->write_no_nl)
+                fprintf(out, "fprintf(stderr, \"Warning: %%s\", \"");
+            else
+                fprintf(out, "fprintf(stderr, \"Warning: %%s\\n\", \"");
+        } else {
+            if (node->write_no_nl)
+                fprintf(out, "printf(\"%%s\", \"");
+            else
+                fprintf(out, "printf(\"%%s\\n\", \"");
+        }
         write_c_string(out, node->value);
         fprintf(out, "\");\n");
     }
@@ -2353,6 +2398,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             codegen_set(out, node, indent);
             break;
         case NODE_WRITE:
+        case NODE_WARN:
             codegen_write(out, node, table, indent);
             break;
         case NODE_ARRAY_PUSH: {

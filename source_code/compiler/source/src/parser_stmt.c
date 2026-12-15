@@ -329,6 +329,68 @@ typeof_general_expr:
     return 0;
 }
 
+static void parse_write_multi(Lexer *lexer, SymbolTable *table, Token write_tok) {
+    /* parse comma-separated args: write(a, b, c) */
+    int argn = 0;
+    while (1) {
+        Token next = lexer_peek(lexer);
+        if (next.type == TOKEN_RPAREN) { lexer_next(lexer); break; }
+        if (next.type == TOKEN_EOF || next.type == TOKEN_NEWLINE) {
+            error_state_add(parser_errors, write_tok.line, write_tok.col, "Expected ')' after write() arguments");
+            return;
+        }
+        char *expr = (char*)malloc(256); if(expr) expr[0]=0; int cap=256;
+        VarType et = collect_expression(lexer, table, &expr, &cap, 1, 1, NULL, NULL, NULL, NULL);
+        if (argn > 0) {
+            /* emit space separator as a no-newline literal */
+            ASTNode *sp = create_node(NODE_WRITE, "", " ");
+            sp->is_expr = 0; sp->is_variable = 0; sp->var_type = TYPE_STRING;
+            sp->write_no_nl = 1; sp->write_space = 0;
+            emit(sp);
+        }
+        ASTNode *node = create_node(NODE_WRITE, "", expr);
+        node->var_type = et;
+        node->is_expr = 1;
+        node->write_no_nl = 1;
+        node->write_space = 0;
+        if (et == TYPE_STRING && expr[0] == '"') {
+            /* strip quotes for literal string */
+            size_t l = strlen(expr);
+            free(node->value);
+            if (l >= 2 && expr[l-1] == '"') {
+                node->value = (char*)malloc(l-1);
+                if (node->value) { memcpy(node->value, expr+1, l-2); node->value[l-2] = 0; }
+            } else {
+                node->value = ltng_strdup(expr);
+            }
+            node->is_expr = 0;
+            node->is_variable = 0;
+        }
+        emit(node);
+        free(expr);
+        argn++;
+        Token sep = lexer_peek(lexer);
+        if (sep.type == TOKEN_COMMA) { lexer_next(lexer); continue; }
+        if (sep.type == TOKEN_RPAREN) { lexer_next(lexer); break; }
+        error_state_add(parser_errors, sep.line, sep.col, "Expected ',' or ')' in write()");
+        skip_to_newline(lexer); return;
+    }
+    /* final newline */
+    ASTNode *nl = create_node(NODE_WRITE, "", "");
+    nl->is_expr = 0; nl->is_variable = 0; nl->var_type = TYPE_STRING;
+    nl->write_no_nl = 0; nl->write_space = 0;
+    /* emit empty string with newline by using a literal node */
+    free(nl->value); nl->value = ltng_strdup("");
+    /* but empty literal prints "" + newline; easier emit special */
+    /* We'll represent newline-only by a no-content marker: use is_expr=1 with empty? */
+    /* Simpler: emit a raw C statement node? not available. */
+    /* Use literal "" and let codegen print just newline - adjust codegen. */
+    nl->name[0]=0;
+    /* mark as newline-only via write_space==-? not possible. use is_default flag */
+    nl->is_default = 1; /* special: newline-only */
+    emit(nl);
+}
+
 void parse_write(Lexer *lexer, SymbolTable *table) {
     Token write_tok = lexer_next(lexer);
 
@@ -338,6 +400,20 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             "Expected '(' after 'write'");
         skip_to_newline(lexer);
         return;
+    }
+    /* multi-arg: detect comma at top level */
+    {
+        int _ma_depth=0, _ma_comma=0, _ma_j=lexer->current;
+        while (_ma_j < lexer->count) {
+            TokenType _tt = lexer->tokens[_ma_j].type;
+            if (_tt==TOKEN_LPAREN||_tt==TOKEN_LBRACKET||_tt==TOKEN_LBRACE) _ma_depth++;
+            else if (_tt==TOKEN_RPAREN) { if(_ma_depth==0) break; _ma_depth--; }
+            else if (_tt==TOKEN_RBRACKET||_tt==TOKEN_RBRACE) { if(_ma_depth>0) _ma_depth--; }
+            else if (_tt==TOKEN_COMMA && _ma_depth==0) { _ma_comma=1; break; }
+            else if (_tt==TOKEN_NEWLINE || _tt==TOKEN_EOF) break;
+            _ma_j++;
+        }
+        if (_ma_comma) { parse_write_multi(lexer, table, write_tok); return; }
     }
 
     Token first = lexer_peek(lexer);
@@ -8683,10 +8759,94 @@ ASTNode *parse_function(Lexer *lexer, SymbolTable *table, const char *enclosing_
     return fn;
 }
 
+static void parse_warn(Lexer *lexer, SymbolTable *table) {
+    /* warn(...) - like write but NODE_WARN */
+    Token kw = lexer_next(lexer); /* warn */
+    Token lparen = lexer_next(lexer);
+    if (lparen.type != TOKEN_LPAREN) {
+        error_state_add(parser_errors, kw.line, kw.col, "Expected '(' after 'warn'");
+        skip_to_newline(lexer);
+        return;
+    }
+    /* parse a single expression arg (simple support) */
+    char *expr = (char*)malloc(256); if(expr) expr[0]=0; int cap=256;
+    VarType et = collect_expression(lexer, table, &expr, &cap, 1, 0, NULL, NULL, NULL, NULL);
+    Token rp = lexer_next(lexer);
+    if (rp.type != TOKEN_RPAREN) {
+        error_state_add(parser_errors, kw.line, kw.col, "Expected ')' after warn() argument");
+        skip_to_newline(lexer); free(expr); return;
+    }
+    ASTNode *node = create_node(NODE_WARN, "", expr);
+    node->var_type = et;
+    node->is_expr = 1;
+    if (et == TYPE_STRING && expr[0] == '"' ) { node->is_expr = 0; /* literal string */ node->value[0]=0; free(node->value); node->value = ltng_strdup(expr+1); /* strip quotes */ size_t l=strlen(node->value); if(l>0 && node->value[l-1]=='"') node->value[l-1]=0; }
+    emit(node);
+    free(expr);
+}
+
+static void parse_error_call(Lexer *lexer, SymbolTable *table) {
+    /* error(msg) or error(type,msg) - throws */
+    Token kw = lexer_next(lexer); /* error */
+    Token lparen = lexer_next(lexer);
+    if (lparen.type != TOKEN_LPAREN) {
+        error_state_add(parser_errors, kw.line, kw.col, "Expected '(' after 'error'");
+        skip_to_newline(lexer); return;
+    }
+    char *first = (char*)malloc(256); if(first) first[0]=0; int cap1=256;
+    (void)collect_expression(lexer, table, &first, &cap1, 1, 1, NULL, NULL, NULL, NULL);
+    char *type_expr = (char*)malloc(256); if(type_expr) type_expr[0]=0;
+    char *msg_expr = (char*)malloc(256); if(msg_expr) msg_expr[0]=0;
+    if (lexer_peek(lexer).type == TOKEN_COMMA) {
+        lexer_next(lexer);
+        char *second = (char*)malloc(256); if(second) second[0]=0; int cap2=256;
+        VarType st = collect_expression(lexer, table, &second, &cap2, 1, 0, NULL, NULL, NULL, NULL);
+        SNPRINTF_FULL(type_expr,(int){0},"%s", first[0]?first:"\"Error\"");
+        SNPRINTF_FULL(msg_expr,(int){0},"%s", second[0]?second:"\"\"");
+        (void)st;
+        free(second);
+    } else {
+        SNPRINTF_FULL(type_expr,(int){0},"\"Error\"");
+        SNPRINTF_FULL(msg_expr,(int){0},"%s", first[0]?first:"\"\"");
+    }
+    Token rp = lexer_next(lexer);
+    if (rp.type != TOKEN_RPAREN) {
+        error_state_add(parser_errors, kw.line, kw.col, "Expected ')' after error() argument");
+        skip_to_newline(lexer); free(first); free(type_expr); free(msg_expr); return;
+    }
+    ASTNode *node = create_node(NODE_THROW, type_expr, msg_expr);
+    node->line = kw.line; node->col = kw.col;
+    node->is_expr = 1;
+    node->var_type = TYPE_STRING;
+    emit(node);
+    free(first); free(type_expr); free(msg_expr);
+}
+
 void parse_statement(Lexer *lexer, SymbolTable *table) {
     Token token = lexer_peek(lexer);
     g_stmt_line = token.line;
     g_stmt_col = token.col;
+    /* terminal.write/error/warn(...) */
+    if (token.type == TOKEN_IDENT && strcmp(token.value, "terminal") == 0 && lexer->current + 3 < lexer->count) {
+        Token _d1 = lexer->tokens[lexer->current + 1];
+        Token _d2 = lexer->tokens[lexer->current + 2];
+        Token _d3 = lexer->tokens[lexer->current + 3];
+        if (_d1.type == TOKEN_DOT && (_d2.type == TOKEN_IDENT || token_is_name(_d2) || _d2.type == TOKEN_WRITE) && _d3.type == TOKEN_LPAREN) {
+            if (strcmp(_d2.value, "write") == 0) { lexer_next(lexer); lexer_next(lexer); parse_write(lexer, table); return; }
+            if (strcmp(_d2.value, "warn") == 0)  { lexer_next(lexer); lexer_next(lexer); parse_warn(lexer, table); return; }
+            if (strcmp(_d2.value, "error") == 0) { lexer_next(lexer); lexer_next(lexer); parse_error_call(lexer, table); return; }
+        }
+    }
+    /* error(...) / warn(...) as statement */
+    if (token.type == TOKEN_IDENT && (strcmp(token.value, "warn") == 0) &&
+        lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_LPAREN &&
+        !is_function_name_scoped(table, token.value)) {
+        parse_warn(lexer, table); return;
+    }
+    if (token.type == TOKEN_IDENT && (strcmp(token.value, "error") == 0) &&
+        lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_LPAREN &&
+        !is_function_name_scoped(table, token.value)) {
+        parse_error_call(lexer, table); return;
+    }
     if (token.type == TOKEN_LBRACE) {
         /* Bare block: { ... } introduces a nested scope. */
         lexer_next(lexer); /* consume { */

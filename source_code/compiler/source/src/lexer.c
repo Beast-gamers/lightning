@@ -83,6 +83,16 @@ static void lexer_read_string(Lexer *lexer, Token *token) {
     while (lexer->pos < lexer->source_len && lexer_peek_char(lexer) != '"' && lexer_peek_char(lexer) != '\n') {
         char c = lexer_advance(lexer);
         if (c == '\\' && lexer->pos < lexer->source_len) {
+            char next = lexer_peek_char(lexer);
+            if (next == '{' && lexer->pos + 1 < lexer->source_len && lexer->source[lexer->pos + 1] == '(') {
+                /* Preserve \{( so interpolation can be escaped in strings */
+                if (i + 3 >= cap) { cap *= 2; char *nb = (char*)realloc(buf, cap); if(!nb){free(buf); free(token->value); token->value=ltng_strdup(""); return;} buf=nb; }
+                buf[i++] = '\\';
+                c = lexer_advance(lexer); /* '{' */
+                if (i + 2 >= cap) { cap *= 2; char *nb = (char*)realloc(buf, cap); if(!nb){free(buf); free(token->value); token->value=ltng_strdup(""); return;} buf=nb; }
+                buf[i++] = c;
+                continue;
+            }
             c = lexer_advance(lexer);
             switch (c) {
                 case 'n': c = '\n'; break; case 't': c = '\t'; break; case '\\': c = '\\'; break;
