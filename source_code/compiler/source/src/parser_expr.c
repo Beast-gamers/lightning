@@ -19,7 +19,7 @@ static void _expr_ensure(char **p, int *cap, int need) {
 }
 
 
-static const char *ltng_interp_end(const char *p) {
+const char *ltng_interp_end(const char *p) {
     int depth = 0;
     int in_str = 0;
     char q = 0;
@@ -40,7 +40,7 @@ static const char *ltng_interp_end(const char *p) {
     }
     return NULL;
 }
-static char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
+char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
     int has = 0;
     for (const char *p = str; *p; p++) { if (p[0]=='{' && p[1]=='(') { has = 1; break; } }
     if (!has) return NULL;

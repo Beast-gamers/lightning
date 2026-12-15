@@ -331,6 +331,7 @@ char *mangle_name_alloc(const char *in);
 
 VarType parse_expression_from_string(const char *expr, SymbolTable *table,
                                      char **out, int *out_cap);
+char *ltng_build_interp_expr(const char *str, SymbolTable *table);
 ErrorState *codegen_get_errors(void);
 int symbol_table_has(SymbolTable *table, const char *name);
 VarType symbol_table_get(SymbolTable *table, const char *name);

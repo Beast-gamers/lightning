@@ -842,6 +842,11 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                         const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
                         int alen = (int)(ae-av);
                         if (alen > 1 && (unsigned char)av[0] == 0x01) {
+                            if (alen > 3 && av[1] == '(' && av[2] == '{') {
+                                fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,");
+                                fwrite(av+1, 1, (size_t)alen-1, out);
+                                fprintf(out, "); ");
+                            } else {
                             char *_ename = (char*)malloc((size_t)alen);
                             if (_ename) {
                                 memcpy(_ename, av+1, (size_t)alen-1);
@@ -862,6 +867,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                                 }
                                 free(_ename);
                             }
+                            }
                         } else {
                             fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
                             for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
@@ -871,10 +877,16 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
                     }
                     fprintf(out, "char *__ah=_ltng_ah_pack(__fd,__fl,__fc); _ltng_ds_set(&%s, __ah); _ltng_arr_free(__fd,__fl); }\n", fv);
                 } else {
-                    pad(out, indent);
-                    fprintf(out, "_ltng_ds_set(&%s, \"", fv);
-                    { const char *v=sc->fields[i].value; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
-                    fprintf(out, "\");\n");
+                    const char *_fv = sc->fields[i].value ? sc->fields[i].value : "";
+                    if ((unsigned char)_fv[0] == 0x01 && _fv[1] == '(' && _fv[2] == '{' && strchr(_fv + 1, '\x01') == NULL) {
+                        pad(out, indent);
+                        fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, _fv + 1);
+                    } else {
+                        pad(out, indent);
+                        fprintf(out, "_ltng_ds_set(&%s, \"", fv);
+                        { const char *v=_fv; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
+                        fprintf(out, "\");\n");
+                    }
                 }
                 free(fv);
             }
@@ -1344,6 +1356,11 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                         const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
                         int alen = (int)(ae-av);
                         if (alen > 1 && (unsigned char)av[0] == 0x01) {
+                            if (alen > 3 && av[1] == '(' && av[2] == '{') {
+                                fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,");
+                                fwrite(av+1, 1, (size_t)alen-1, out);
+                                fprintf(out, "); ");
+                            } else {
                             char *_ename = (char*)malloc((size_t)alen);
                             if (_ename) {
                                 memcpy(_ename, av+1, (size_t)alen-1);
@@ -1364,6 +1381,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                                 }
                                 free(_ename);
                             }
+                            }
                         } else {
                             fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
                             for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
@@ -1373,10 +1391,16 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
                     }
                     fprintf(out, "char *__ah=_ltng_ah_pack(__fd,__fl,__fc); _ltng_ds_set(&%s, __ah); _ltng_arr_free(__fd,__fl); }\n", fv);
                 } else {
-                    pad(out, indent);
-                    fprintf(out, "_ltng_ds_set(&%s, \"", fv);
-                    { const char *v=sc->fields[i].value; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
-                    fprintf(out, "\");\n");
+                    const char *_fv = sc->fields[i].value ? sc->fields[i].value : "";
+                    if ((unsigned char)_fv[0] == 0x01 && _fv[1] == '(' && _fv[2] == '{' && strchr(_fv + 1, '\x01') == NULL) {
+                        pad(out, indent);
+                        fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, _fv + 1);
+                    } else {
+                        pad(out, indent);
+                        fprintf(out, "_ltng_ds_set(&%s, \"", fv);
+                        { const char *v=_fv; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
+                        fprintf(out, "\");\n");
+                    }
                 }
                 free(fv);
             }
@@ -1490,7 +1514,24 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
                 fprintf(out, "_ltng_v_from_cstr(%s)", a->value);
         }
     } else if (a->var_type == TYPE_STRING && a->value[0] == '"') {
-        fprintf(out, "_ltng_v_string(%s)", a->value);
+        if (strstr(a->value, "{(") != NULL) {
+            const char *_sv = a->value;
+            size_t _sl = strlen(_sv);
+            const char *_raw = _sv; size_t _rl = _sl;
+            if (_sl >= 2 && _sv[0] == '"' && _sv[_sl-1] == '"') { _raw = _sv + 1; _rl = _sl - 2; }
+            char *_tmp = (char*)malloc(_rl + 1);
+            if (_tmp) {
+                memcpy(_tmp, _raw, _rl); _tmp[_rl] = 0;
+                char *_iexpr = ltng_build_interp_expr(_tmp, codegen_table);
+                free(_tmp);
+                if (_iexpr) { fprintf(out, "_ltng_v_from_cstr(%s)", _iexpr); free(_iexpr); }
+                else { fprintf(out, "_ltng_v_string(%s)", a->value); }
+            } else {
+                fprintf(out, "_ltng_v_string(%s)", a->value);
+            }
+        } else {
+            fprintf(out, "_ltng_v_string(%s)", a->value);
+        }
     } else if (a->is_variable && a->value[0] != '\0') {
         /* Box based on known static type; unknown/NUM uses dynamic inference to preserve runtime tag. */
         if (a->var_type == TYPE_INT)
