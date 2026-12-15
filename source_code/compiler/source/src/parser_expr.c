@@ -898,6 +898,28 @@ void normalize_mixed_expr(char **bufp, int *cap, int array_access_used, SymbolTa
 }
 
 
+static const char *ltng_interp_end(const char *p) {
+    int depth = 0;
+    int in_str = 0;
+    char q = 0;
+    for (const char *s = p; *s; s++) {
+        char c = *s;
+        if (in_str) {
+            if (c == '\\' && s[1]) { s++; continue; }
+            if (c == q) in_str = 0;
+            continue;
+        }
+        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
+        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
+        if (c == ')' || c == ']' || c == '}') {
+            if (depth == 0 && c == ')' && s[1] == '}') return s;
+            if (depth > 0) depth--;
+            continue;
+        }
+    }
+    return NULL;
+}
+
 VarType collect_expression(Lexer *lexer, SymbolTable *table,
                                   char **outp, int *out_cap,
                                   int stop_on_rparen, int stop_on_comma,
@@ -1362,19 +1384,89 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     pending_divmod = 0; pending_mod_op_pos = -1; pending_numeric_unary = 0;
                 }
                 {
-                    CE_GROW(1); if (1) out[pos++] = '"';
-                    for (const char *sp = tok.value; *sp && pos < out_size - 2; sp++) {
-                        unsigned char c = (unsigned char)*sp;
-                        if (c == '\\') { out[pos++]='\\'; out[pos++]='\\'; }
-                        else if (c == '"') { out[pos++]='\\'; out[pos++]='"'; }
-                        else if (c == '\n') { out[pos++]='\\'; out[pos++]='n'; }
-                        else if (c == '\t') { out[pos++]='\\'; out[pos++]='t'; }
-                        else if (c == '\r') { out[pos++]='\\'; out[pos++]='r'; }
-                        else { out[pos++] = c; }
+                    /* Interpolated string in expression context: build at runtime */
+                    int _has_interp = 0;
+                    for (const char *_ip = tok.value; *_ip; _ip++) { if (_ip[0]=='{' && _ip[1]=='(') { _has_interp = 1; break; } }
+                    if (_has_interp) {
+                        /* Build: ({ char *__is=_ltng_ds_new(""); _ltng_ds_setfmt(&__is,"fmt",args...); __is; }) */
+                        char *_fmt = (char*)malloc(256); int _fmtc=256; int _fmtl=0;
+                        char *_args = (char*)malloc(256); int _argsc=256; int _argsl=0;
+                        if (!_fmt || !_args) { free(_fmt); free(_args); CE_SNPRINTF_ADD("\"\""); if (!type_locked) result_type = TYPE_STRING; break; }
+                        _fmt[0]=0; _args[0]=0;
+                        #define _IFMT_ENS(n) do { int _need=_fmtl+(n)+4; if(_need>_fmtc){ int _nc=_fmtc*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(_fmt,_nc); if(!_nb) goto _interp_done; _fmt=_nb; _fmtc=_nc; } } while(0)
+                        #define _IARG_ENS(n) do { int _need=_argsl+(n)+4; if(_need>_argsc){ int _nc=_argsc*2; while(_nc<_need)_nc*=2; char*_nb=(char*)realloc(_args,_nc); if(!_nb) goto _interp_done; _args=_nb; _argsc=_nc; } } while(0)
+                        #define _IARG_ADD(...) do { for(;;){ int _av=_argsc-_argsl; int _sn=snprintf(_args+_argsl,_av>0?_av:0,__VA_ARGS__); if(_sn<0) goto _interp_done; if(_sn>=_av){ _IARG_ENS(_sn+1); continue; } _argsl+=_sn; break; } } while(0)
+                        for (const char *sp = tok.value; *sp; ) {
+                            if (*sp == '<') {
+                                sp++;
+                                while (*sp && *sp != '>') {
+                                    unsigned char c=(unsigned char)*sp;
+                                    _IFMT_ENS(4);
+                                    if (c=='\\') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='\\'; }
+                                    else if (c=='"') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='"'; }
+                                    else if (c=='\n') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='n'; }
+                                    else if (c=='\t') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='t'; }
+                                    else if (c=='%') { _fmt[_fmtl++]='%'; _fmt[_fmtl++]='%'; }
+                                    else { _fmt[_fmtl++]=(char)c; }
+                                    _fmt[_fmtl]=0; sp++;
+                                }
+                                if (*sp == '>') sp++;
+                            } else if (*sp == '{' && sp[1] == '(') {
+                                const char *_vstart = sp + 2;
+                                const char *_end = ltng_interp_end(_vstart);
+                                if (_end) {
+                                    int _vlen = (int)(_end - _vstart);
+                                    char *_vname = (char*)malloc((size_t)_vlen + 1);
+                                    if (_vname) {
+                                        memcpy(_vname, _vstart, (size_t)_vlen); _vname[_vlen]=0;
+                                        {
+                                            int _esz=256; char *_eo=(char*)malloc(_esz); if(_eo)_eo[0]=0;
+                                            VarType _et = _eo ? parse_expression_from_string(_vname, table, &_eo, &_esz) : TYPE_INT;
+                                            if (_et == TYPE_FLOAT || _et == TYPE_NUM) { _IFMT_ENS(2); _fmt[_fmtl++]='%'; _fmt[_fmtl++]='g'; _fmt[_fmtl]=0; _IARG_ADD(", (double)(%s)", _eo ? _eo : "0"); }
+                                            else if (_et == TYPE_BOOL) { _IFMT_ENS(2); _fmt[_fmtl++]='%'; _fmt[_fmtl++]='s'; _fmt[_fmtl]=0; _IARG_ADD(", ((%s)?\"true\":\"false\")", _eo ? _eo : "0"); }
+                                            else if (_et == TYPE_STRING || _et == TYPE_CHAR || _et == TYPE_OBJECT) { _IFMT_ENS(2); _fmt[_fmtl++]='%'; _fmt[_fmtl++]='s'; _fmt[_fmtl]=0; _IARG_ADD(", (%s)", _eo ? _eo : "\"\""); }
+                                            else { _IFMT_ENS(4); _fmt[_fmtl++]='%'; _fmt[_fmtl++]='l'; _fmt[_fmtl++]='l'; _fmt[_fmtl++]='d'; _fmt[_fmtl]=0; _IARG_ADD(", (long long)(%s)", _eo ? _eo : "0"); }
+                                            free(_eo);
+                                        }
+                                        free(_vname);
+                                    }
+                                    sp = _end + 2;
+                                } else { sp++; }
+                            } else if (*sp == '%') {
+                                _IFMT_ENS(2); _fmt[_fmtl++]='%'; _fmt[_fmtl++]='%'; _fmt[_fmtl]=0; sp++;
+                            } else {
+                                unsigned char c=(unsigned char)*sp;
+                                _IFMT_ENS(4);
+                                if (c=='\\') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='\\'; }
+                                else if (c=='"') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='"'; }
+                                else if (c=='\n') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='n'; }
+                                else if (c=='\t') { _fmt[_fmtl++]='\\'; _fmt[_fmtl++]='t'; }
+                                else { _fmt[_fmtl++]=(char)c; }
+                                _fmt[_fmtl]=0; sp++;
+                            }
+                        }
+                        _interp_done:
+                        CE_SNPRINTF_ADD("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); __is; })", _fmt, _args);
+                        free(_fmt); free(_args);
+                        #undef _IFMT_ENS
+                        #undef _IARG_ENS
+                        #undef _IARG_ADD
+                        if (!type_locked) result_type = TYPE_STRING;
+                    } else {
+                        CE_GROW(1); if (1) out[pos++] = '"';
+                        for (const char *sp = tok.value; *sp && pos < out_size - 2; sp++) {
+                            unsigned char c = (unsigned char)*sp;
+                            if (c == '\\') { out[pos++]='\\'; out[pos++]='\\'; }
+                            else if (c == '"') { out[pos++]='\\'; out[pos++]='"'; }
+                            else if (c == '\n') { out[pos++]='\\'; out[pos++]='n'; }
+                            else if (c == '\t') { out[pos++]='\\'; out[pos++]='t'; }
+                            else if (c == '\r') { out[pos++]='\\'; out[pos++]='r'; }
+                            else { out[pos++] = c; }
+                        }
+                        CE_GROW(1); if (1) out[pos++] = '"';
+                        out[pos] = '\0';
+                        if (!type_locked) result_type = TYPE_STRING;
                     }
-                    CE_GROW(1); if (1) out[pos++] = '"';
-                    out[pos] = '\0';
-                    if (!type_locked) result_type = TYPE_STRING;
                 }
                 break;
             case TOKEN_CHAR:
@@ -1690,7 +1782,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     char *cexpr = (char*)malloc(256); int cexpr_cap256 = 256;
                     if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); break; }
                     cexpr[0] = 0;
-                    build_call_cexpr(call, &cexpr, &cexpr_cap256);
+                    build_call_cexpr(call, &cexpr, &cexpr_cap256, table);
                     VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &cexpr_cap256, &_chain_rt);
                     {
                         VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
@@ -1802,7 +1894,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         char *cexpr = (char*)malloc(256); int cexpr_cap256 = 256;
                         if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); free(mangled); break; }
                         cexpr[0] = 0;
-                        build_call_cexpr(call, &cexpr, &cexpr_cap256);
+                        build_call_cexpr(call, &cexpr, &cexpr_cap256, table);
                         VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &cexpr_cap256, &_chain_rt);
                         {
                             if (chained_call) {
@@ -1919,7 +2011,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         char *cexpr = (char*)malloc(256); int cexpr_cap256 = 256;
                         if (!cexpr) { error_state_add(parser_errors, tok.line, tok.col, "Out of memory"); break; }
                         cexpr[0] = 0;
-                        build_call_cexpr(call, &cexpr, &cexpr_cap256);
+                        build_call_cexpr(call, &cexpr, &cexpr_cap256, table);
                         VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &cexpr_cap256, &_chain_rt);
                         {
                             VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
@@ -2035,7 +2127,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         ASTNode *call = parse_call_node(lexer, table, _mn_tok.value, _mn_tok.line, _mn_tok.col, recv);
                                         if (call->is_base_assign) call->is_base_assign = 0;
                                         char *ce = (char*)malloc(256); int ce_cap = 256; if(ce) ce[0]=0;
-                                        build_call_cexpr(call, &ce, &ce_cap);
+                                        build_call_cexpr(call, &ce, &ce_cap, table);
                                         CE_SNPRINTF_ADD("%s", ce);
                                         free(ce);
                                         free(_cur);
@@ -3110,7 +3202,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         ASTNode *call = parse_call_node(lexer, table, _mn_tok.value, _mn_tok.line, _mn_tok.col, recv);
                                         if (call->is_base_assign) call->is_base_assign = 0;
                                         char *cexpr = (char*)malloc(256); int cexpr_cap256 = 256; if(cexpr) cexpr[0]=0;
-                                        build_call_cexpr(call, &cexpr, &cexpr_cap256);
+                                        build_call_cexpr(call, &cexpr, &cexpr_cap256, table);
                                         VarType _chain_rt = TYPE_STRING; int chained_call = append_immediate_call_chains(lexer, table, &cexpr, &cexpr_cap256, &_chain_rt);
                                         VarType crt = chained_call ? _chain_rt : infer_call_result_type(call);
                                         CE_SNPRINTF_ADD("%s", cexpr);
@@ -3421,7 +3513,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                         ASTNode *call = parse_call_node(lexer, table, _fld2.value, _fld2.line, _fld2.col, recv);
                                         if (call->is_base_assign) call->is_base_assign = 0;
                                         char *cexpr = (char*)malloc(256); int cexpr_cap256 = 256; if(cexpr) cexpr[0]=0;
-                                        build_call_cexpr(call, &cexpr, &cexpr_cap256);
+                                        build_call_cexpr(call, &cexpr, &cexpr_cap256, table);
                                         VarType crt = infer_call_result_type(call);
                                         CE_SNPRINTF_ADD("char *__r = %s; free(__cur); _ltng_arena_push(__r); })", cexpr);
                                         if (!type_locked) result_type = crt;
@@ -4965,28 +5057,6 @@ int resolve_typeof_interpolation(const char *vname, SymbolTable *table,
     return 1;
 }
 
-static const char *ltng_interp_end(const char *p) {
-    int depth = 0;
-    int in_str = 0;
-    char q = 0;
-    for (const char *s = p; *s; s++) {
-        char c = *s;
-        if (in_str) {
-            if (c == '\\' && s[1]) { s++; continue; }
-            if (c == q) in_str = 0;
-            continue;
-        }
-        if (c == '"' || c == '\'') { in_str = 1; q = c; continue; }
-        if (c == '(' || c == '[' || c == '{') { depth++; continue; }
-        if (c == ')' || c == ']' || c == '}') {
-            if (depth == 0 && c == ')' && s[1] == '}') return s;
-            if (depth > 0) depth--;
-            continue;
-        }
-    }
-    return NULL;
-}
-
 void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int col) {
     if (tok->type != TOKEN_STRING) return;
     if (!strchr(tok->value, '{')) return;
@@ -5037,7 +5107,7 @@ void resolve_string_interpolation(Token *tok, SymbolTable *table, int line, int 
                         }
                         free(mvname);
                         int voff = (int)(vstart - 2 - tok->value);
-                        int vtotal = (int)(sp - (vstart - 2) + 1);
+                        int vtotal = (int)(sp - (vstart - 2) + 2);
                         for (int ci = voff; ci < voff + vtotal; ci++) {
                             RES_ENSURE(1);
                             resolved[rlen++] = tok->value[ci];

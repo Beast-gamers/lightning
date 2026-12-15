@@ -2263,9 +2263,13 @@ static void emit_return_value(FILE *out, ASTNode *node, const char *target, int 
     if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_OBJECT || node->var_type == TYPE_NULL ||
         node->var_type == TYPE_ARRAY || node->var_type == TYPE_NULL ||
         strstr(node->value, "_ltng_add_sn") == node->value) {
-        pad(out, indent);
-        fprintf(out, "_ltng_ds_set(&%s, %s);\n",
-            target, node->value[0] ? node->value : "\"\"");
+        if (!node->is_expr && !node->is_variable && node->value[0] != '\0' && has_interpolation(node->value)) {
+            codegen_assign_interpolated(out, target, node->value, indent);
+        } else {
+            pad(out, indent);
+            fprintf(out, "_ltng_ds_set(&%s, %s);\n",
+                target, node->value[0] ? node->value : "\"\"");
+        }
     } else if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
         pad(out, indent);
         if (bare_call) {
