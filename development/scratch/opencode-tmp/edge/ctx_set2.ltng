@@ -1,5 +1,0 @@
-function a(){ return function(x){ return x } }
-let r = 0
-let f = a()
-set r = f(8)
-write(r)

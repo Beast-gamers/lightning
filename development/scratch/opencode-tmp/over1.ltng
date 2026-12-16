@@ -1,3 +1,0 @@
-function foo(a) { return a }
-function foo(a,b) { return a+b }
-write(foo(1))

@@ -1,2 +1,0 @@
-let fn = "hello"
-write(fn(1))

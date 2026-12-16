@@ -1,4 +1,0 @@
-let add = function(a, b) {
-    return a + b
-}
-write(add(3, 4))

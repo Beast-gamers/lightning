@@ -1,3 +1,0 @@
-fun f() -> int { return 2 }
-fun g() -> int { return 3 }
-write((f() * g()) + (g() - f()))

@@ -1,3 +1,0 @@
-let x = int
-set x = "hello"
-write(x)

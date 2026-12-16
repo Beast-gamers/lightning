@@ -1,3 +1,0 @@
-write("before exit")
-exit 0
-write("after exit - should not print")

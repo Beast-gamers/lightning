@@ -1,3 +1,0 @@
-let a="ab"
-let n=3
-write(a * n)

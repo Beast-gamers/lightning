@@ -1,4 +1,0 @@
-let cube = [[[1,2,3]]]
-write(cube[1][1][1])
-write(cube[1][1][2])
-write(cube[1][1][3])

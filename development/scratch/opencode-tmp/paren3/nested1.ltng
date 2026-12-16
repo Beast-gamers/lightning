@@ -1,3 +1,0 @@
-function dbl(x) -> int { return x * 2 }
-function add(a,b) -> int { return a+b }
-write(add(dbl(3), dbl(4)))

@@ -1,2 +1,0 @@
-function greet(name) -> string { return "hi " + name }
-write(greet("bob"))

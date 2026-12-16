@@ -1,4 +1,0 @@
-function get(){ return 1 }
-let y = get()
-write(y)
-write(typeof(y))

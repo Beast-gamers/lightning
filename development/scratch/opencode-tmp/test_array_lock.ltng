@@ -1,3 +1,0 @@
-let x = array
-set x = 42
-write(x)

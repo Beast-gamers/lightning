@@ -1,2 +1,0 @@
-let a=true
-if ((a) == (true)) { write("yes") } else { write("no") }

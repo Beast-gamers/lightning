@@ -1,2 +1,0 @@
-function a(){ return function(x){ return x } }
-if (a()(0) == 0) { write("z") }

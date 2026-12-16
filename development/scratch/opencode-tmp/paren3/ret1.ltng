@@ -1,2 +1,0 @@
-function f() -> int { return 5 }
-write(f() + 3)

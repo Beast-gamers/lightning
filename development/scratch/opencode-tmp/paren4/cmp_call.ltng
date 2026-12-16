@@ -1,2 +1,0 @@
-function val() -> int { return 4 }
-if ((val() * 2) == (3 + 5)) { write("ok") } else { write("bad") }

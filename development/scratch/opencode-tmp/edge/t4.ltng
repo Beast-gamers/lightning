@@ -1,4 +1,0 @@
-function get(){ return 1 }
-let x = int
-set x = get()
-write(x)

@@ -1,2 +1,0 @@
-let x = "no"
-if (x = "hi") { write(x) }

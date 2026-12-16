@@ -1,2 +1,0 @@
-function sub(a,b){ return a - b }
-write(sub(b = 3, a = 10))

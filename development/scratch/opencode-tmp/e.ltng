@@ -1,3 +1,0 @@
-function g() { return 1 }
-function g() { return 2 }
-write(g())

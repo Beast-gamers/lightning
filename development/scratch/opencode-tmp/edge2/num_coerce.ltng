@@ -1,3 +1,0 @@
-let x=5
-let y=6
-write((x + "," + y) * 2)

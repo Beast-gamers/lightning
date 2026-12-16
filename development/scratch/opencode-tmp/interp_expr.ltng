@@ -1,3 +1,0 @@
-let x = 5
-write("$[x + 1]")
-write("$[x / 2]")

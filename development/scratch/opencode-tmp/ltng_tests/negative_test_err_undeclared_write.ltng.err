@@ -1,8 +1,0 @@
-
- --> /main/language/code/test_err_undeclared_write.ltng:3:7
-   |
- 3 | write(y)
-   |       ^
-   = error: Variable not declared
-
-Check failed: 1 error(s)

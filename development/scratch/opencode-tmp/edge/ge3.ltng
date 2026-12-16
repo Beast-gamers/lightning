@@ -1,3 +1,0 @@
-function maker(){ return function(x){ return x + 1 } }
-let v = maker()(5) + 1
-write(v)
