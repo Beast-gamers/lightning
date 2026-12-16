@@ -402,6 +402,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(n->type == NODE_CALL){
         return call_func_node(rt,e,n);
     }
+    if(n->type == NODE_ARRAY_ACCESS){
+        Bind *b=env_find(e,n->name);
+        if(b && b->v.tag==V_ARR && b->v.a){
+            long long idx=0;
+            if(n->array_index && n->array_index[0]){ const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); idx=vtoi(&iv); vfree(&iv); }
+            long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+            if(idx!=0 && i0>=0 && i0<b->v.a->n) return vcopy(&b->v.a->v[i0]);
+        }
+        return Vnull();
+    }
     if(n->is_variable && n->name && n->name[0]){
         Bind*b=env_find(e,n->name);
         if(b) return vcopy(&b->v);
@@ -761,6 +771,27 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(!src || src->v.tag!=V_ARR || !src->v.a){ rt->flow=FL_UNSUP; break; }
             Val dst=Varr();
             for(int i=0;i<src->v.a->n;i++){
+                if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
+                dst.a->v[dst.a->n++]=vcopy(&src->v.a->v[i]);
+            }
+            env_def(e,n->name,dst,0);
+            break;
+        }
+        case NODE_ARRAY_SLICE: {
+            Bind *src=env_find(e,n->value);
+            if(!src || src->v.tag!=V_ARR || !src->v.a){ rt->flow=FL_UNSUP; break; }
+            /* array_index holds "start,end" */
+            long long sidx=1,eidx=src->v.a->n;
+            if(n->array_index && n->array_index[0]){
+                const char *p=n->array_index; Val sv=eval_expr_p(rt,e,&p); sidx=vtoi(&sv); vfree(&sv);
+                p=ws(p); if(*p==','){ p++; Val ev2=eval_expr_p(rt,e,&p); eidx=vtoi(&ev2); vfree(&ev2); }
+            }
+            if(sidx==0) sidx=1;
+            if(eidx<0) eidx=src->v.a->n+eidx;
+            long long i0=sidx>0?sidx-1:0; long long i1=eidx>0?eidx-1:-1;
+            Val dst=Varr();
+            for(long long i=i0;i<=i1 && i<src->v.a->n;i++){
+                if(i<0) continue;
                 if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
                 dst.a->v[dst.a->n++]=vcopy(&src->v.a->v[i]);
             }
