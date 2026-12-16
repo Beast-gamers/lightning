@@ -1215,21 +1215,25 @@ void parse_read(Lexer *lexer, SymbolTable *table) {
         return;
     }
 
-    if (!symbol_table_has(table, arg.value)) {
-        error_state_add(parser_errors, arg.line, arg.col,
-            "Variable not declared");
-        skip_to_newline(lexer);
-        return;
+    char *mangled = mangle_name_alloc(arg.value);
+    if (!symbol_table_has(table, mangled)) {
+        /* auto-declare undeclared variable for read() */
+        symbol_table_add_local(table, mangled, TYPE_NULL);
+        const char *cname = symbol_table_get_cname(table, mangled);
+        ASTNode *decl = create_node(NODE_LET, cname, "");
+        decl->var_type = TYPE_NULL;
+        decl->is_default = 1;
+        decl->array_elem_count = 0;
+        emit(decl);
     }
 
-    if (symbol_table_is_const(table, arg.value)) {
+    if (symbol_table_is_const(table, mangled)) {
         error_state_add(parser_errors, arg.line, arg.col,
             "Cannot read into constant");
         skip_to_newline(lexer);
+        free(mangled);
         return;
     }
-
-    char *mangled = mangle_name_alloc(arg.value);
 
     VarType vtype = symbol_table_get(table, mangled);
 

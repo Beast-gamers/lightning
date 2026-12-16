@@ -1,3 +1,3 @@
-# Error: read undeclared variable
-let x = int
-read(y)
+# Error: read into constant
+const x = 5
+read(x)
