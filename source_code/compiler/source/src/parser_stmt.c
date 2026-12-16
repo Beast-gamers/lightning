@@ -9192,6 +9192,58 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                 lexer->current = _sd;
             }
             if ((mname.type == TOKEN_IDENT || token_is_name(mname)) &&
+                strcmp(mname.value, "unset") == 0) {
+                if (lexer_peek(lexer).type != TOKEN_LPAREN) {
+                    error_state_add(parser_errors, mname.line, mname.col, "Expected '(' after 'unset'");
+                    skip_to_newline(lexer);
+                    return;
+                }
+                lexer_next(lexer); /* ( */
+                if (lexer_peek(lexer).type != TOKEN_RPAREN) {
+                    error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col, "Expected ')' with no arguments for 'unset()'");
+                    skip_to_newline(lexer);
+                    return;
+                }
+                lexer_next(lexer); /* ) */
+                char *rm = mangle_name_alloc(t.value);
+                if (!symbol_table_has(table, rm)) {
+                    char *errmsg = _ltng_cfmt("Variable '%s' not declared", t.value);
+                    error_state_add(parser_errors, t.line, t.col, errmsg ? errmsg : "");
+                    free(errmsg);
+                    free(rm);
+                    return;
+                }
+                if (symbol_table_is_const(table, rm)) {
+                    char *errmsg = _ltng_cfmt("Cannot unset const variable '%s'", t.value);
+                    error_state_add(parser_errors, t.line, t.col, errmsg ? errmsg : "");
+                    free(errmsg);
+                    free(rm);
+                    return;
+                }
+                if (symbol_table_is_param(table, rm)) {
+                    char *errmsg = _ltng_cfmt("Cannot unset parameter '%s'", t.value);
+                    error_state_add(parser_errors, t.line, t.col, errmsg ? errmsg : "");
+                    free(errmsg);
+                    free(rm);
+                    return;
+                }
+                {
+                    VarType vt = symbol_table_get(table, rm);
+                    const char *cname = symbol_table_get_cname(table, rm);
+                    ASTNode *un = create_node(NODE_UNSET, cname ? cname : rm, "");
+                    un->var_type = vt;
+                    emit(un);
+                    /* remove from global-let registry (if present) so name can be redeclared */
+                    ltng_unregister_global_let_name(rm);
+                    /* also remove by cname/source form for safety */
+                    ltng_unregister_global_let_name(t.value);
+                    ltng_unregister_decl_name(rm);
+                    symbol_table_remove(table, rm);
+                }
+                free(rm);
+                return;
+            }
+            if ((mname.type == TOKEN_IDENT || token_is_name(mname)) &&
                 (strcmp(mname.value, "lock") == 0 ||
                  strcmp(mname.value, "unlock") == 0)) {
                 if (lexer_peek(lexer).type != TOKEN_LPAREN) {

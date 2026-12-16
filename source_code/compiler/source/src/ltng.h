@@ -124,6 +124,7 @@ typedef enum {
     NODE_WRITE,
     NODE_WARN,
     NODE_READ,
+    NODE_UNSET,
     NODE_LET,
     NODE_CONST,
     NODE_SET,
@@ -342,8 +343,11 @@ const char *symbol_table_get_cname(SymbolTable *table, const char *name);
 int symbol_table_is_const(SymbolTable *table, const char *name);
 void ltng_register_decl_name(const char *name);
 int ltng_decl_name_exists(const char *name);
+void ltng_unregister_decl_name(const char *name);
 void ltng_register_global_let_name(const char *name);
 int ltng_global_let_name_exists(const char *name);
+void ltng_unregister_global_let_name(const char *name);
+int symbol_table_remove(SymbolTable *table, const char *name);
 void ltng_reset_decl_names(void);
 void scope_init(Scope *scope, Scope *parent, int disallow_decl);
 void symbol_table_add_local(SymbolTable *table, const char *name, VarType type);

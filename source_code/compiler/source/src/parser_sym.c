@@ -719,6 +719,18 @@ void ltng_register_decl_name(const char *name) {
     }
     g_all_decl_names[g_all_decl_count++] = ltng_strdup(name);
 }
+void ltng_unregister_decl_name(const char *name) {
+    if (!name) return;
+    for (int i = 0; i < g_all_decl_count; i++) {
+        if (g_all_decl_names[i] && strcmp(g_all_decl_names[i], name) == 0) {
+            free(g_all_decl_names[i]);
+            g_all_decl_names[i] = g_all_decl_names[g_all_decl_count - 1];
+            g_all_decl_names[g_all_decl_count - 1] = NULL;
+            g_all_decl_count--;
+            return;
+        }
+    }
+}
 int ltng_global_let_name_exists(const char *name) {
     if (!name) return 0;
     for (int i = 0; i < g_global_let_count; i++) {
@@ -735,6 +747,34 @@ void ltng_register_global_let_name(const char *name) {
         g_global_let_names = nn; g_global_let_cap = nc;
     }
     g_global_let_names[g_global_let_count++] = ltng_strdup(name);
+}
+void ltng_unregister_global_let_name(const char *name) {
+    if (!name) return;
+    for (int i = 0; i < g_global_let_count; i++) {
+        if (g_global_let_names[i] && strcmp(g_global_let_names[i], name) == 0) {
+            free(g_global_let_names[i]);
+            g_global_let_names[i] = g_global_let_names[g_global_let_count - 1];
+            g_global_let_names[g_global_let_count - 1] = NULL;
+            g_global_let_count--;
+            return;
+        }
+    }
+}
+int symbol_table_remove(SymbolTable *table, const char *name) {
+    for (Scope *s = table; s; s = s->parent) {
+        for (int i = 0; i < s->count; i++) {
+            if (strcmp(s->vars[i].name, name) == 0 || (s->vars[i].cname && strcmp(s->vars[i].cname, name) == 0)) {
+                free(s->vars[i].name);
+                free(s->vars[i].cname);
+                free(s->vars[i].array_dims);
+                s->vars[i] = s->vars[s->count - 1];
+                memset(&s->vars[s->count - 1], 0, sizeof(VarEntry));
+                s->count--;
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
 void symbol_table_add_in_ex(SymbolTable *table, const char *name, VarType type, int unique_cname) {

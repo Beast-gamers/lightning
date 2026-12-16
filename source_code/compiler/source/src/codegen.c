@@ -163,6 +163,7 @@ static const char *node_type_name_cg(NodeType t) {
         case NODE_WRITE: return "WRITE";
         case NODE_WARN: return "WARN";
         case NODE_READ: return "READ";
+        case NODE_UNSET: return "UNSET";
         case NODE_LET: return "LET";
         case NODE_CONST: return "CONST";
         case NODE_SET: return "SET";
@@ -2605,6 +2606,25 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             break;
         case NODE_READ:
             codegen_read(out, node, indent);
+            break;
+        case NODE_UNSET:
+            {
+                pad(out, indent);
+                if (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR) {
+                    fprintf(out, "{ if (%s) _ltng_ds_set(&%s, \"\"); }\n", node->name, node->name);
+                } else if (node->var_type == TYPE_ARRAY) {
+                    fprintf(out, "{ if (%s__ah) { _ltng_arr_free(%s__ah->d, %s__ah->len); %s__ah->d=NULL; %s__ah->len=0; %s__ah->cap=0; } }\n",
+                        node->name, node->name, node->name, node->name, node->name, node->name);
+                } else if (node->var_type == TYPE_OBJECT) {
+                    fprintf(out, "{ _ltng_ds_set(&%s, \"\"); }\n", node->name);
+                } else if (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) {
+                    fprintf(out, "{ %s = _ltng_ds_new(\"0\"); }\n", node->name);
+                } else if (node->var_type == TYPE_BOOL) {
+                    fprintf(out, "{ %s = _ltng_ds_new(\"false\"); }\n", node->name);
+                } else {
+                    fprintf(out, "{ %s = _ltng_ds_new(\"0\"); }\n", node->name);
+                }
+            }
             break;
         case NODE_IF:
             codegen_if(out, node, table, indent, 1);
