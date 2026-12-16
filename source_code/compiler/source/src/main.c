@@ -1,10 +1,12 @@
 #include "ltng.h"
+#include "interp.h"
 #include <unistd.h>
 #include <sys/stat.h>
 #include <libgen.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <time.h>
+#include <sys/wait.h>
 
 static int mkdir_p(const char *path) {
     if (!path || !path[0]) return -1;
@@ -114,6 +116,7 @@ int main(int argc, char *argv[]) {
     int debug = 0;
     int check_only = 0;
     int emit_c = 0;
+    int run_mode = 0;
     char *cc_cmd = "cc";
     int file_arg = 0;
     int out_arg = 0;
@@ -127,6 +130,8 @@ int main(int argc, char *argv[]) {
             check_only = 1;
         } else if (strcmp(argv[i], "--emit-c") == 0) {
             emit_c = 1;
+        } else if (strcmp(argv[i], "--run") == 0) {
+            run_mode = 1;
         } else if (strcmp(argv[i], "--cc") == 0) {
             if (i + 1 < argc) {
                 cc_cmd = argv[++i];
@@ -139,9 +144,10 @@ int main(int argc, char *argv[]) {
     }
 
     if (file_arg == 0) {
-        fprintf(stderr, "Usage: ltng [--debug] [--check] [--emit-c] [--cc <compiler>] <file.ltng> [output]\n");
+        fprintf(stderr, "Usage: ltng [--debug] [--check] [--emit-c] [--run] [--cc <compiler>] <file.ltng> [output]\n");
         fprintf(stderr, "  Compiles a .ltng file to a native executable.\n");
         fprintf(stderr, "  --check     Only check for errors, don't compile.\n");
+        fprintf(stderr, "  --run       Run source directly (interpreter mode).\n");
         return 1;
     }
 
@@ -215,6 +221,70 @@ int main(int argc, char *argv[]) {
     if (debug) log_stage("end", "debug session finished");
     if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
     return 1;
+    }
+
+    if (run_mode) {
+        /* --run: try tree-walk interpreter first (no compiler, no binary artifact). */
+        int irc = ltng_interp_run(program, &errors, source, argv[file_arg]);
+        if (irc != 127) {
+            free(src_copy);
+            free(source);
+            codegen_free(program);
+            free(base);
+            if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
+            if (debug) log_stage("end", "debug session finished");
+            if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
+            return irc;
+        }
+        /* Fallback: generate C to compiler stdin (no .c file), compile to temp binary, execute */
+        char *run_out = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld", (int)getpid(), (long)time(NULL));
+        char *run_err = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld.err", (int)getpid(), (long)time(NULL));
+        const char *wflag = debug ? "" : " -w";
+        char *cmd = _ltng_cfmt("%s -x c -static%s -o \"%s\" - -lm >\"%s\" 2>&1", cc_cmd, wflag, run_out, run_err);
+        FILE *cc_pipe = popen(cmd, "w");
+        if (!cc_pipe) {
+            fprintf(stderr, "Error: Cannot invoke C compiler for --run\n");
+            free(cmd); free(run_err); free(run_out); free(src_copy); free(source); codegen_free(program); free(base);
+            return 1;
+        }
+        if (debug) log_stage("codegen", "generating C code (--run pipe)");
+        codegen(program, &program->symbol_table, cc_pipe, &errors);
+        if (debug) log_stage("codegen", "C generation complete (--run pipe)");
+        int cc_status = pclose(cc_pipe);
+        if (error_state_has_errors(&errors)) {
+            error_state_print(&errors);
+            remove(run_out); remove(run_err);
+            free(cmd); free(run_err); free(run_out); free(src_copy); free(source); codegen_free(program); free(base);
+            return 1;
+        }
+        if (cc_status != 0) {
+            FILE *ef = fopen(run_err, "r");
+            if (ef) { char buf[1024]; size_t rn; while ((rn=fread(buf,1,sizeof(buf),ef))>0) fwrite(buf,1,rn,stderr); fclose(ef); }
+            else fprintf(stderr, "C compiler failed (exit %d) during --run\n", cc_status);
+            remove(run_out); remove(run_err);
+            free(cmd); free(run_err); free(run_out); free(src_copy); free(source); codegen_free(program); free(base);
+            return 1;
+        }
+        remove(run_err);
+        /* execute */
+        char *run_cmd = _ltng_cfmt("\"%s\"", run_out);
+        int run_rc = system(run_cmd);
+        int exit_code = 1;
+        if (run_rc == -1) {
+            fprintf(stderr, "Error: failed to execute --run binary\n");
+            exit_code = 1;
+        } else if (WIFEXITED(run_rc)) {
+            exit_code = WEXITSTATUS(run_rc);
+        } else if (WIFSIGNALED(run_rc)) {
+            exit_code = 128 + WTERMSIG(run_rc);
+        }
+        remove(run_out);
+        free(run_cmd); free(cmd); free(run_err); free(run_out);
+        free(src_copy); free(source); codegen_free(program); free(base);
+        if (compiler_log_fp) { fclose(compiler_log_fp); compiler_log_fp = NULL; codegen_set_log(NULL); }
+        if (debug) log_stage("end", "debug session finished");
+        if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
+        return exit_code;
     }
 
     char *ir_path = _ltng_cfmt("%s/%s.ltng_ir", src_dir, base);

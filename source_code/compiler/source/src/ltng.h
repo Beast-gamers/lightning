@@ -164,6 +164,7 @@ typedef struct ASTNode {
     NodeType type;
     char *name;
     char *value;
+    char *src_expr; /* original Lightning source expression (for --run interpreter) */
     VarType var_type;
     int is_variable;
     int is_expr;
@@ -331,6 +332,7 @@ void codegen_free(Program *program);
 
 int is_c_reserved(const char *name);
 void mangle_name(const char *in, char *out, int out_size);
+char *ltng_src_slice(const char *source, int sl, int sc, int el, int ec);
 char *mangle_name_alloc(const char *in);
 
 VarType parse_expression_from_string(const char *expr, SymbolTable *table,

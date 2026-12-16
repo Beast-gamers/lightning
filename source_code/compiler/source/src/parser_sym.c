@@ -468,6 +468,7 @@ ASTNode *create_node(NodeType type, const char *name, const char *value) {
     node->type = type;
     node->name = ltng_strdup(name ? name : "");
     node->value = ltng_strdup(value ? value : "");
+    node->src_expr = NULL;
     node->variadic_name = ltng_strdup("");
     node->return_obj_base = ltng_strdup("");
     node->for_var = ltng_strdup("");
@@ -486,6 +487,32 @@ int is_bool_value(const char *value) {
            strcmp(value, "false") == 0 || strcmp(value, "f") == 0;
 }
 
+
+static const char *ltng_pos_ptr(const char *src, int line, int col) {
+    if (!src || line <= 0 || col <= 0) return NULL;
+    int l = 1, c = 1;
+    const char *p = src;
+    while (*p) {
+        if (l == line && c == col) return p;
+        if (*p == '\n') { l++; c = 1; p++; continue; }
+        c++;
+        p++;
+    }
+    if (l == line && c == col) return p;
+    return NULL;
+}
+
+char *ltng_src_slice(const char *source, int sl, int sc, int el, int ec) {
+    const char *s = ltng_pos_ptr(source, sl, sc);
+    const char *e = ltng_pos_ptr(source, el, ec);
+    if (!s || !e || e < s) return NULL;
+    size_t n = (size_t)(e - s);
+    char *out = (char *)malloc(n + 1);
+    if (!out) return NULL;
+    memcpy(out, s, n);
+    out[n] = 0;
+    return out;
+}
 const char *bool_to_str(const char *val) {
     if (strcmp(val, "true") == 0 || strcmp(val, "t") == 0) return "true";
     return "false";

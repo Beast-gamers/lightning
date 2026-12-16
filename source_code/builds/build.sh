@@ -22,6 +22,7 @@ SRCS=(
   "$SRC_DIR/codegen.c"
   "$SRC_DIR/errors.c"
   "$SRC_DIR/ir.c"
+  "$SRC_DIR/interp.c"
 )
 
 # zig targets: name|zig-triple|primary_output|aliases(comma-separated)
