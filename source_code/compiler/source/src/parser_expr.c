@@ -2395,6 +2395,45 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     pending_mod_op_pos = _pd_mop_save;
                     char *mangled = mangle_name_alloc(tok.value);
                     if (!symbol_table_has(table, mangled)) {
+                        if (strcmp(tok.value, "islocked") == 0 && lexer_peek(lexer).type == TOKEN_LPAREN) {
+                            /* islocked(varname) -> compile-time bool */
+                            lexer_next(lexer); /* ( */
+                            Token arg = lexer_next(lexer);
+                            if (!(arg.type == TOKEN_IDENT || token_is_name(arg))) {
+                                error_state_add(parser_errors, arg.line, arg.col, "Expected variable name in islocked()");
+                                skip_to_newline(lexer);
+                                CE_SNPRINTF_ADD("0");
+                                if (!type_locked) result_type = TYPE_BOOL;
+                                free(mangled);
+                                continue;
+                            }
+                            Token closep = lexer_next(lexer);
+                            if (closep.type != TOKEN_RPAREN) {
+                                error_state_add(parser_errors, closep.line, closep.col, "Expected ')' after islocked argument");
+                                skip_to_newline(lexer);
+                                CE_SNPRINTF_ADD("0");
+                                if (!type_locked) result_type = TYPE_BOOL;
+                                free(mangled);
+                                continue;
+                            }
+                            char *rm = mangle_name_alloc(arg.value);
+                            if (!symbol_table_has(table, rm)) {
+                                char *errmsg = _ltng_cfmt("Variable '%s' not declared", arg.value);
+                                error_state_add(parser_errors, arg.line, arg.col, errmsg ? errmsg : "");
+                                free(errmsg);
+                                free(rm);
+                                CE_SNPRINTF_ADD("0");
+                                if (!type_locked) result_type = TYPE_BOOL;
+                                free(mangled);
+                                continue;
+                            }
+                            int locked = symbol_table_get_locked(table, rm);
+                            free(rm);
+                            CE_SNPRINTF_ADD("%s", locked ? "1" : "0");
+                            if (!type_locked) result_type = TYPE_BOOL;
+                            free(mangled);
+                            continue;
+                        }
                         ASTNode *fndef = find_function_ast_by_name(tok.value);
                         if (fndef) {
                             CE_SNPRINTF_ADD( "\"%s\"", fndef->name);

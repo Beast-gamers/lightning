@@ -1036,7 +1036,35 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
             node = create_node(NODE_WRITE, "", bool_to_str(arg.value));
             node->is_variable = 0;
             node->var_type = TYPE_STRING;
-                } else if (is_callable_ident(table, arg.value) && lexer_peek(lexer).type == TOKEN_LPAREN) {
+        } else if (strcmp(arg.value, "islocked") == 0 && lexer_peek(lexer).type == TOKEN_LPAREN) {
+            lexer_next(lexer); /* ( */
+            Token ilarg = lexer_next(lexer);
+            if (!(ilarg.type == TOKEN_IDENT || token_is_name(ilarg))) {
+                error_state_add(parser_errors, ilarg.line, ilarg.col, "Expected variable name in islocked()");
+                skip_to_newline(lexer);
+                return;
+            }
+            Token ilclose = lexer_next(lexer);
+            if (ilclose.type != TOKEN_RPAREN) {
+                error_state_add(parser_errors, ilclose.line, ilclose.col, "Expected ')' after islocked argument");
+                skip_to_newline(lexer);
+                return;
+            }
+            char *rm = mangle_name_alloc(ilarg.value);
+            if (!symbol_table_has(table, rm)) {
+                char *errmsg = _ltng_cfmt("Variable '%s' not declared", ilarg.value);
+                error_state_add(parser_errors, ilarg.line, ilarg.col, errmsg ? errmsg : "");
+                free(errmsg);
+                free(rm);
+                skip_to_newline(lexer);
+                return;
+            }
+            int locked = symbol_table_get_locked(table, rm);
+            free(rm);
+            node = create_node(NODE_WRITE, "", locked ? "true" : "false");
+            node->is_variable = 0;
+            node->var_type = TYPE_STRING;
+        } else if (is_callable_ident(table, arg.value) && lexer_peek(lexer).type == TOKEN_LPAREN) {
             /* write(func(...)) */
             lexer_next(lexer); /* consume ( */
             ASTNode *call = parse_call_node(lexer, table, arg.value, arg.line, arg.col, NULL);
