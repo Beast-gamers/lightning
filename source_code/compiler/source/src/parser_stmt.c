@@ -8888,15 +8888,16 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
     Token token = lexer_peek(lexer);
     g_stmt_line = token.line;
     g_stmt_col = token.col;
-    /* terminal.write/error/warn(...) */
+    /* terminal.write/error/warn/read(...) */
     if (token.type == TOKEN_IDENT && strcmp(token.value, "terminal") == 0 && lexer->current + 3 < lexer->count) {
         Token _d1 = lexer->tokens[lexer->current + 1];
         Token _d2 = lexer->tokens[lexer->current + 2];
         Token _d3 = lexer->tokens[lexer->current + 3];
-        if (_d1.type == TOKEN_DOT && (_d2.type == TOKEN_IDENT || token_is_name(_d2) || _d2.type == TOKEN_WRITE) && _d3.type == TOKEN_LPAREN) {
+        if (_d1.type == TOKEN_DOT && (_d2.type == TOKEN_IDENT || token_is_name(_d2) || _d2.type == TOKEN_WRITE || _d2.type == TOKEN_READ) && _d3.type == TOKEN_LPAREN) {
             if (strcmp(_d2.value, "write") == 0) { lexer_next(lexer); lexer_next(lexer); parse_write(lexer, table); return; }
             if (strcmp(_d2.value, "warn") == 0)  { lexer_next(lexer); lexer_next(lexer); parse_warn(lexer, table); return; }
             if (strcmp(_d2.value, "error") == 0) { lexer_next(lexer); lexer_next(lexer); parse_error_call(lexer, table); return; }
+            if (strcmp(_d2.value, "read") == 0)  { lexer_next(lexer); lexer_next(lexer); parse_read(lexer, table); return; }
         }
     }
     /* error(...) / warn(...) as statement */
