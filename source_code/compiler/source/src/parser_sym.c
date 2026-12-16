@@ -694,6 +694,10 @@ static int g_all_decl_cap = 0;
 static char **g_global_let_names = NULL;
 static int g_global_let_count = 0;
 static int g_global_let_cap = 0;
+static char **g_unset_names = NULL;
+static int *g_unset_counts = NULL;
+static int g_unset_n = 0;
+static int g_unset_cap = 0;
 void ltng_reset_decl_names(void) {
     for (int i = 0; i < g_all_decl_count; i++) free(g_all_decl_names[i]);
     free(g_all_decl_names);
@@ -701,6 +705,36 @@ void ltng_reset_decl_names(void) {
     for (int i = 0; i < g_global_let_count; i++) free(g_global_let_names[i]);
     free(g_global_let_names);
     g_global_let_names = NULL; g_global_let_count = 0; g_global_let_cap = 0;
+    for (int i = 0; i < g_unset_n; i++) free(g_unset_names[i]);
+    free(g_unset_names); free(g_unset_counts);
+    g_unset_names = NULL; g_unset_counts = NULL; g_unset_n = 0; g_unset_cap = 0;
+}
+int ltng_unset_name_count(const char *name) {
+    if (!name) return 0;
+    for (int i = 0; i < g_unset_n; i++) {
+        if (g_unset_names[i] && strcmp(g_unset_names[i], name) == 0) return g_unset_counts[i];
+    }
+    return 0;
+}
+int ltng_unset_name_bump(const char *name) {
+    if (!name) return 0;
+    for (int i = 0; i < g_unset_n; i++) {
+        if (g_unset_names[i] && strcmp(g_unset_names[i], name) == 0) {
+            g_unset_counts[i]++;
+            return g_unset_counts[i];
+        }
+    }
+    if (g_unset_n >= g_unset_cap) {
+        int nc = g_unset_cap ? g_unset_cap * 2 : 32;
+        char **nn = (char**)realloc(g_unset_names, nc * sizeof(char*));
+        int *ncnts = (int*)realloc(g_unset_counts, nc * sizeof(int));
+        if (!nn || !ncnts) return 0;
+        g_unset_names = nn; g_unset_counts = ncnts; g_unset_cap = nc;
+    }
+    g_unset_names[g_unset_n] = ltng_strdup(name);
+    g_unset_counts[g_unset_n] = 1;
+    g_unset_n++;
+    return 1;
 }
 int ltng_decl_name_exists(const char *name) {
     if (!name) return 0;
@@ -810,7 +844,13 @@ void symbol_table_add_in_ex(SymbolTable *table, const char *name, VarType type, 
     if (unique_cname) {
         { char *_s = _ltng_cfmt("_v%d_%s", g_scope_var_uid++, name); free(ve->cname); ve->cname = _s ? _s : ltng_strdup(""); }
     } else {
-        { free(ve->cname); ve->cname = ltng_strdup(name); }
+        int _unset_n = ltng_unset_name_count(name);
+        if (_unset_n > 0) {
+            char *_s = _ltng_cfmt("%s__u%d", name, _unset_n);
+            free(ve->cname); ve->cname = _s ? _s : ltng_strdup(name);
+        } else {
+            { free(ve->cname); ve->cname = ltng_strdup(name); }
+        }
     }
     ve->type = type;
     ve->is_const = 0;

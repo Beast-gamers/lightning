@@ -344,6 +344,8 @@ int symbol_table_is_const(SymbolTable *table, const char *name);
 void ltng_register_decl_name(const char *name);
 int ltng_decl_name_exists(const char *name);
 void ltng_unregister_decl_name(const char *name);
+int ltng_unset_name_bump(const char *name);
+int ltng_unset_name_count(const char *name);
 void ltng_register_global_let_name(const char *name);
 int ltng_global_let_name_exists(const char *name);
 void ltng_unregister_global_let_name(const char *name);
