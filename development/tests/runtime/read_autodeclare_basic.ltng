@@ -1,0 +1,7 @@
+read(x)
+write(typeof(x))
+terminal.read(y)
+write(typeof(y))
+let z = "old"
+read(z)
+write(typeof(z))

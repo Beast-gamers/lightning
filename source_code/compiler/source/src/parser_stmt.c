@@ -1721,9 +1721,12 @@ static int collect_dynamic_add_param_mask(ASTNode *fn, const char *expr, unsigne
                 else if (expr[i] == ')') { depth--; if (depth == 0 && i + 1 < len) { wraps = 0; break; } }
             }
             if (wraps && depth == 0) {
-                char tmp[4096]; size_t il = len - 2; if (il >= sizeof(tmp)) return 0;
+                size_t il = len - 2;
+                char *tmp = (char*)malloc(il + 1); if (!tmp) return 0;
                 memcpy(tmp, expr + 1, il); tmp[il] = '\0';
-                return collect_dynamic_add_param_mask(fn, tmp, mask, count);
+                int _r = collect_dynamic_add_param_mask(fn, tmp, mask, count);
+                free(tmp);
+                return _r;
             }
         }
     }
@@ -1744,20 +1747,28 @@ static int collect_dynamic_add_param_mask(ASTNode *fn, const char *expr, unsigne
             else if (c == ',' && depth == 0) { comma = k; found = 1; break; }
         }
         if (!found) return 0;
-        char left[4096], right[4096];
-        if (comma >= sizeof(left) || (il - comma - 1) >= sizeof(right)) return 0;
+        char *left = (char*)malloc(comma + 1);
+        char *right = (char*)malloc(il - comma);
+        if (!left || !right) { free(left); free(right); return 0; }
         memcpy(left, inner, comma); left[comma] = '\0';
         memcpy(right, inner + comma + 1, il - comma - 1); right[il - comma - 1] = '\0';
-        return collect_dynamic_add_param_mask(fn, left, mask, count)
-            && collect_dynamic_add_param_mask(fn, right, mask, count);
+        {
+            int _r = collect_dynamic_add_param_mask(fn, left, mask, count)
+                && collect_dynamic_add_param_mask(fn, right, mask, count);
+            free(left); free(right);
+            return _r;
+        }
     }
     /* bare identifier = param? */
-    char id[128];
-    if (!dynamic_add_bare_ident(expr, strlen(expr), id, sizeof(id))) return 0;
+    size_t _idlen = strlen(expr);
+    char *id = (char*)malloc(_idlen + 1);
+    if (!id) return 0;
+    if (!dynamic_add_bare_ident(expr, _idlen, id, _idlen + 1)) { free(id); return 0; }
     int idx = dynamic_add_param_index(fn, id);
-    if (idx < 0 || idx >= 32) return 0;
+    if (idx < 0 || idx >= 32) { free(id); return 0; }
     *mask |= (1u << idx);
     (*count)++;
+    free(id);
     return 1;
 }
 
@@ -1812,23 +1823,25 @@ static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
     const char *suf = "__ah->d";
     const char *p = expr;
     int seen = 0;
-    char pname[128] = "";
+    char *pname = NULL;
     while ((p = strstr(p, pat)) != NULL) {
         p += strlen(pat);
         while (*p == ' ' || *p == '\t') p++;
         const char *q = strstr(p, suf);
-        if (!q) return 0;
+        if (!q) { free(pname); return 0; }
         size_t nl = (size_t)(q - p);
-        if (nl == 0 || nl >= sizeof(pname)) return 0;
-        char cur[128];
+        if (nl == 0) { free(pname); return 0; }
+        char *cur = (char*)malloc(nl + 1);
+        if (!cur) { free(pname); return 0; }
         memcpy(cur, p, nl);
         cur[nl] = '\0';
-        if (seen == 0) snprintf(pname, sizeof(pname), "%s", cur);
-        else if (strcmp(pname, cur) != 0) return 0;
+        if (seen == 0) { pname = cur; }
+        else if (strcmp(pname, cur) != 0) { free(cur); free(pname); return 0; }
+        else { free(cur); }
         seen++;
         p = q + strlen(suf);
     }
-    if (seen < 1) return 0;
+    if (seen < 1) { free(pname); return 0; }
     /* Must be either a single arr_get expression or an _ltng_add_sn chain containing them.
        Reject if it references other params as bare idents in a way that suggests mixed use. */
     /* Accept: contains _ltng_add_sn or is just an arr_get block */
@@ -1836,9 +1849,10 @@ static int detect_array_index_add_param(ASTNode *fn, int *out_p) {
         /* single element access - ok */
     } else {
         /* multi-element or add form: require _ltng_add_sn presence */
-        if (strstr(expr, "_ltng_add_sn(") == NULL) return 0;
+        if (strstr(expr, "_ltng_add_sn(") == NULL) { free(pname); return 0; }
     }
     int idx = dynamic_add_param_index(fn, pname);
+    free(pname);
     if (idx < 0) return 0;
     *out_p = idx;
     return 1;
@@ -2304,8 +2318,9 @@ void emit_chained_methods_on_array_var(Lexer *lexer, SymbolTable *table,
                 VarType arg_type = TYPE_NULL;
                 if (lexer_peek(lexer).type == TOKEN_LBRACE) {
                     static int _push_obj_ctr = 0;
-                    char _tn[64]; snprintf(_tn, sizeof(_tn), "__push_obj_%d", ++_push_obj_ctr);
-                    char *_tm = mangle_name_alloc(_tn);
+                    char *_tn = _ltng_cfmt("__push_obj_%d", ++_push_obj_ctr);
+                    char *_tm = mangle_name_alloc(_tn ? _tn : "__push_obj");
+                    free(_tn);
                     lexer_next(lexer); /* consume { */
                     parse_object_literal(lexer, table, _tm, 0, 0);
                     const char *_cn = symbol_table_get_cname(table, _tm);
@@ -4087,8 +4102,9 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         VarType rhs_type = TYPE_NULL;
         if (lexer_peek(lexer).type == TOKEN_LBRACE) {
             static int _aset_obj_ctr = 0;
-            char _tn[64]; snprintf(_tn, sizeof(_tn), "__aset_obj_%d", ++_aset_obj_ctr);
-            char *_tm = mangle_name_alloc(_tn);
+            char *_tn = _ltng_cfmt("__aset_obj_%d", ++_aset_obj_ctr);
+            char *_tm = mangle_name_alloc(_tn ? _tn : "__aset_obj");
+            free(_tn);
             lexer_next(lexer);
             parse_object_literal(lexer, table, _tm, 0, 0);
             const char *_cn = symbol_table_get_cname(table, _tm);
@@ -8083,20 +8099,23 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                         const char *pat = "_ltng_arr_get(";
                         const char *suf = "__ah->d";
                         const char *p2 = arr->value ? arr->value : "";
-                        char pname2[128] = ""; int seen2 = 0; int multi = 0;
+                        char *pname2 = NULL; int seen2 = 0; int multi = 0;
                         while ((p2 = strstr(p2, pat)) != NULL) {
                             p2 += strlen(pat);
                             while (*p2 == ' ' || *p2 == '\t') p2++;
                             const char *q2 = strstr(p2, suf);
                             if (!q2) break;
                             size_t nl = (size_t)(q2 - p2);
-                            if (nl == 0 || nl >= sizeof(pname2)) { multi = 1; break; }
-                            char cur[128]; memcpy(cur, p2, nl); cur[nl] = 0;
-                            if (seen2 == 0) snprintf(pname2, sizeof(pname2), "%s", cur);
-                            else if (strcmp(pname2, cur) != 0) { multi = 1; break; }
+                            if (nl == 0) { multi = 1; break; }
+                            char *cur = (char*)malloc(nl + 1);
+                            if (!cur) { multi = 1; break; }
+                            memcpy(cur, p2, nl); cur[nl] = 0;
+                            if (seen2 == 0) { pname2 = cur; }
+                            else if (strcmp(pname2, cur) != 0) { free(cur); multi = 1; break; }
+                            else { free(cur); }
                             seen2++; p2 = q2 + strlen(suf);
                         }
-                        if (seen2 >= 1 && !multi) {
+                        if (seen2 >= 1 && !multi && pname2) {
                             for (int _pi = 0; _pi < efi->param_count; _pi++) {
                                 char *_pm = mangle_name_alloc(efi->param_names[_pi] ? efi->param_names[_pi] : "");
                                 int _match = (_pm && strcmp(_pm, pname2) == 0);
@@ -8104,6 +8123,7 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                                 if (_match) { efi->return_array_source_param = _pi; break; }
                             }
                         }
+                        free(pname2);
                     }
                 }
             }
@@ -9238,6 +9258,7 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                     /* also remove by cname/source form for safety */
                     ltng_unregister_global_let_name(t.value);
                     ltng_unregister_decl_name(rm);
+                    ltng_unset_name_bump(rm);
                     symbol_table_remove(table, rm);
                 }
                 free(rm);
@@ -9348,8 +9369,9 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                             VarType arg_type = TYPE_NULL;
                             if (lexer_peek(lexer).type == TOKEN_LBRACE) {
                                 static int _push_obj_ctr2 = 0;
-                                char _tn[64]; snprintf(_tn, sizeof(_tn), "__push_obj_%d", ++_push_obj_ctr2);
-                                char *_tm = mangle_name_alloc(_tn);
+                                char *_tn = _ltng_cfmt("__push_obj_%d", ++_push_obj_ctr2);
+                                char *_tm = mangle_name_alloc(_tn ? _tn : "__push_obj");
+                                free(_tn);
                                 lexer_next(lexer);
                                 parse_object_literal(lexer, table, _tm, 0, 0);
                                 const char *_cn = symbol_table_get_cname(table, _tm);

@@ -1,0 +1,24 @@
+let x = 10
+write(x)
+x.unset()
+let x = 20
+write(x)
+x.unset()
+let x = "hello"
+write(x)
+
+let y = int
+write(islocked(y))
+y.unset()
+let y = 99
+write(y)
+write(islocked(y))
+
+function demo() {
+    let z = 5
+    write(z)
+    z.unset()
+    let z = 6
+    write(z)
+}
+demo()

@@ -1,0 +1,22 @@
+terminal.write("hello")
+write("a", "b", 3)
+terminal.write("x", "y")
+write("hello,world")
+try {
+    error("boom")
+} catch (e) {
+    write(e.type)
+    write(e.message)
+}
+try {
+    terminal.error("MyErr", "bad")
+} catch (e) {
+    write(e.type)
+    write(e.message)
+}
+try {
+    terminal.error("oops")
+} catch (e) {
+    write(e.type)
+    write(e.message)
+}

@@ -1,0 +1,34 @@
+let a = int
+let b = float
+let c = num
+let d = 10
+write(islocked(a))
+write(islocked(b))
+write(islocked(c))
+write(islocked(d))
+write(typeof(islocked(a)))
+
+a.unlock()
+write(islocked(a))
+a.lock()
+write(islocked(a))
+
+const k = 5
+write(islocked(k))
+
+let s = "hi"
+write(islocked(s))
+s.lock()
+write(islocked(s))
+s.unlock()
+write(islocked(s))
+
+let arr = [1, 2, 3]
+write(islocked(arr))
+
+if (islocked(c)) {
+    write("c-locked")
+}
+if (islocked(d) == false) {
+    write("d-unlocked")
+}

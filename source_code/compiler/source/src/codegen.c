@@ -2257,7 +2257,7 @@ static void codegen_try(FILE *out, ASTNode *node, SymbolTable *table, int indent
             pad(out, indent + 2); fprintf(out, "LtngExcSaved _ltng_cm%d; _ltng_exc_saved_init(&_ltng_cm%d);\n", id, id);
             pad(out, indent + 2); fprintf(out, "_ltng_exc_save_to(&_ltng_cm%d);\n", id);
             pad(out, indent + 2); fprintf(out, "_ltng_exc_save_rt_push(&_ltng_cm%d);\n", id);
-            { char _cmn[64]; snprintf(_cmn, sizeof(_cmn), "_ltng_cm%d", id); _exc_save_push(_cmn); }
+            { char *_cmn = _ltng_cfmt("_ltng_cm%d", id); if (_cmn) { _exc_save_push(_cmn); free(_cmn); } }
             {
                 int saved = g_cleanup_count;
                 g_cleanup_count = base;
@@ -2618,11 +2618,11 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 } else if (node->var_type == TYPE_OBJECT) {
                     fprintf(out, "{ _ltng_ds_set(&%s, \"\"); }\n", node->name);
                 } else if (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) {
-                    fprintf(out, "{ %s = _ltng_ds_new(\"0\"); }\n", node->name);
+                    fprintf(out, "{ _ltng_ds_set(&%s, \"0\"); }\n", node->name);
                 } else if (node->var_type == TYPE_BOOL) {
-                    fprintf(out, "{ %s = _ltng_ds_new(\"false\"); }\n", node->name);
+                    fprintf(out, "{ _ltng_ds_set(&%s, \"false\"); }\n", node->name);
                 } else {
-                    fprintf(out, "{ %s = _ltng_ds_new(\"0\"); }\n", node->name);
+                    fprintf(out, "{ _ltng_ds_set(&%s, \"0\"); }\n", node->name);
                 }
             }
             break;
@@ -3116,7 +3116,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
     fprintf(out, "static char *_ltng_ds_take(char *s){ return s ? s : _ltng_ds_new(\"\"); }\n");
     fprintf(out, "static char *_ltng_ds_slot_set(char **slot, char *s){ if(!slot) { if(s) free(s); return \"\"; } char *oldp=*slot; if(oldp){ _ltng_elem_release(oldp); free(oldp); } if(!s) s=_ltng_ds_new(\"\"); _ltng_handle_retain(s); *slot=s; if(s!=oldp) _ltng_locals_update(oldp,s); _ltng_cap_sync_slot(slot); return *slot; }\n");
     fprintf(out, "static char *_ltng_ds_slot_set_cstr(char **slot, const char *s){ if(!slot) return \"\"; char *n=_ltng_ds_new(s); return _ltng_ds_slot_set(slot,n); }\n");
-    fprintf(out, "static char *_ltng_ds_vfmt(const char *fmt, va_list ap){ va_list ap2; va_copy(ap2,ap); int n=vsnprintf(NULL,0,fmt,ap); va_end(ap); if(n<0){ va_end(ap2); return _ltng_ds_new(\"\"); } char *p=(char*)malloc((size_t)n+1); if(!p){ va_end(ap2); return _ltng_ds_new(\"\"); } vsnprintf(p,(size_t)n+1,fmt,ap2); va_end(ap2); return p; }\n");
+    fprintf(out, "static char *_ltng_ds_vfmt(const char *fmt, va_list ap){ va_list ap2; va_copy(ap2,ap); int n=vsnprintf(NULL,0,fmt,ap2); va_end(ap2); if(n<0){ return _ltng_ds_new(\"\"); } char *p=(char*)malloc((size_t)n+1); if(!p){ return _ltng_ds_new(\"\"); } va_copy(ap2,ap); vsnprintf(p,(size_t)n+1,fmt,ap2); va_end(ap2); return p; }\n");
     fprintf(out, "static char *_ltng_ds_fmt(const char *fmt, ...){ va_list ap; va_start(ap,fmt); char *p=_ltng_ds_vfmt(fmt,ap); va_end(ap); return p; }\n");
     fprintf(out, "static void _ltng_ds_setfmt(char **dst, const char *fmt, ...){ if(!dst) return; va_list ap; va_start(ap,fmt); char *p=_ltng_ds_vfmt(fmt,ap); va_end(ap); _ltng_ds_slot_set(dst,p); }\n");
 

@@ -80,10 +80,10 @@ char *ltng_build_interp_expr(const char *str, SymbolTable *table) {
         else { _BIE_FE(1); fmt[fmtl++]=*sp; fmt[fmtl]=0; sp++; }
     }
     {
-        size_t nlen = strlen("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"\"%s); __is; })") + strlen(fmt) + strlen(args) + 16;
+        size_t nlen = strlen("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"\"%s); _ltng_arena_push(__is); })") + strlen(fmt) + strlen(args) + 16;
         char *out = (char*)malloc(nlen);
         if (!out) goto _bie_err;
-        snprintf(out, nlen, "({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); __is; })", fmt, args);
+        snprintf(out, nlen, "({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); _ltng_arena_push(__is); })", fmt, args);
         free(fmt); free(args);
         #undef _BIE_FE
         #undef _BIE_AE
@@ -180,9 +180,10 @@ int parse_array_literal(Lexer *lexer, SymbolTable *table, ASTNode *node) {
         Token t2 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : t1;
         if (t1.type == TOKEN_LBRACE) {
             static int _obj_lit_arr_ctr = 0;
-            char _tmpn[64];
-            snprintf(_tmpn, sizeof(_tmpn), "__arr_obj_%d", ++_obj_lit_arr_ctr);
+            char *_tmpn = _ltng_cfmt("__arr_obj_%d", ++_obj_lit_arr_ctr);
+            if (!_tmpn) continue;
             char *_tmpm = mangle_name_alloc(_tmpn);
+            free(_tmpn);
             lexer_next(lexer); /* consume { */
             parse_object_literal(lexer, table, _tmpm, 0, 0);
             const char *_ocname = symbol_table_get_cname(table, _tmpm);
@@ -1512,7 +1513,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             }
                         }
                         _interp_done:
-                        CE_SNPRINTF_ADD("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); __is; })", _fmt, _args);
+                        CE_SNPRINTF_ADD("({ char *__is=_ltng_ds_new(\"\"); _ltng_ds_setfmt(&__is, \"%s\"%s); _ltng_arena_push(__is); })", _fmt, _args);
                         free(_fmt); free(_args);
                         #undef _IFMT_ENS
                         #undef _IARG_ENS

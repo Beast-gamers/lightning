@@ -1,0 +1,5 @@
+warn("careful")
+terminal.warn("also careful")
+let x = 7
+warn("x={(x)}")
+write("done")
