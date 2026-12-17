@@ -621,12 +621,31 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 q=ws(q);
                 if(*q==')'){ q++; args[argc++]=Vstr(buf); p2=q; continue; }
             }
-            /* simple ident */
+            /* simple ident or ident ? ident : ... */
             const char *id0=q; while(isalnum((unsigned char)*q)||*q=='_') q++;
             if(q>id0){
                 char vname[256]; size_t vnlen=(size_t)(q-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
                 memcpy(vname,id0,vnlen); vname[vnlen]=0;
-                q=ws(q);
+                const char *q2=ws(q);
+                if(*q2=='?'){
+                    /* pattern: x ? x : "0" */
+                    const char *q3=q2+1; q3=ws(q3);
+                    const char *id1=q3; while(isalnum((unsigned char)*id1)||*id1=='_') q3++;
+                    if(q3>id1 && strncmp(id1,vname,vnlen)==0 && (size_t)(q3-id1)==vnlen){
+                        /* skip to closing paren of wrapper */
+                        /* find matching ) for the outer wrapper by scanning */
+                        int depth=1; const char *qq=q; /* q is after ident */
+                        while(*qq && depth>0){ if(*qq=='(') depth++; else if(*qq==')'){ depth--; if(depth==0) break; } qq++; }
+                        if(*qq==')'){
+                            qq++;
+                            Bind *b = env_find(e,vname);
+                            args[argc++] = b?vcopy(&b->v):Vnull();
+                            p2=qq;
+                            continue;
+                        }
+                    }
+                }
+                q=q2;
                 if(*q==')'){
                     q++;
                     Bind *b = env_find(e,vname);
@@ -771,7 +790,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             }
         }
         /* Try evaluating lowered C expr via builtin call handlers (only simple call/expr forms) */
-        if(lowered && strncmp(lowered,"_ltng_v_",8)==0 && strstr(lowered,"_ltng_v_null()") && !strstr(lowered,"({")){
+        if(lowered && strstr(lowered,"_ltng_v_null()") && !strstr(lowered,"({")){
             Val r = try_eval_lowered_call(rt,e,lowered);
             if(rt->flow!=FL_UNSUP){ free(src); return r; }
             /* reset UNSUP and continue to normal fallback path */
