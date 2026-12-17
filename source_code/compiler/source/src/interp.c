@@ -591,6 +591,24 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0 || strncmp(p2,"_ltng_v_from_cstr(",18)==0){
             const char *q = (strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0) ? p2+22 : p2+18;
             q=ws(q);
+            /* _ltng_ad((double)(N)) or _ltng_ds_new("...") */
+            if(strncmp(q,"_ltng_ds_new(",13)==0){
+                const char *qq=q+13; qq=ws(qq);
+                if(*qq=='"'){
+                    char buf[1024]; size_t bi=0; qq++;
+                    while(*qq && *qq!='"' && bi+1<sizeof(buf)){
+                        if(*qq=='\\' && qq[1]){ qq++; char c=*qq++; if(c=='n') buf[bi++]='\n'; else if(c=='t') buf[bi++]='\t'; else if(c=='"') buf[bi++]='"'; else if(c=='\\') buf[bi++]='\\'; else { buf[bi++]=c; } }
+                        else buf[bi++]=*qq++;
+                    }
+                    if(*qq=='"') qq++;
+                    buf[bi]=0;
+                    qq=ws(qq); if(*qq==')') qq++; qq=ws(qq); if(*qq==')'){ qq++; args[argc++]=Vstr(buf); p2=qq; continue; }
+                }
+            }
+            if(strncmp(q,"_ltng_ad((double)(",18)==0){
+                const char *qq=q+18; char *endp=NULL; double v=strtod(qq,&endp);
+                if(endp && endp!=qq){ qq=endp; while(*qq==')') qq++; if(*qq==')'){ qq++; args[argc++]=Vfloat(v); p2=qq; continue; } }
+            }
             /* string literal */
             if(*q=='"'){
                 char buf[1024]; size_t bi=0; q++;
