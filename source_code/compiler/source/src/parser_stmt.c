@@ -772,7 +772,9 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
                     else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                     else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                     else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
-                    else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+                    else if (a->var_type == TYPE_INT) STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_int((long long)(%s))", a->value);
+                    else if (a->var_type == TYPE_FLOAT) STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_float((double)(%s))", a->value);
+                    else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_num((double)(%s))", a->value);
                     /* p grown dynamically */
                 }
                 STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
@@ -1348,11 +1350,19 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
             while (*_end && (((*_end>='a'&&*_end<='z')||(*_end>='A'&&*_end<='Z')||(*_end>='0'&&*_end<='9')||*_end=='_'))) _end++;
             if (_end > _inner && *_end == ')' && _end[1] == '\0') {
                 STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%.*s)", (int)(_end - _inner), _inner);
+            } else if (a->var_type == TYPE_INT) {
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_int((long long)(%s))", a->value);
+            } else if (a->var_type == TYPE_FLOAT) {
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_float((double)(%s))", a->value);
             } else {
-                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+                STMT_APPEND(*outp, *cap, *pos, "_ltng_v_num((double)(%s))", a->value);
             }
+        } else if (a->var_type == TYPE_INT) {
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_int((long long)(%s))", a->value);
+        } else if (a->var_type == TYPE_FLOAT) {
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_float((double)(%s))", a->value);
         } else {
-            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_num((double)(%s))", a->value);
         }
     }
 }
@@ -1497,8 +1507,12 @@ int append_immediate_call_chains(Lexer *lexer, SymbolTable *table, char **cexpr,
                     STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
                 else if (a->value[0] == '\0')
                     STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
+                else if (a->var_type == TYPE_INT)
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_int((long long)(%s))", a->value);
+                else if (a->var_type == TYPE_FLOAT)
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_float((double)(%s))", a->value);
                 else
-                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+                    STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_num((double)(%s))", a->value);
                 /* p grown dynamically */
             }
             STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
@@ -2071,8 +2085,12 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
                 STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(((%s)?\"true\":\"false\"))", a->value);
             else if (a->value[0] == '\0')
                 STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
+            else if (a->var_type == TYPE_INT)
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_int((long long)(%s))", a->value);
+            else if (a->var_type == TYPE_FLOAT)
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_float((double)(%s))", a->value);
             else
-                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+                STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_num((double)(%s))", a->value);
             /* p grown dynamically */
         }
         STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
@@ -9035,7 +9053,9 @@ void parse_statement(Lexer *lexer, SymbolTable *table) {
                         else if (a->is_variable && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                         else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT) && a->value[0] != '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(%s)", a->value);
                         else if (a->value[0] == '\0') STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(\"\")");
-                        else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_from_cstr(_ltng_ad((double)(%s)))", a->value);
+                        else if (a->var_type == TYPE_INT) STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_int((long long)(%s))", a->value);
+                    else if (a->var_type == TYPE_FLOAT) STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_float((double)(%s))", a->value);
+                    else STMT_APPEND(next_expr, next_expr_cap, p, ",_ltng_v_num((double)(%s))", a->value);
                         /* p grown dynamically */
                     }
                     STMT_APPEND(next_expr, next_expr_cap, p, ")); free(__ct%d); __ctr%d; })", cid, cid);
