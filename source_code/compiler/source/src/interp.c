@@ -513,6 +513,98 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     return src;
 }
 
+static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
+    if(!lowered) { rt->flow=FL_UNSUP; return Vnull(); }
+    const char *p = lowered;
+    /* unwrap outer wrappers like _ltng_v_cstr(...), _ltng_v_box_ret(...), _ltng_v_intstr(...) */
+    while(strncmp(p,"_ltng_v_",8)==0){
+        const char *q = strchr(p,'(');
+        if(!q) { rt->flow=FL_UNSUP; return Vnull(); }
+        p = q+1;
+        p = ws(p);
+        /* if wrapper is _ltng_v_box_ret(x, n) or _ltng_arena_push(x) keep going inward */
+        if(strncmp(p,"_ltng_arena_push(",17)==0){ p += 17; p=ws(p); continue; }
+        /* stop if we see a user-like call: ident(_ltng_v_null(), */
+        break;
+    }
+    /* now expect fname(_ltng_v_null(), line, col, args...) */
+    const char *fnstart = p;
+    if(!(isalpha((unsigned char)*fnstart)||*fnstart=='_')) { rt->flow=FL_UNSUP; return Vnull(); }
+    const char *fnend = fnstart;
+    while(isalnum((unsigned char)*fnend)||*fnend=='_') fnend++;
+    size_t fnlen = (size_t)(fnend-fnstart);
+    if(fnlen==0 || fnlen>=128) { rt->flow=FL_UNSUP; return Vnull(); }
+    char fname[128]; memcpy(fname,fnstart,fnlen); fname[fnlen]=0;
+    /* skip internal helper names */
+    if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; return Vnull(); }
+    const char *p2 = ws(fnend);
+    if(*p2!='('){ rt->flow=FL_UNSUP; return Vnull(); }
+    p2++; p2 = ws(p2);
+    if(strncmp(p2,"_ltng_v_null()",14)!=0){ rt->flow=FL_UNSUP; return Vnull(); }
+    p2 += 14; p2=ws(p2);
+    /* skip , line, col */
+    if(*p2==','){
+        p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2);
+        if(*p2==','){ p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2); }
+    }
+    Val args[32]; int argc=0;
+    while(*p2 && *p2!=')' && argc<32){
+        p2=ws(p2);
+        if(*p2==','){ p2++; continue; }
+        if(*p2==')') break;
+        /* parse common arg wrappers */
+        if(strncmp(p2,"_ltng_v_int((long long)(",24)==0){
+            p2+=24; char *endp=NULL; long long v=strtoll(p2,&endp,10); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
+            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vint(v); continue;
+        }
+        if(strncmp(p2,"_ltng_v_num((double)(",21)==0){
+            p2+=21; char *endp=NULL; double v=strtod(p2,&endp); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
+            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vfloat(v); continue;
+        }
+        if(strncmp(p2,"_ltng_v_float((double)(",23)==0){
+            p2+=23; char *endp=NULL; double v=strtod(p2,&endp); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
+            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vfloat(v); continue;
+        }
+        if(strncmp(p2,"_ltng_v_bool(1)",15)==0){ p2+=15; args[argc++]=Vbool(1); continue; }
+        if(strncmp(p2,"_ltng_v_bool(0)",15)==0){ p2+=15; args[argc++]=Vbool(0); continue; }
+        if(strncmp(p2,"_ltng_v_null()",14)==0){ p2+=14; args[argc++]=Vnull(); continue; }
+        if(strncmp(p2,"_ltng_v_string(",15)==0){
+            p2+=15; p2=ws(p2);
+            if(*p2=='"'){
+                char buf[1024]; size_t bi=0; p2++;
+                while(*p2 && *p2!='"' && bi+1<sizeof(buf)){
+                    if(*p2=='\\' && p2[1]){ p2++; char c=*p2++; if(c=='n') buf[bi++]='\n'; else if(c=='t') buf[bi++]='\t'; else if(c=='"') buf[bi++]='"'; else if(c=='\\') buf[bi++]='\\'; else { buf[bi++]=c; } }
+                    else buf[bi++]=*p2++;
+                }
+                if(*p2=='"') p2++;
+                buf[bi]=0;
+                while(*p2 && *p2!=',' && *p2!=')') p2++;
+                args[argc++]=Vstr(buf); continue;
+            }
+        }
+        /* unsupported arg shape */
+        for(int i=0;i<argc;i++) vfree(&args[i]);
+        rt->flow=FL_UNSUP; return Vnull();
+    }
+    /* call user function */
+    ASTNode *fn = find_func(rt,fname);
+    if(!fn){
+        for(int i=0;i<argc;i++) vfree(&args[i]);
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: %s", fname); return Vnull();
+    }
+    Env *local=env_new(NULL);
+    int pi2=0; for(ASTNode*ppar=fn->params; ppar && pi2<argc; ppar=ppar->next,pi2++){ const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:""); env_def(local,pn,vcopy(&args[pi2]),0,0); }
+    for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){ const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:""); if(!env_find_local(local,pn)){ if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0); else env_def(local,pn,Vnull(),0,0);} }
+    exec_list(rt,local,fn->body);
+    Val r = Vnull();
+    if(rt->flow==FL_RET){ r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+    else if(rt->flow==FL_NONE){ r=Vnull(); }
+    /* else leave flow (ERR/UNSUP/EXIT) */
+    env_free(local);
+    for(int i=0;i<argc;i++) vfree(&args[i]);
+    return r;
+}
+
 static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(!n) return Vnull();
     if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[interp] node type=%d name=%s value=%s src=%s is_expr=%d is_var=%d vt=%d vspan=%d:%d-%d:%d\n", (int)n->type, n->name?n->name:"", n->value?n->value:"", n->src_expr?n->src_expr:"(null)", n->is_expr, n->is_variable, (int)n->var_type, n->v_sl,n->v_sc,n->v_el,n->v_ec);
@@ -625,12 +717,19 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             }
         }
         /* Try evaluating lowered C expr via builtin call handlers (only simple call/expr forms) */
+        if(lowered && strncmp(lowered,"_ltng_v_",8)==0 && strstr(lowered,"_ltng_v_null()") && !strstr(lowered,"({")){
+            Val r = try_eval_lowered_call(rt,e,lowered);
+            if(rt->flow!=FL_UNSUP){ free(src); return r; }
+            /* reset UNSUP and continue to normal fallback path */
+            rt->flow=FL_NONE; rt->err[0]=0; vfree(&r);
+        }
         if(lowered[0]=='(' && lowered[1]=='{'){
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
         }
         { const char *p=lowered; Val r = eval_expr_p(rt,e,&p); p=ws(p); if(rt->flow==FL_NONE && *p==0){ free(src); return r; } vfree(&r); if(rt->flow!=FL_UNSUP) rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull(); }
     }
     Val r = eval_expr(rt,e,expr);
+    if(n->var_type==TYPE_BOOL && (r.tag==V_INT || r.tag==V_FLOAT || r.tag==V_NULL)) { int b = vtruth(&r); vfree(&r); r = Vbool(b); }
     free(src);
     return r;
 }
