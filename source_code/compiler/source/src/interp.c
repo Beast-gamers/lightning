@@ -177,6 +177,24 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                 free(id);
                 return Vbool(locked);
             }
+            /* special: typeof(x) */
+            if(strcmp(id,"typeof")==0){
+                p=ws(*pp)+1;
+                Val inner = eval_expr_p(rt,e,&p);
+                p=ws(p); if(*p==')') p++; *pp=p;
+                const char *t="null";
+                switch(inner.tag){
+                    case V_INT: t="num"; break;
+                    case V_FLOAT: t="float"; break;
+                    case V_BOOL: t="bool"; break;
+                    case V_STR: t="string"; break;
+                    case V_ARR: t="array"; break;
+                    case V_OBJ: t="object"; break;
+                    default: t="null"; break;
+                }
+                vfree(&inner); free(id);
+                return Vstr(t);
+            }
             p=ws(*pp)+1; /* consume ( */
             Val args[32]; int argc=0;
             p=ws(p);
@@ -309,8 +327,41 @@ static Val eval_expr(R*rt, Env*e, const char*ex){ if(!ex) return Vnull(); const 
 
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
-    if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0 || strcmp(name,"toint")==0 || strcmp(name,"tofloat")==0 || strcmp(name,"tobool")==0){
+    if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"conversion builtin not fully supported"); return Vnull();
+    }
+    if(strcmp(name,"int")==0 || strcmp(name,"toint")==0){ return Vint(argc>0?vtoi(&argv[0]):0); }
+    if(strcmp(name,"float")==0 || strcmp(name,"tofloat")==0){ return Vfloat(argc>0?vton(&argv[0]):0.0); }
+    if(strcmp(name,"tobool")==0 || strcmp(name,"bool")==0){
+        if(argc<1) return Vbool(0);
+        return Vbool(vtruth(&argv[0]));
+    }
+    if(strcmp(name,"typeof")==0){
+        if(argc<1) return Vstr("null");
+        const char *t="null";
+        switch(argv[0].tag){
+            case V_INT: t="num"; break;
+            case V_FLOAT: t="float"; break;
+            case V_BOOL: t="bool"; break;
+            case V_STR: t="string"; break;
+            case V_ARR: t="array"; break;
+            case V_OBJ: t="object"; break;
+            default: t="null"; break;
+        }
+        return Vstr(t);
+    }
+    if(strcmp(name,"error")==0){
+        const char *typ = "Error";
+        const char *msg = "error";
+        char *t=NULL,*m=NULL;
+        if(argc==1){ m=vtos(&argv[0]); msg=m; }
+        else if(argc>=2){ t=vtos(&argv[0]); m=vtos(&argv[1]); typ=t; msg=m; }
+        snprintf(rt->err_type,sizeof(rt->err_type),"%s",typ);
+        snprintf(rt->err_msg,sizeof(rt->err_msg),"%s",msg);
+        snprintf(rt->err,sizeof(rt->err),"%s",msg);
+        free(t); free(m);
+        rt->flow=FL_ERR;
+        return Vnull();
     }
     /* builtin runtime helpers (from lowered C) */
     if(strcmp(name,"_ltng_ds_new")==0){ return Vstr(argc>0?vtos(&argv[0]):""); }
@@ -387,6 +438,18 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     /* builtin: lock/unlock as method calls */
     if(strcmp(name,"lock")==0 || strcmp(name,"unlock")==0){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"lock/unlock not yet supported in interpreter"); return Vnull();
+    }
+    if(strcmp(name,"error")==0){
+        /* evaluate args */
+        Val args[8]; int argc=0; ASTNode *a=call->args; while(a && argc<8){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
+        const char *typ="Error"; const char *msg="error"; char *t=NULL,*m=NULL;
+        if(argc==1){ m=vtos(&args[0]); msg=m; }
+        else if(argc>=2){ t=vtos(&args[0]); m=vtos(&args[1]); typ=t; msg=m; }
+        snprintf(rt->err_type,sizeof(rt->err_type),"%s",typ);
+        snprintf(rt->err_msg,sizeof(rt->err_msg),"%s",msg);
+        snprintf(rt->err,sizeof(rt->err),"%s",msg);
+        free(t); free(m); for(int i=0;i<argc;i++) vfree(&args[i]);
+        rt->flow=FL_ERR; return Vnull();
     }
     /* numeric/typed conversions with nuanced semantics - fallback for now */
     if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0 || strcmp(name,"toint")==0 || strcmp(name,"tofloat")==0 || strcmp(name,"tobool")==0 || strcmp(name,"int")==0 || strcmp(name,"float")==0 || strcmp(name,"bool")==0){
@@ -797,8 +860,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         case NODE_FOR: {
             if(n->for_var && n->for_start && n->for_step_op=='E'){
                 /* for (x in arr) - only simple ident source */
-                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in not fully supported"); break;
-                if(strchr(n->for_start,'.') || strchr(n->for_start,'(')) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"complex for-in"); break; }
+                if(strchr(n->for_start,'.') || strchr(n->for_start,'(') || strchr(n->for_start,' ')) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"complex for-in"); break; }
                 Bind *ab=env_find(e,n->for_start);
                 if(!ab || ab->v.tag!=V_ARR || !ab->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in on non-array"); break; }
                 for(int i=0;i<ab->v.a->n && rt->flow==FL_NONE;i++){
