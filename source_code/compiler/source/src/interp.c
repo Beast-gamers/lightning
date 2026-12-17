@@ -585,6 +585,18 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0 || strncmp(p2,"_ltng_v_from_cstr(",18)==0){
             const char *q = (strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0) ? p2+22 : p2+18;
             q=ws(q);
+            /* string literal */
+            if(*q=='"'){
+                char buf[1024]; size_t bi=0; q++;
+                while(*q && *q!='"' && bi+1<sizeof(buf)){
+                    if(*q=='\\' && q[1]){ q++; char c=*q++; if(c=='n') buf[bi++]='\n'; else if(c=='t') buf[bi++]='\t'; else if(c=='"') buf[bi++]='"'; else if(c=='\\') buf[bi++]='\\'; else { buf[bi++]=c; } }
+                    else buf[bi++]=*q++;
+                }
+                if(*q=='"') q++;
+                buf[bi]=0;
+                q=ws(q);
+                if(*q==')'){ q++; args[argc++]=Vstr(buf); p2=q; continue; }
+            }
             /* simple ident */
             const char *id0=q; while(isalnum((unsigned char)*q)||*q=='_') q++;
             if(q>id0){
