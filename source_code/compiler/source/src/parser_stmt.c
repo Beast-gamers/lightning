@@ -5593,6 +5593,7 @@ ASTNode *parse_while(Lexer *lexer, SymbolTable *table) {
     node->v_sl=csl; node->v_sc=csc; node->v_el=cel; node->v_ec=cec;
     node->var_type = ctype;
     node->is_expr = 1;
+    if(csl>0&&csc>0&&cel>0&&cec>0){ char *_sx=ltng_src_slice(lexer->source,csl,csc,cel,cec); if(_sx){ node->src_expr=_sx; } }
     g_break_depth++;
     node->body = parse_block(lexer, table, 1);
     g_break_depth--;
@@ -5678,6 +5679,7 @@ ASTNode *parse_do_while(Lexer *lexer, SymbolTable *table) {
     node->v_sl=csl; node->v_sc=csc; node->v_el=cel; node->v_ec=cec;
     node->var_type = ctype;
     node->is_expr = 1;
+    if(csl>0&&csc>0&&cel>0&&cec>0){ char *_sx=ltng_src_slice(lexer->source,csl,csc,cel,cec); if(_sx){ node->src_expr=_sx; } }
 
     Token rp = lexer_next(lexer);
     if (rp.type != TOKEN_RPAREN) {
@@ -6189,6 +6191,7 @@ ASTNode *parse_if_core(Lexer *lexer, SymbolTable *table) {
     node->v_sl=csl; node->v_sc=csc; node->v_el=cel; node->v_ec=cec;
     node->var_type = ctype;
     node->is_expr = 1;
+    if(csl>0&&csc>0&&cel>0&&cec>0){ char *_sx=ltng_src_slice(lexer->source,csl,csc,cel,cec); if(_sx){ node->src_expr=_sx; } }
     node->body = parse_block(lexer, table, 1);
     node->orelse = parse_else_chain(lexer, table);
     (void)kw;
