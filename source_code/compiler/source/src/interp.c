@@ -18,7 +18,7 @@ struct Obj { char **k; Val *v; int n, cap, ref; };
 struct Func { ASTNode *fn; };
 struct Val { VTag tag; long long i; double f; int numf; char *s; Arr *a; Obj *o; Func fn; };
 
-typedef struct { char *name; Val v; int is_const; } Bind;
+typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
@@ -82,8 +82,8 @@ static Env *env_new(Env*p){ Env*e=(Env*)calloc(1,sizeof(Env)); e->parent=p; retu
 static void env_free(Env*e){ if(!e) return; for(int i=0;i<e->n;i++){ free(e->b[i].name); vfree(&e->b[i].v);} free(e->b); free(e);} 
 static Bind *env_find_local(Env*e,const char*n){ if(!e||!n) return NULL; for(int i=0;i<e->n;i++) if(strcmp(e->b[i].name,n)==0) return &e->b[i]; return NULL; }
 static Bind *env_find(Env*e,const char*n){ for(Env*c=e;c;c=c->parent){ Bind*b=env_find_local(c,n); if(b) return b; } return NULL; }
-static Bind *env_def(Env*e,const char*n,Val v,int is_const){ Bind*b=env_find_local(e,n); if(b){ vfree(&b->v); b->v=v; b->is_const=is_const; return b; } if(e->n>=e->cap){ int nc=e->cap?e->cap*2:16; Bind*nb=(Bind*)realloc(e->b,nc*sizeof(Bind)); if(!nb){vfree(&v);return NULL;} e->b=nb; e->cap=nc; } e->b[e->n].name=Sdup(n); e->b[e->n].v=v; e->b[e->n].is_const=is_const; e->n++; return &e->b[e->n-1]; }
-static void env_set(Env*e,const char*n,Val v){ Bind*b=env_find(e,n); if(b){ if(!b->is_const){ vfree(&b->v); b->v=v; } else vfree(&v); return; } env_def(e,n,v,0); }
+static Bind *env_def(Env*e,const char*n,Val v,int is_const,int is_locked){ Bind*b=env_find_local(e,n); if(b){ vfree(&b->v); b->v=v; b->is_const=is_const; b->is_locked=is_locked; return b; } if(e->n>=e->cap){ int nc=e->cap?e->cap*2:16; Bind*nb=(Bind*)realloc(e->b,nc*sizeof(Bind)); if(!nb){vfree(&v);return NULL;} e->b=nb; e->cap=nc; } e->b[e->n].name=Sdup(n); e->b[e->n].v=v; e->b[e->n].is_const=is_const; e->b[e->n].is_locked=is_locked; e->n++; return &e->b[e->n-1]; }
+static void env_set(Env*e,const char*n,Val v){ Bind*b=env_find(e,n); if(b){ if(!b->is_const){ vfree(&b->v); b->v=v; } else vfree(&v); return; } env_def(e,n,v,0,0); }
 static int env_unset(Env*e,const char*n){ for(Env*c=e;c;c=c->parent){ for(int i=0;i<c->n;i++) if(strcmp(c->b[i].name,n)==0){ free(c->b[i].name); vfree(&c->b[i].v); c->b[i]=c->b[c->n-1]; memset(&c->b[c->n-1],0,sizeof(Bind)); c->n--; return 1; } } return 0; }
 
 static const char*ws(const char*p){ while(p&&(*p==' '||*p=='\t'||*p=='\n'||*p=='\r')) p++; return p; }
@@ -168,6 +168,15 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         }
         /* function call */
         if(ws(*pp)[0]=='('){
+            /* special: islocked(varname) */
+            if(strcmp(id,"islocked")==0){
+                p=ws(*pp)+1; p=ws(p);
+                char *vn = ident_tok(&p);
+                p=ws(p); if(*p==')') p++; *pp=p;
+                int locked=0; if(vn){ Bind *bb=env_find(e,vn); if(bb) locked=bb->is_locked; free(vn); }
+                free(id);
+                return Vbool(locked);
+            }
             p=ws(*pp)+1; /* consume ( */
             Val args[32]; int argc=0;
             p=ws(p);
@@ -336,8 +345,8 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     }
     if(!fn){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported call: %s", name); return Vnull(); }
     Env *local = env_new(e);
-    int pi=0; for(ASTNode*p=fn->params; p && pi<argc; p=p->next,pi++){ const char*pn = (p->name && p->name[0])?p->name:((p->for_var&&p->for_var[0])?p->for_var:""); env_def(local,pn,vcopy(&argv[pi]),0); }
-    for(ASTNode*p=fn->params; p; p=p->next){ const char*pn=(p->name&&p->name[0])?p->name:((p->for_var&&p->for_var[0])?p->for_var:""); if(!env_find_local(local,pn)){ if(p->value&&p->value[0]) env_def(local,pn,eval_expr(rt,e,p->value),0); else env_def(local,pn,Vnull(),0);} }
+    int pi=0; for(ASTNode*p=fn->params; p && pi<argc; p=p->next,pi++){ const char*pn = (p->name && p->name[0])?p->name:((p->for_var&&p->for_var[0])?p->for_var:""); env_def(local,pn,vcopy(&argv[pi]),0,0); }
+    for(ASTNode*p=fn->params; p; p=p->next){ const char*pn=(p->name&&p->name[0])?p->name:((p->for_var&&p->for_var[0])?p->for_var:""); if(!env_find_local(local,pn)){ if(p->value&&p->value[0]) env_def(local,pn,eval_expr(rt,e,p->value),0,0); else env_def(local,pn,Vnull(),0,0);} }
     Flow prev=rt->flow; rt->flow=FL_NONE; Val prev_ret=rt->ret; rt->ret=Vnull();
     exec_list(rt,local,fn->body);
     Val out=Vnull();
@@ -350,6 +359,20 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     if(!call) return Vnull();
     const char *name = call->name;
     if(!name) return Vnull();
+    /* builtin: islocked(var) */
+    if(strcmp(name,"islocked")==0){
+        ASTNode *a0=call->args;
+        const char *vn = (a0 && a0->value) ? a0->value : (a0 && a0->name ? a0->name : NULL);
+        if(vn){
+            Bind *b=env_find(global_parent, vn);
+            return Vbool(b ? b->is_locked : 0);
+        }
+        return Vbool(0);
+    }
+    /* builtin: lock/unlock as method calls */
+    if(strcmp(name,"lock")==0 || strcmp(name,"unlock")==0){
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"lock/unlock not yet supported in interpreter"); return Vnull();
+    }
     ASTNode *fn = find_func(rt, name);
     if(!fn){
         /* try to resolve by scanning: sometimes name is C-mangled */
@@ -360,15 +383,15 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     Val args[64]; int argc=0; ASTNode *a=call->args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
     Env *local = env_new(NULL);
     /* bind params */
-    int pi=0; for(ASTNode*p=fn->params; p && pi<argc; p=p->next,pi++){ const char*pn = p->name? (p->name[0]?p->name : (p->for_var?p->for_var:"")) : (p->for_var?p->for_var:""); if(!pn||!pn[0]) pn=p->name; env_def(local, pn, vcopy(&args[pi]), 0); }
+    int pi=0; for(ASTNode*p=fn->params; p && pi<argc; p=p->next,pi++){ const char*pn = p->name? (p->name[0]?p->name : (p->for_var?p->for_var:"")) : (p->for_var?p->for_var:""); if(!pn||!pn[0]) pn=p->name; env_def(local, pn, vcopy(&args[pi]), 0, 0); }
     /* defaults for missing params */
     for(ASTNode*p=fn->params; p; p=p->next){
         const char*pn = p->name? (p->name[0]?p->name : (p->for_var?p->for_var:"")) : (p->for_var?p->for_var:"");
         if(!pn||!pn[0]) pn=p->name;
         if(!env_find_local(local,pn)){
             /* default value */
-            if(p->value && p->value[0]) env_def(local, pn, eval_expr(rt, global_parent, p->value), 0);
-            else env_def(local, pn, Vnull(), 0);
+            if(p->value && p->value[0]) env_def(local, pn, eval_expr(rt, global_parent, p->value), 0, 0);
+            else env_def(local, pn, Vnull(), 0, 0);
         }
     }
     /* make globals accessible: chain local->global */
@@ -511,6 +534,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
     if(!n||rt->flow!=FL_NONE) return;
     switch(n->type){
         case NODE_LET: {
+            if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[let] name=%s value=%s vt=%d is_expr=%d is_var=%d\n", n->name?n->name:"", n->value?n->value:"", (int)n->var_type, n->is_expr, n->is_variable);
             if(n->var_type==TYPE_ARRAY && !n->is_expr){
                 Val v = Varr();
                 /* parse pipe-encoded literal: "1|2|3" */
@@ -526,8 +550,12 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     tok=strtok(NULL,"|"); }
                     free(tmp);
                 }
-                env_def(e, n->name, v, 0);
+                env_def(e, n->name, v, 0, 0);
                 break;
+            }
+            /* typed declaration like: let a = int (empty value, typed) */
+            if((!n->value || n->value[0]==0) && !n->is_expr && n->var_type!=TYPE_NULL && n->var_type!=TYPE_ARRAY){
+                Val v=Vnull(); env_def(e,n->name,v,0,1); break;
             }
             Val v = eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
@@ -536,13 +564,14 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
             else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
-            env_def(e, n->name, v, 0);
+            { int locked = 0; /* normal let with value is not type-locked */ (void)locked;
+              env_def(e, n->name, v, 0, 0); }
             break;
         }
         case NODE_CONST: {
             Val v = eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
-            env_def(e, n->name, v, 1);
+            env_def(e, n->name, v, 1, 1);
             break;
         }
         case NODE_SET: {
@@ -604,15 +633,15 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 Env *cin = env_new(e);
                 if(cp){
                     const char *cname = (cp->name && cp->name[0])?cp->name:((cp->for_var&&cp->for_var[0])?cp->for_var:"e");
-                    env_def(cin, cname, Vstr(msg), 0);
+                    env_def(cin, cname, Vstr(msg), 0, 0);
                     char *mname = _ltng_cfmt("%s__message", cname);
                     char *tname = _ltng_cfmt("%s__type", cname);
-                    if(mname){ env_def(cin, mname, Vstr(msg), 0); free(mname); }
-                    if(tname){ env_def(cin, tname, Vstr(typ), 0); free(tname); }
+                    if(mname){ env_def(cin, mname, Vstr(msg), 0, 0); free(mname); }
+                    if(tname){ env_def(cin, tname, Vstr(typ), 0, 0); free(tname); }
                     if(cp->for_var && cp->for_var[0]){ 
-                        env_def(cin, cp->for_var, Vstr(msg), 0); 
-                        char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0); free(m2);} 
-                        char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0); free(t2);} 
+                        env_def(cin, cp->for_var, Vstr(msg), 0, 0); 
+                        char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0,0); free(m2);} 
+                        char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0,0); free(t2);} 
                     }
                 }
                 /* catch body is in cp->body (per IR) */
@@ -687,7 +716,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 Bind *ab=env_find(e,n->for_start);
                 if(!ab || ab->v.tag!=V_ARR || !ab->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in on non-array"); break; }
                 for(int i=0;i<ab->v.a->n && rt->flow==FL_NONE;i++){
-                    env_def(e,n->for_var, vcopy(&ab->v.a->v[i]), 0);
+                    env_def(e,n->for_var, vcopy(&ab->v.a->v[i]), 0, 0);
                     Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in);
                     if(rt->flow==FL_BREAK){ rt->flow=FL_NONE; break; }
                     if(rt->flow==FL_CONT){ rt->flow=FL_NONE; continue; }
@@ -699,7 +728,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 if(n->for_step && n->for_step[0]){ Val st=eval_expr(rt,e,n->for_step); step=vtoi(&st); vfree(&st);} 
                 if(step==0) step=1;
                 vfree(&sv); vfree(&ev);
-                env_def(e,n->for_var,Vint(cur),0);
+                env_def(e,n->for_var,Vint(cur),0,0);
                 while(rt->flow==FL_NONE){ Bind*b=env_find(e,n->for_var); long long cv=b?vtoi(&b->v):cur; if(step>0?cv>endv:cv<endv) break; Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); if(rt->flow==FL_BREAK){rt->flow=FL_NONE; break;} if(rt->flow==FL_CONT){rt->flow=FL_NONE;} if(rt->flow!=FL_NONE) break; b=env_find(e,n->for_var); if(b){ long long nv=vtoi(&b->v)+step; vfree(&b->v); b->v=Vint(nv);} cur+=step; }
             } else { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported for form"); }
             break;
@@ -789,7 +818,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
                 dst.a->v[dst.a->n++]=vcopy(&src->v.a->v[i]);
             }
-            env_def(e,n->name,dst,0);
+            env_def(e,n->name,dst,0,0);
             break;
         }
         case NODE_ARRAY_SLICE: {
@@ -810,7 +839,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
                 dst.a->v[dst.a->n++]=vcopy(&src->v.a->v[i]);
             }
-            env_def(e,n->name,dst,0);
+            env_def(e,n->name,dst,0,0);
             break;
         }
         default:
@@ -827,7 +856,7 @@ int ltng_interp_run(Program *program, ErrorState *errors, const char *source, co
     int rc = 0;
     if(rt.flow==FL_EXIT) rc = rt.exit_code;
     else if(rt.flow==FL_RET) rc = 0;
-    else if(rt.flow==FL_UNSUP) rc = 127; /* sentinel: caller may fallback */
+    else if(rt.flow==FL_UNSUP) { if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[interp-unsup] %s (%s)\n", rt.err[0]?rt.err:"unsupported", source_path?source_path:""); rc = 127; }
     else if(rt.flow==FL_ERR) { fprintf(stderr, "%s\n", rt.err[0]?rt.err:"runtime error"); rc = 1; }
     else rc = rt.exit_code;
     env_free(global);

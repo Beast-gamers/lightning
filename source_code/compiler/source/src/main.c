@@ -225,8 +225,19 @@ int main(int argc, char *argv[]) {
 
     if (run_mode) {
         /* --run: try tree-walk interpreter first (no compiler, no binary artifact). */
+        fflush(stdout); fflush(stderr);
+        int _saved_out = dup(STDOUT_FILENO);
+        char *_cap_path = _ltng_cfmt("/tmp/opencode/ltng_run_cap_%d_%ld.out", (int)getpid(), (long)time(NULL));
+        int _cap_fd = open(_cap_path, O_CREAT|O_TRUNC|O_WRONLY, 0600);
+        if (_cap_fd >= 0) { dup2(_cap_fd, STDOUT_FILENO); close(_cap_fd); }
         int irc = ltng_interp_run(program, &errors, source, argv[file_arg]);
+        fflush(stdout);
+        if (_saved_out >= 0) { dup2(_saved_out, STDOUT_FILENO); close(_saved_out); }
         if (irc != 127) {
+            /* replay captured output */
+            FILE *_cf = fopen(_cap_path, "rb");
+            if (_cf) { char _buf[4096]; size_t _rn; while((_rn=fread(_buf,1,sizeof(_buf),_cf))>0) fwrite(_buf,1,_rn,stdout); fclose(_cf); }
+            remove(_cap_path); free(_cap_path);
             free(src_copy);
             free(source);
             codegen_free(program);
@@ -236,7 +247,16 @@ int main(int argc, char *argv[]) {
             if (log_fd >= 0) { fflush(stdout); fflush(stderr); if (orig_stdout_fd>=0) dup2(orig_stdout_fd,STDOUT_FILENO); if (orig_stderr_fd>=0) dup2(orig_stderr_fd,STDERR_FILENO); close(log_fd); if(orig_stdout_fd>=0)close(orig_stdout_fd); if(orig_stderr_fd>=0)close(orig_stderr_fd); log_fd=-1; if (debug && debug_log[0]) { FILE *lf=fopen(debug_log,"r"); if(lf){ char *lbuf = (char*)malloc(4096); size_t ln; while((ln=fread(lbuf,1,4096,lf))>0) fwrite(lbuf,1,ln,stdout); free(lbuf); fclose(lf);} } }
             return irc;
         }
+        /* discard captured partial output and fallback */
+        remove(_cap_path); free(_cap_path);
         /* Fallback: generate C to compiler stdin (no .c file), compile to temp binary, execute */
+        {
+            const char *rlog = getenv("LTNG_RUN_LOG");
+            if (rlog && rlog[0]) {
+                FILE *rf = fopen(rlog, "a");
+                if (rf) { fprintf(rf, "FALLBACK: %s\n", argv[file_arg]); fclose(rf); }
+            }
+        }
         char *run_out = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld", (int)getpid(), (long)time(NULL));
         char *run_err = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld.err", (int)getpid(), (long)time(NULL));
         const char *wflag = debug ? "" : " -w";
