@@ -637,17 +637,32 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             }
         }
         if(strncmp(p2,"_ltng_v_string(",15)==0){
-            p2+=15; p2=ws(p2);
-            if(*p2=='"'){
-                char buf[1024]; size_t bi=0; p2++;
-                while(*p2 && *p2!='"' && bi+1<sizeof(buf)){
-                    if(*p2=='\\' && p2[1]){ p2++; char c=*p2++; if(c=='n') buf[bi++]='\n'; else if(c=='t') buf[bi++]='\t'; else if(c=='"') buf[bi++]='"'; else if(c=='\\') buf[bi++]='\\'; else { buf[bi++]=c; } }
-                    else buf[bi++]=*p2++;
+            const char *inner=p2+15; inner=ws(inner);
+            if(*inner=='"'){
+                char buf[1024]; size_t bi=0; inner++;
+                while(*inner && *inner!='"' && bi+1<sizeof(buf)){
+                    if(*inner=='\\' && inner[1]){ inner++; char c=*inner++; if(c=='n') buf[bi++]='\n'; else if(c=='t') buf[bi++]='\t'; else if(c=='"') buf[bi++]='"'; else if(c=='\\') buf[bi++]='\\'; else { buf[bi++]=c; } }
+                    else buf[bi++]=*inner++;
                 }
-                if(*p2=='"') p2++;
+                if(*inner=='"') inner++;
                 buf[bi]=0;
-                while(*p2 && *p2!=',' && *p2!=')') p2++;
-                args[argc++]=Vstr(buf); continue;
+                inner=ws(inner); if(*inner==')'){ inner++; args[argc++]=Vstr(buf); p2=inner; continue; }
+            }
+            /* simple ident or ident ? ident : "" */
+            const char *id0=inner; const char *q=inner;
+            while(isalnum((unsigned char)*q)||*q=='_') q++;
+            if(q>id0){
+                char vname[256]; size_t vnlen=(size_t)(q-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
+                memcpy(vname,id0,vnlen); vname[vnlen]=0;
+                const char *q2=ws(q);
+                if(*q2==')'){
+                    Bind *b=env_find(e,vname); args[argc++]=b?vcopy(&b->v):Vstr(""); p2=q2+1; continue;
+                }
+                if(*q2=='?'){
+                    int depth=1; const char *qe=inner;
+                    while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=b?vcopy(&b->v):Vstr(""); p2=qe; continue; }
+                }
             }
         }
         if(strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0 || strncmp(p2,"_ltng_v_from_cstr(",18)==0){
