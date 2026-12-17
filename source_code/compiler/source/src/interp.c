@@ -140,6 +140,68 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
     }
     /* paren or C-cast */
     if(*p=='('){
+        /* GNU statement expr ({ ... }) */
+        if(p[1]=='{'){
+            const char *q=p+2; int depth=1;
+            while(*q && depth>0){
+                if(*q=='"' ){ q++; while(*q && *q!='"'){ if(*q=='\\'&&q[1]) q+=2; else q++; } if(*q=='"') q++; continue; }
+                if(*q=='\''){ q++; if(*q=='\\'&&q[1]) q+=3; else if(*q) q+=2; continue; }
+                if(*q=='{' ) { depth++; q++; continue; }
+                if(*q=='}' ) { depth--; if(depth==0){ q++; break; } q++; continue; }
+                q++;
+            }
+            /* q now points after closing } ; expect ) */
+            const char *end=q; if(*end==')') end++;
+            /* try to extract simple value from stmt expr body */
+            size_t blen=(size_t)((end>p+2)?(end-(p+2)):0);
+            char *body=(char*)malloc(blen+1); if(body){ memcpy(body,p+2,blen); body[blen]=0; }
+            *pp=end;
+            if(body){
+                /* _ltng_retbuf_fmt("%g",(double)(EXPR)) */
+                char *rf=strstr(body,"_ltng_retbuf_fmt(");
+                if(rf){
+                    const char *fmtq=strchr(rf,'"');
+                    if(fmtq){
+                        char fmt[32]={0}; fmtq++; size_t fi=0; while(*fmtq && *fmtq!='"' && fi+sizeof(char)<sizeof(fmt)) fmt[fi++]=*fmtq++;
+                        if(*fmtq=='"') fmtq++;
+                        /* find argument after fmt, */
+                        const char *arg=fmtq; while(*arg && *arg!=',') arg++; if(*arg==',') arg++;
+                        arg=ws(arg);
+                        /* evaluate arg expression */
+                        const char *ap=arg; Val av=eval_expr_p(rt,e,&ap);
+                        char outb[128];
+                        if(strcmp(fmt,"%g")==0 || strcmp(fmt,"%f")==0) snprintf(outb,sizeof(outb),"%g", vton(&av));
+                        else if(strcmp(fmt,"%lld")==0 || strcmp(fmt,"%ld")==0) snprintf(outb,sizeof(outb),"%lld", (long long)vtoi(&av));
+                        else if(strcmp(fmt,"%d")==0) snprintf(outb,sizeof(outb),"%d", (int)vtoi(&av));
+                        else snprintf(outb,sizeof(outb),"%g", vton(&av));
+                        vfree(&av); free(body); return Vstr(outb);
+                    }
+                }
+                /* _ltng_arr_get(...) pattern */
+                if(strstr(body,"_ltng_arr_get(")){
+                    char *ag=strstr(body,"_ltng_arr_get(");
+                    const char *ap2=ag + strlen("_ltng_arr_get(");
+                    /* arr__ah->d, arr__ah->len, idx */
+                    ap2=ws(ap2);
+                    const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
+                    char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
+                    /* strip __ah->d */
+                    char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+                    /* skip to third arg */
+                    int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
+                    ap2=ws(ap2);
+                    Val idxv=eval_expr_p(rt,e,&ap2);
+                    Bind *b=env_find(e,aname);
+                    if(b && b->v.tag==V_ARR && b->v.a){ long long idx=vtoi(&idxv); long long i0=idx; if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); vfree(&idxv); free(body); return rv; } }
+                    vfree(&idxv);
+                }
+                /* fallback: look for last _ltng_* call or last expression line; try to eval _ltng_concat_dyn */
+                char *cd=strstr(body,"_ltng_concat_dyn(");
+                if(cd){ const char *cp=cd; Val rv=eval_expr_p(rt,e,&cp); if(rt->flow==FL_NONE){ free(body); return rv; } vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                free(body);
+            }
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported stmt-expr"); return Vnull();
+        }
         const char*q=p+1; q=ws(q);
         /* cast (long long) (double) (int) (float) */
         if(strncmp(q,"long long",9)==0 || strncmp(q,"double",6)==0 || strncmp(q,"int",3)==0 || strncmp(q,"float",5)==0){
