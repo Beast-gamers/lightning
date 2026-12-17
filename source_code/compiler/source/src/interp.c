@@ -604,6 +604,8 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     char fname[128]; memcpy(fname,fnstart,fnlen); fname[fnlen]=0;
     /* skip internal helper names */
     if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; return Vnull(); }
+    /* only accept if this call is the top-level expression we were given */
+    if(ws(p) != fnstart){ rt->flow=FL_UNSUP; return Vnull(); }
     const char *p2 = marker; /* points at _ltng_v_null() */
     p2 += 14; p2=ws(p2);
     /* skip , line, col */
@@ -839,7 +841,10 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     av = try_eval_lowered_call(rt,e,tmp);
                     if(rt->flow!=FL_UNSUP){ p2=qe; args[argc++]=av; continue; }
                     rt->flow=FL_NONE; rt->err[0]=0; vfree(&av); av=Vnull();
+                    /* contains lowered call but can't unwrap safely */
+                    break;
                 }
+                if(strstr(tmp,"_ltng_")){ /* lowered runtime helper - unsafe to eval as plain expr */ break; }
                 const char *ep=tmp; av=eval_expr_p(rt,e,&ep); ep=ws(ep);
                 if(rt->flow==FL_NONE && (*ep==0 || ep==tmp+n)){ p2=qe; args[argc++]=av; continue; }
                 vfree(&av); rt->flow=FL_NONE; rt->err[0]=0;
@@ -983,11 +988,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(lowered && strstr(lowered,"_ltng_v_null()") && !strstr(lowered,"({")){
             Val r = try_eval_lowered_call(rt,e,lowered);
             if(rt->flow!=FL_UNSUP){ free(src); return r; }
-            /* reset UNSUP and continue to normal fallback path */
-            rt->flow=FL_NONE; rt->err[0]=0; vfree(&r);
+            /* can't safely unwrap this lowered call expression; force fallback */
+            vfree(&r);
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
         }
         if(lowered[0]=='(' && lowered[1]=='{'){
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
+        }
+        /* complex lowered expressions with embedded runtime wrappers are unsafe to eval as plain C-like expr */
+        if(strstr(lowered,"_ltng_v_cstr(") || strstr(lowered,"_ltng_v_num(") || strstr(lowered,"_ltng_v_int(") || strstr(lowered,"_ltng_v_float(") || strstr(lowered,"_ltng_v_string(") || strstr(lowered,"_ltng_v_bool(") || strstr(lowered,"_ltng_v_null()") || strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_")){
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
         }
         { const char *p=lowered; Val r = eval_expr_p(rt,e,&p); p=ws(p); if(rt->flow==FL_NONE && *p==0){ free(src); return r; } vfree(&r); if(rt->flow!=FL_UNSUP) rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull(); }
     }
@@ -1243,8 +1253,8 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             } else { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported for form"); }
             break;
         }
-        case NODE_RETURN: { rt->ret = eval_node(rt,e,n); rt->flow=FL_RET; break; }
-        case NODE_EXIT: { Val v=eval_node(rt,e,n); rt->exit_code=(int)vtoi(&v); vfree(&v); rt->flow=FL_EXIT; break; }
+        case NODE_RETURN: { Val rv = eval_node(rt,e,n); if(rt->flow!=FL_NONE && rt->flow!=FL_RET){ vfree(&rv); break; } rt->ret = rv; rt->flow=FL_RET; break; }
+        case NODE_EXIT: { Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE && rt->flow!=FL_EXIT){ vfree(&v); break; } rt->exit_code=(int)vtoi(&v); vfree(&v); rt->flow=FL_EXIT; break; }
         case NODE_BREAK: rt->flow=FL_BREAK; break;
         case NODE_CONTINUE: rt->flow=FL_CONT; break;
         case NODE_BLOCK: { Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); break; }
