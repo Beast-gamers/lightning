@@ -172,6 +172,7 @@ typedef struct ASTNode {
     int write_no_nl;    /* NODE_WRITE: suppress trailing newline (for multi-arg write) */
     int write_space;    /* NODE_WRITE: emit trailing space separator */
     int is_default;
+    int is_type_decl; /* typed declaration without initializer (e.g. let x = int) */
     int is_base_assign; /* UFCS call whose return value is assigned to receiver (base param) */
     int base_is_array;  /* NODE_FUNCTION: first 'base' param used as array */
     int has_catch;      /* NODE_TRY: catch clause present */

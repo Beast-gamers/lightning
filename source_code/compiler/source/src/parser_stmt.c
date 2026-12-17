@@ -3323,6 +3323,7 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
 
     ASTNode *node = create_node(NODE_LET, cname, value.value);
     node->var_type = vtype;
+    if (dtype_decl) node->is_type_decl = 1;
 
     emit(node);
 }

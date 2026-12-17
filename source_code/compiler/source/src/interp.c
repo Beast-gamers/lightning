@@ -202,6 +202,14 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             size_t il=strlen(id);
             if(il>4 && strcmp(id+il-4,"__ah")==0){ char *base=Sdup(id); base[il-4]=0; b=env_find(e,base); free(base); }
         }
+        if(!b){
+            /* unsupported error-object fields -> fallback */
+            size_t il=strlen(id);
+            if((il>8 && strcmp(id+il-8,"__trace")==0) || (il>10 && strcmp(id+il-10,"__function")==0) || (il>7 && strcmp(id+il-7,"__stack")==0) ||
+               (il>6 && strcmp(id+il-6,".trace")==0) || (il>9 && strcmp(id+il-9,".function")==0)){
+                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error field: %s", id); free(id); return Vnull();
+            }
+        }
         if(b){ 
             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[lookup] %s -> %s (tag=%d)\n", id, b->v.s?b->v.s:"", b->v.tag);
             Val r=vcopy(&b->v);
@@ -214,7 +222,11 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         if(r.tag==V_STR){ long long n=(long long)strlen(r.s?r.s:""); vfree(&r); r=Vint(n); *pp=q2; free(mem); continue; }
                         if(r.tag==V_ARR){ long long n=r.a?r.a->n:0; vfree(&r); r=Vint(n); *pp=q2; free(mem); continue; }
                     }
-                    if(mem){ free(mem); }
+                    if(mem){
+                        /* unknown member access -> fallback */
+                        char prop[64]; snprintf(prop,sizeof(prop),"%s", mem);
+                        free(mem); vfree(&r); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported member access .%s", prop); free(id); return Vnull();
+                    }
                     break;
                 }
                 if(*q=='['){
@@ -252,7 +264,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
 static Val parse_unary(R*rt,Env*e,const char**pp){
     const char*p=ws(*pp);
     if(*p=='!' && p[1]!='='){ p++; *pp=p; Val r=parse_unary(rt,e,pp); int t=vtruth(&r); vfree(&r); return Vbool(!t); }
-    if(*p=='-' && p[1]!='-' && !(p[1]>='0'&&p[1]<='9')){ p++; *pp=p; Val r=parse_unary(rt,e,pp); if(r.tag==V_INT) r.i=-r.i; else { double d=vton(&r); r.tag=V_FLOAT; r.f=-d; r.i=(long long)-d; } return r; }
+    if(*p=='-' && p[1]!='-'){ p++; *pp=p; Val r=parse_unary(rt,e,pp); if(r.tag==V_INT){ r.i=-r.i; r.f=-(double)r.i; } else if(r.tag==V_FLOAT){ r.f=-r.f; r.i=(long long)r.f; } else { double d=vton(&r); vfree(&r); r=Vfloat(-d); } return r; }
     if(*p=='+'){ p++; *pp=p; return parse_unary(rt,e,pp); }
     return parse_primary(rt,e,pp);
 }
@@ -419,6 +431,17 @@ static char *node_src_expr(R*rt, ASTNode*n){
     }
     return NULL;
 }
+static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
+    char *src = node_src_expr(rt,n);
+    if(!src) return lowered ? Sdup(lowered) : NULL;
+    if(!lowered || !lowered[0]) return src;
+    int src_simple=1, low_simple=1;
+    for(const char*p=src;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='.')){ src_simple=0; break; } }
+    for(const char*p=lowered;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='-'||*p=='.')){ low_simple=0; break; } }
+    if(src_simple && low_simple && strcmp(src, lowered)!=0){ free(src); return Sdup(lowered); }
+    if(src_simple && !low_simple && (strstr(lowered,"__ah")||strstr(lowered,"_ltng_")||strstr(lowered,"("))){ free(src); return Sdup(lowered); }
+    return src;
+}
 
 static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(!n) return Vnull();
@@ -553,9 +576,17 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 env_def(e, n->name, v, 0, 0);
                 break;
             }
-            /* typed declaration like: let a = int (empty value, typed) */
-            if((!n->value || n->value[0]==0) && !n->is_expr && n->var_type!=TYPE_NULL && n->var_type!=TYPE_ARRAY){
-                Val v=Vnull(); env_def(e,n->name,v,0,1); break;
+            /* typed declaration like: let a = int (default value, locked) */
+            if(n->is_type_decl){
+                Val v = eval_node(rt,e,n);
+                if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
+                if(n->var_type==TYPE_STRING && v.tag!=V_STR){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
+                else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
+                else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
+                else if(n->var_type==TYPE_NUM && v.tag!=V_INT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); if(dv==(long long)dv) v=Vint((long long)dv); else v=Vfloat(dv); }
+                else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
+                env_def(e, n->name, v, 0, 1);
+                break;
             }
             Val v = eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
@@ -564,8 +595,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
             else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
-            { int locked = 0; /* normal let with value is not type-locked */ (void)locked;
-              env_def(e, n->name, v, 0, 0); }
+            env_def(e, n->name, v, 0, 0);
             break;
         }
         case NODE_CONST: {
@@ -605,10 +635,21 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_THROW: {
             /* name holds type (quoted), value holds message expr */
-            const char *typeexpr = n->name?n->name:"\"Error\"";
+            const char *typeexpr = n->name?n->name:"";
             char *sv = node_src_expr(rt,n);
             const char *msgexpr = sv?sv:(n->value?n->value:"");
+            int bare = ((!n->name || !n->name[0]) && (!msgexpr || !msgexpr[0]));
+            if(bare){
+                /* rethrow current */
+                free(sv);
+                if(!rt->err_type[0]) snprintf(rt->err_type,sizeof(rt->err_type),"Error");
+                if(!rt->err_msg[0]) snprintf(rt->err_msg,sizeof(rt->err_msg),"%s", rt->err[0]?rt->err:"error");
+                snprintf(rt->err,sizeof(rt->err),"%s", rt->err_msg);
+                rt->flow=FL_ERR;
+                break;
+            }
             if(msgexpr && strstr(msgexpr,"_ltng_")) { free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw expr"); break; }
+            if(!typeexpr || !typeexpr[0]) typeexpr="\"Error\"";
             Val tv = eval_expr(rt,e,typeexpr);
             Val mv = eval_expr(rt,e,msgexpr);
             char *ts = vtos(&tv); char *ms = vtos(&mv); vfree(&tv); vfree(&mv);
@@ -620,55 +661,69 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_TRY: {
+            /* typed/multi catch semantics still incomplete for some cases; keep safe fallback */
+            if(n->params && n->params->next){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"multi-catch not fully supported"); break; }
+            if(n->params && n->params->catch_type && n->params->catch_type[0] && strcmp(n->params->catch_type,"Error")!=0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"typed catch not fully supported"); break; }
             Env *tin = env_new(e);
             exec_list(rt,tin,n->body);
             env_free(tin);
             if(rt->flow==FL_ERR){
-                /* catch: params holds catch param node */
-                ASTNode *cp = n->params;
                 char *msg = Sdup(rt->err_msg[0]?rt->err_msg:rt->err);
                 char *typ = Sdup(rt->err_type[0]?rt->err_type:"Error");
-                rt->flow=FL_NONE;
-                rt->err[0]=0; rt->err_type[0]=0; rt->err_msg[0]=0;
-                Env *cin = env_new(e);
-                if(cp){
+                int handled = 0;
+                for(ASTNode *cp=n->params; cp && !handled; cp=cp->next){
+                    const char *ct = cp->catch_type ? cp->catch_type : "";
+                    if(ct[0] && strcmp(ct, typ)!=0 && strcmp(ct,"*")!=0 && strcmp(ct,"Error")!=0) continue;
+                    /* catch matches */
+                    rt->flow=FL_NONE; rt->err[0]=0;
+                    /* keep active caught exception for bare rethrow */
+                    snprintf(rt->err_type,sizeof(rt->err_type),"%s", typ?typ:"Error");
+                    snprintf(rt->err_msg,sizeof(rt->err_msg),"%s", msg?msg:"error");
+                    Env *cin = env_new(e);
                     const char *cname = (cp->name && cp->name[0])?cp->name:((cp->for_var&&cp->for_var[0])?cp->for_var:"e");
                     env_def(cin, cname, Vstr(msg), 0, 0);
                     char *mname = _ltng_cfmt("%s__message", cname);
                     char *tname = _ltng_cfmt("%s__type", cname);
+                    char *vname = _ltng_cfmt("%s__value", cname);
                     if(mname){ env_def(cin, mname, Vstr(msg), 0, 0); free(mname); }
                     if(tname){ env_def(cin, tname, Vstr(typ), 0, 0); free(tname); }
-                    if(cp->for_var && cp->for_var[0]){ 
-                        env_def(cin, cp->for_var, Vstr(msg), 0, 0); 
-                        char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0,0); free(m2);} 
-                        char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0,0); free(t2);} 
+                    if(vname){ env_def(cin, vname, Vstr(msg), 0, 0); free(vname); }
+                    if(cp->for_var && cp->for_var[0]){
+                        env_def(cin, cp->for_var, Vstr(msg), 0, 0);
+                        char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0,0); free(m2);}
+                        char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0,0); free(t2);}
+                        char *v2=_ltng_cfmt("%s__value", cp->for_var); if(v2){ env_def(cin,v2,Vstr(msg),0,0); free(v2);}
                     }
+                    if(cp->body) exec_list(rt,cin,cp->body);
+                    env_free(cin);
+                    handled = 1;
+                    break;
                 }
-                /* catch body is in cp->body (per IR) */
-                if(cp && cp->body) exec_list(rt,cin,cp->body);
-                else if(n->orelse) exec_list(rt,cin,n->orelse);
-                env_free(cin);
+                if(!handled){
+                    /* no catch matched: keep error propagating (finally will still run) */
+                }
                 free(msg); free(typ);
             } else if(rt->flow==FL_NONE){
-                if(n->else_body){ Env *ein=env_new(e); exec_list(rt,ein,n->else_body); env_free(ein); }
+                if(n->has_else && n->else_body){ Env *ein=env_new(e); exec_list(rt,ein,n->else_body); env_free(ein); }
             }
             /* finally */
-            if(n->cases && rt->flow!=FL_UNSUP){
-                Flow saved=rt->flow; int sx=rt->exit_code; char se[256]; char set[128]; char sem[256]; memcpy(se,rt->err,sizeof(se)); memcpy(set,rt->err_type,sizeof(set)); memcpy(sem,rt->err_msg,sizeof(sem));
+            if(n->has_finally && n->cases && rt->flow!=FL_UNSUP){
+                Flow saved=rt->flow; int sx=rt->exit_code; char se[256]; char setp[128]; char sem[256]; memcpy(se,rt->err,sizeof(se)); memcpy(setp,rt->err_type,sizeof(setp)); memcpy(sem,rt->err_msg,sizeof(sem));
                 rt->flow=FL_NONE;
                 Env *fin=env_new(e); exec_list(rt,fin,n->cases); env_free(fin);
-                if(rt->flow==FL_NONE){ rt->flow=saved; rt->exit_code=sx; memcpy(rt->err,se,sizeof(se)); memcpy(rt->err_type,set,sizeof(set)); memcpy(rt->err_msg,sem,sizeof(sem)); }
+                if(rt->flow==FL_NONE){ rt->flow=saved; rt->exit_code=sx; memcpy(rt->err,se,sizeof(se)); memcpy(rt->err_type,setp,sizeof(setp)); memcpy(rt->err_msg,sem,sizeof(sem)); }
             }
             break;
         }
         case NODE_IF: {
-            char *cond = node_src_expr(rt,n); const char *condp = cond?cond:(n->value?n->value:"0");
-            Val c = eval_expr(rt,e,condp); int tv=vtruth(&c); vfree(&c); free(cond);
+            char *cond = node_best_expr(rt,n,n->value?n->value:"0"); const char *condp = cond?cond:"0";
+            if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[if] condp=%s node.value=%s is_expr=%d vt=%d\n", condp?condp:"", n->value?n->value:"", n->is_expr, (int)n->var_type);
+            Val c = eval_expr(rt,e,condp); int tv=vtruth(&c); if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[if] tv=%d tag=%d\n", tv, (int)c.tag); vfree(&c); free(cond);
             if(tv){ Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); }
             else {
                 ASTNode *el=n->orelse; int done=0;
                 while(el && !done && rt->flow==FL_NONE){
-                    if(el->type==NODE_IF){ char *ec2=node_src_expr(rt,el); const char *ecp=ec2?ec2:(el->value?el->value:"0"); Val c2=eval_expr(rt,e,ecp); int t2=vtruth(&c2); vfree(&c2); free(ec2);
+                    if(el->type==NODE_IF){ char *ec2=node_best_expr(rt,el,el->value?el->value:"0"); const char *ecp=ec2?ec2:"0"; Val c2=eval_expr(rt,e,ecp); int t2=vtruth(&c2); vfree(&c2); free(ec2);
                         if(t2){ Env*in=env_new(e); exec_list(rt,in,el->body); env_free(in); done=1; } else el=el->orelse; }
                     else { Env*in=env_new(e); exec_list(rt,in,el->body?el->body:el->orelse); env_free(in); done=1; }
                 }
@@ -677,15 +732,15 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_WHILE: {
-            while(rt->flow==FL_NONE){ char *cond=node_src_expr(rt,n); const char *condp=cond?cond:(n->value?n->value:"0"); Val c=eval_expr(rt,e,condp); int tv=vtruth(&c); vfree(&c); free(cond); if(!tv) break; Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); if(rt->flow==FL_BREAK){rt->flow=FL_NONE; break;} if(rt->flow==FL_CONT){rt->flow=FL_NONE; continue;} }
+            while(rt->flow==FL_NONE){ char *cond=node_best_expr(rt,n,n->value?n->value:"0"); const char *condp=cond?cond:"0"; Val c=eval_expr(rt,e,condp); int tv=vtruth(&c); vfree(&c); free(cond); if(!tv) break; Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); if(rt->flow==FL_BREAK){rt->flow=FL_NONE; break;} if(rt->flow==FL_CONT){rt->flow=FL_NONE; continue;} }
             break;
         }
         case NODE_DO_WHILE: {
-            do { Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); if(rt->flow==FL_BREAK){rt->flow=FL_NONE; break;} if(rt->flow==FL_CONT){rt->flow=FL_NONE;} if(rt->flow!=FL_NONE) break; const char *cond=(n->src_expr&&n->src_expr[0])?n->src_expr:n->value; Val c=eval_expr(rt,e,cond?cond:"0"); int tv=vtruth(&c); vfree(&c); if(!tv) break; } while(rt->flow==FL_NONE);
+            do { Env*in=env_new(e); exec_list(rt,in,n->body); env_free(in); if(rt->flow==FL_BREAK){rt->flow=FL_NONE; break;} if(rt->flow==FL_CONT){rt->flow=FL_NONE;} if(rt->flow!=FL_NONE) break; char *cond=node_best_expr(rt,n,n->value?n->value:"0"); Val c=eval_expr(rt,e,cond?cond:"0"); int tv=vtruth(&c); vfree(&c); free(cond); if(!tv) break; } while(rt->flow==FL_NONE);
             break;
         }
         case NODE_SWITCH: {
-            char *disc_src=node_src_expr(rt,n); const char *disc_expr=disc_src?disc_src:(n->value?n->value:"");
+            char *disc_src=node_best_expr(rt,n,n->value?n->value:""); const char *disc_expr=disc_src?disc_src:"";
             /* if lowered contains _ltng_ we can't safely eval */
             if(disc_expr && strstr(disc_expr,"_ltng_")){ free(disc_src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported switch expr"); break; }
             Val disc = eval_expr(rt,e,disc_expr);
@@ -696,7 +751,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     Env *in=env_new(e); exec_list(rt,in,c->body); env_free(in);
                     matched=1; break;
                 } else {
-                    char *cvsrc=node_src_expr(rt,c); const char *cvexpr=cvsrc?cvsrc:(c->value?c->value:"");
+                    char *cvsrc=node_best_expr(rt,c,c->value?c->value:""); const char *cvexpr=cvsrc?cvsrc:"";
                     if(cvexpr && strstr(cvexpr,"_ltng_")){ vfree(&disc); free(cvsrc); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported case expr"); break; }
                     Val cv = eval_expr(rt,e,cvexpr); free(cvsrc);
                     int eq=0;
