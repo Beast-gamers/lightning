@@ -582,6 +582,24 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 args[argc++]=Vstr(buf); continue;
             }
         }
+        if(strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0 || strncmp(p2,"_ltng_v_from_cstr(",18)==0){
+            const char *q = (strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0) ? p2+22 : p2+18;
+            q=ws(q);
+            /* simple ident */
+            const char *id0=q; while(isalnum((unsigned char)*q)||*q=='_') q++;
+            if(q>id0){
+                char vname[256]; size_t vnlen=(size_t)(q-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
+                memcpy(vname,id0,vnlen); vname[vnlen]=0;
+                q=ws(q);
+                if(*q==')'){
+                    q++;
+                    Bind *b = env_find(e,vname);
+                    args[argc++] = b?vcopy(&b->v):Vnull();
+                    p2=q;
+                    continue;
+                }
+            }
+        }
         /* unsupported arg shape */
         for(int i=0;i<argc;i++) vfree(&args[i]);
         rt->flow=FL_UNSUP; return Vnull();
