@@ -553,17 +553,23 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(*p2==','){ p2++; continue; }
         if(*p2==')') break;
         /* parse common arg wrappers */
-        if(strncmp(p2,"_ltng_v_int((long long)(",24)==0){
-            p2+=24; char *endp=NULL; long long v=strtoll(p2,&endp,10); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
-            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vint(v); continue;
+        if(strncmp(p2,"_ltng_v_int(",12)==0){
+            const char *q=p2+12;
+            while(*q=='('||*q==' '){ if(strncmp(q,"(long long)",11)==0) q+=11; else if(*q=='('||*q==' ') q++; else break; }
+            char *endp=NULL; long long v=strtoll(q,&endp,10);
+            if(endp && endp!=q){
+                q=endp; while(*q==')') q++; if(*q==',') { /* keep comma for loop */ }
+                p2=q; args[argc++]=Vint(v); continue;
+            }
         }
-        if(strncmp(p2,"_ltng_v_num((double)(",21)==0){
-            p2+=21; char *endp=NULL; double v=strtod(p2,&endp); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
-            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vfloat(v); continue;
-        }
-        if(strncmp(p2,"_ltng_v_float((double)(",23)==0){
-            p2+=23; char *endp=NULL; double v=strtod(p2,&endp); if(!endp){ for(int i=0;i<argc;i++) vfree(&args[i]); rt->flow=FL_UNSUP; return Vnull(); }
-            p2=endp; while(*p2 && *p2!=',' && *p2!=')') p2++; args[argc++]=Vfloat(v); continue;
+        if(strncmp(p2,"_ltng_v_num(",12)==0 || strncmp(p2,"_ltng_v_float(",14)==0){
+            const char *q = (strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
+            while(*q=='('||*q==' '){ if(strncmp(q,"(double)",8)==0) q+=8; else if(*q=='('||*q==' ') q++; else break; }
+            char *endp=NULL; double v=strtod(q,&endp);
+            if(endp && endp!=q){
+                q=endp; while(*q==')') q++;
+                p2=q; args[argc++]=Vfloat(v); continue;
+            }
         }
         if(strncmp(p2,"_ltng_v_bool(1)",15)==0){ p2+=15; args[argc++]=Vbool(1); continue; }
         if(strncmp(p2,"_ltng_v_bool(0)",15)==0){ p2+=15; args[argc++]=Vbool(0); continue; }
