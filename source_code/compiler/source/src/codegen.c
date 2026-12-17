@@ -2683,6 +2683,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 emit_return_value(out, node, "_ltng_rv", indent + 1);
                 emit_cleanup_unwind(out, table, indent + 1, 0);
                 if (g_codegen_in_function) {
+                    for (int _ld=0; _ld<g_loop_depth; _ld++) { pad(out, indent + 1); fprintf(out, "_ltng_at_pop_frame(); _ltng_roots_pop_frame();\n"); }
                     pad(out, indent + 1); fprintf(out, "_ltng_fn_pop();\n");
                 }
                 if (g_codegen_in_function && _ret_arr) { pad(out, indent + 1); fprintf(out, "if (_ltng_rv) _ltng_ah_retain(_ltng_rv);\n"); }
@@ -2719,6 +2720,7 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
             } else {
                 if (g_codegen_current_fn) emit_obj_return_staging(out, g_codegen_current_fn, node, indent);
                 if (g_codegen_in_function) {
+                    for (int _ld=0; _ld<g_loop_depth; _ld++) { pad(out, indent); fprintf(out, "_ltng_at_pop_frame(); _ltng_roots_pop_frame();\n"); }
                     emit_return_value(out, node, "_ltng_retval", indent);
                     pad(out, indent); fprintf(out, "_ltng_fn_pop();\n");
                     if (_ret_arr) { pad(out, indent); fprintf(out, "if (_ltng_retval) _ltng_ah_retain(_ltng_retval);\n"); }
