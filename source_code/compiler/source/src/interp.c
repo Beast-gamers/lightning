@@ -624,6 +624,29 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(strncmp(p2,"_ltng_v_bool(0)",15)==0){ p2+=15; args[argc++]=Vbool(0); continue; }
         if(strncmp(p2,"_ltng_v_null()",14)==0){ p2+=14; args[argc++]=Vnull(); continue; }
         if(strncmp(p2,"_ltng_v_bool(",13)==0){
+            const char *inner=p2+13; inner=ws(inner);
+            if(*inner=='1'){ p2=inner+1; if(*p2==')') p2++; args[argc++]=Vbool(1); continue; }
+            if(*inner=='0'){ p2=inner+1; if(*p2==')') p2++; args[argc++]=Vbool(0); continue; }
+            /* strcmp(x,"true")==0 || strcmp(x,"1")==0 */
+            if(strncmp(inner,"(strcmp(",8)==0){
+                const char *qq=inner+8;
+                const char *id0=qq; while(isalnum((unsigned char)*qq)||*qq=='_') qq++;
+                if(qq>id0){
+                    char vname[256]; size_t vnlen=(size_t)(qq-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
+                    memcpy(vname,id0,vnlen); vname[vnlen]=0;
+                    int depth=1; const char *qe=p2+13; while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vbool(b?vtruth(&b->v):0); p2=qe; continue; }
+                }
+            }
+            int depth=1; const char *qe=p2+13; while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+            if(*qe==')'){
+                char tmp[1024]; size_t n=(size_t)(qe-(p2+13)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,p2+13,n); tmp[n]=0;
+                const char *ep=tmp; Val bv=eval_expr_p(rt,e,&ep);
+                if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vbool(vtruth(&bv)); vfree(&bv); continue; }
+                vfree(&bv); rt->flow=FL_NONE; rt->err[0]=0;
+            }
+        }
+        if(strncmp(p2,"_ltng_v_bool(",13)==0){
             const char *q=p2+13; q=ws(q);
             if(strncmp(q,"1)",2)==0){ p2=q+2; args[argc++]=Vbool(1); continue; }
             if(strncmp(q,"0)",2)==0){ p2=q+2; args[argc++]=Vbool(0); continue; }
