@@ -766,6 +766,23 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 }
             }
         }
+        /* generic fallback: try to eval whole arg expression */
+        if(strncmp(p2,"_ltng_v_",8)==0 || isalpha((unsigned char)*p2) || *p2=='(' || *p2=='"' || *p2=='-' || isdigit((unsigned char)*p2)){
+            int depth=0; const char *qe=p2;
+            while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ if(depth==0) break; depth--; } else if(*qe==',' && depth==0) break; qe++; }
+            char tmp[2048]; size_t n=(size_t)(qe-p2); if(n>0 && n<sizeof(tmp)){
+                memcpy(tmp,p2,n); tmp[n]=0;
+                Val av = Vnull();
+                if(strstr(tmp,"_ltng_v_null()")){
+                    av = try_eval_lowered_call(rt,e,tmp);
+                    if(rt->flow!=FL_UNSUP){ p2=qe; args[argc++]=av; continue; }
+                    rt->flow=FL_NONE; rt->err[0]=0; vfree(&av); av=Vnull();
+                }
+                const char *ep=tmp; av=eval_expr_p(rt,e,&ep); ep=ws(ep);
+                if(rt->flow==FL_NONE && (*ep==0 || ep==tmp+n)){ p2=qe; args[argc++]=av; continue; }
+                vfree(&av); rt->flow=FL_NONE; rt->err[0]=0;
+            }
+        }
         /* unsupported arg shape */
         for(int i=0;i<argc;i++) vfree(&args[i]);
         rt->flow=FL_UNSUP; return Vnull();
