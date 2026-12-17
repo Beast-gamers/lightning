@@ -272,8 +272,8 @@ static Val parse_mul(R*rt,Env*e,const char**pp){
     Val l=parse_unary(rt,e,pp);
     for(;;){ const char*p=ws(*pp); char op=*p; if(op!='*'&&op!='/'&&op!='%') { *pp=p; return l; } p++; *pp=p; Val r=parse_unary(rt,e,pp);
         if(op=='*'){ if(l.tag==V_INT&&r.tag==V_INT) l.i*=r.i; else { double a=vton(&l),b=vton(&r); vfree(&l); l=Vfloat(a*b);} }
-        else if(op=='/'){ double a=vton(&l),b=vton(&r); vfree(&l); l=Vfloat(b==0?0:a/b);} 
-        else { long long a=vtoi(&l),b=vtoi(&r); vfree(&l); l=Vint(b==0?0:a%b);} vfree(&r);
+        else if(op=='/'){ double a=vton(&l),b=vton(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); vfree(&r); return Vnull(); } l=Vfloat(a/b);} 
+        else { long long a=vtoi(&l),b=vtoi(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); vfree(&r); return Vnull(); } l=Vint(a%b);} vfree(&r);
     }
 }
 static Val parse_add(R*rt,Env*e,const char**pp){
@@ -309,6 +309,9 @@ static Val eval_expr(R*rt, Env*e, const char*ex){ if(!ex) return Vnull(); const 
 
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
+    if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0 || strcmp(name,"toint")==0 || strcmp(name,"tofloat")==0 || strcmp(name,"tobool")==0){
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"conversion builtin not fully supported"); return Vnull();
+    }
     /* builtin runtime helpers (from lowered C) */
     if(strcmp(name,"_ltng_ds_new")==0){ return Vstr(argc>0?vtos(&argv[0]):""); }
     if(strcmp(name,"_ltng_add_sn")==0){ char *a=argc>0?vtos(&argv[0]):Sdup(""); char *b=argc>1?vtos(&argv[1]):Sdup(""); char *r=_ltng_cfmt("%s%s",a,b); Val v=Vstr(r?r:""); free(a); free(b); free(r); return v; }
@@ -384,6 +387,10 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     /* builtin: lock/unlock as method calls */
     if(strcmp(name,"lock")==0 || strcmp(name,"unlock")==0){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"lock/unlock not yet supported in interpreter"); return Vnull();
+    }
+    /* numeric/typed conversions with nuanced semantics - fallback for now */
+    if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0 || strcmp(name,"toint")==0 || strcmp(name,"tofloat")==0 || strcmp(name,"tobool")==0 || strcmp(name,"int")==0 || strcmp(name,"float")==0 || strcmp(name,"bool")==0){
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"conversion builtin not fully supported"); return Vnull();
     }
     ASTNode *fn = find_func(rt, name);
     if(!fn){
@@ -477,6 +484,18 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(src_simple && low_simple && strcmp(src, lowered)!=0){ free(src); src=NULL; expr=lowered; }
         else if(src_simple && !low_simple && strstr(lowered,"__ah")){ free(src); src=NULL; expr=lowered; }
     }
+    /* unsupported error stack/trace fields */
+    if(lowered && (strstr(lowered,"__stack") || strstr(lowered,"__trace") || strstr(lowered,"__function"))) {
+        /* allow if it's just a plain ident we can resolve (e.g. bound name) */
+        /* but generally these need runtime stack trace support */
+        { /* not a string literal containing __stack */
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
+        }
+    }
+    /* numeric conversion semantics not fully native-safe */
+    if(lowered && (strstr(lowered,"tonum(") || strstr(lowered,"toint(") || strstr(lowered,"tofloat(") || strstr(lowered,"tobool(") || strstr(lowered,"_ltng_to_num") || strstr(lowered,"_ltng_to_int") || strstr(lowered,"_ltng_to_float") || strstr(lowered,"_ltng_to_bool"))){
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported numeric conversion"); free(src); return Vnull();
+    }
     if(!n->is_expr){
         /* literal */
         if(n->var_type==TYPE_STRING) { char *iv = interp_string(rt,e,n->value?n->value:""); Val rv=Vstr(iv); free(iv); free(src); return rv; }
@@ -559,6 +578,10 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         case NODE_LET: {
             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[let] name=%s value=%s vt=%d is_expr=%d is_var=%d\n", n->name?n->name:"", n->value?n->value:"", (int)n->var_type, n->is_expr, n->is_variable);
             if(n->var_type==TYPE_ARRAY && !n->is_expr){
+                /* type-schema arrays [int, string] not supported */
+                if(n->value && (strstr(n->value,"int")||strstr(n->value,"string")||strstr(n->value,"float")||strstr(n->value,"bool")||strstr(n->value,"num")||strstr(n->value,"char")) && !strchr(n->value,'0') && !strchr(n->value,'1') && !strchr(n->value,'2') && !strchr(n->value,'3') && !strchr(n->value,'4') && !strchr(n->value,'5') && !strchr(n->value,'6') && !strchr(n->value,'7') && !strchr(n->value,'8') && !strchr(n->value,'9') && !strchr(n->value,'"')){
+                    rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"array type schema not supported"); return;
+                }
                 Val v = Varr();
                 /* parse pipe-encoded literal: "1|2|3" */
                 const char *p=n->value?n->value:"";
@@ -648,7 +671,13 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 rt->flow=FL_ERR;
                 break;
             }
-            if(msgexpr && strstr(msgexpr,"_ltng_")) { free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw expr"); break; }
+            if(msgexpr && (strstr(msgexpr,"_ltng_") || msgexpr[0]=='{' || strstr(msgexpr,"type =") || strstr(msgexpr,"type="))) { free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw expr"); break; }
+            /* throwing a caught exception object / complex value not supported natively */
+            if(msgexpr && msgexpr[0] && msgexpr[0]!='"' && msgexpr[0]!='\'' && !(msgexpr[0]>='0'&&msgexpr[0]<='9') && msgexpr[0]!='-'){
+                /* allow simple string literal only; identifiers/object-ish throws fallback */
+                const char *p=msgexpr; int simple_ident=1; while(*p){ if(!(isalnum((unsigned char)*p)||*p=='_')){ simple_ident=0; break; } p++; }
+                if(simple_ident){ free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw ident"); break; }
+            }
             if(!typeexpr || !typeexpr[0]) typeexpr="\"Error\"";
             Val tv = eval_expr(rt,e,typeexpr);
             Val mv = eval_expr(rt,e,msgexpr);
@@ -767,7 +796,9 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_FOR: {
             if(n->for_var && n->for_start && n->for_step_op=='E'){
-                /* for (x in arr) */
+                /* for (x in arr) - only simple ident source */
+                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in not fully supported"); break;
+                if(strchr(n->for_start,'.') || strchr(n->for_start,'(')) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"complex for-in"); break; }
                 Bind *ab=env_find(e,n->for_start);
                 if(!ab || ab->v.tag!=V_ARR || !ab->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in on non-array"); break; }
                 for(int i=0;i<ab->v.a->n && rt->flow==FL_NONE;i++){
