@@ -1315,9 +1315,6 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_TRY: {
-            /* typed/multi catch semantics still incomplete for some cases; keep safe fallback */
-            if(n->params && n->params->next){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"multi-catch not fully supported"); break; }
-            if(n->params && n->params->catch_type && n->params->catch_type[0] && strcmp(n->params->catch_type,"Error")!=0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"typed catch not fully supported"); break; }
             Env *tin = env_new(e);
             exec_list(rt,tin,n->body);
             env_free(tin);
