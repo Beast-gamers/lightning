@@ -558,8 +558,22 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             while(*q=='('||*q==' '){ if(strncmp(q,"(long long)",11)==0) q+=11; else if(*q=='('||*q==' ') q++; else break; }
             char *endp=NULL; long long v=strtoll(q,&endp,10);
             if(endp && endp!=q){
-                q=endp; while(*q==')') q++; if(*q==',') { /* keep comma for loop */ }
+                q=endp; while(*q==')') q++;
                 p2=q; args[argc++]=Vint(v); continue;
+            }
+            /* atoll/atoi(x ? x : "0") or atoll(x) */
+            if(strncmp(q,"atoll(",6)==0 || strncmp(q,"atoi(",5)==0){
+                const char *qq = q + ((q[0]=='a'&&q[1]=='t'&&q[2]=='o'&&q[3]=='l')?6:5);
+                qq=ws(qq);
+                const char *id0=qq; while(isalnum((unsigned char)*qq)||*qq=='_') qq++;
+                if(qq>id0){
+                    char vname[256]; size_t vnlen=(size_t)(qq-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
+                    memcpy(vname,id0,vnlen); vname[vnlen]=0;
+                    /* skip to wrapper end */
+                    int depth=1; const char *qe=p2+12;
+                    while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
+                }
             }
         }
         if(strncmp(p2,"_ltng_v_num(",12)==0 || strncmp(p2,"_ltng_v_float(",14)==0){
@@ -569,6 +583,18 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             if(endp && endp!=q){
                 q=endp; while(*q==')') q++;
                 p2=q; args[argc++]=Vfloat(v); continue;
+            }
+            if(strncmp(q,"atof(",5)==0 || strncmp(q,"atoll(",6)==0 || strncmp(q,"atoi(",5)==0){
+                const char *qq = q + ((strncmp(q,"atoll(",6)==0)?6:5);
+                qq=ws(qq);
+                const char *id0=qq; while(isalnum((unsigned char)*qq)||*qq=='_') qq++;
+                if(qq>id0){
+                    char vname[256]; size_t vnlen=(size_t)(qq-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
+                    memcpy(vname,id0,vnlen); vname[vnlen]=0;
+                    int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
+                    while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
+                }
             }
         }
         if(strncmp(p2,"_ltng_v_bool(1)",15)==0){ p2+=15; args[argc++]=Vbool(1); continue; }
