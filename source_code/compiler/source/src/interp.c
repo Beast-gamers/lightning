@@ -575,6 +575,17 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
                 }
             }
+            /* fallback: eval inner expr */
+            {
+                int depth=1; const char *qe=p2+12;
+                while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                if(*qe==')'){
+                    char tmp[1024]; size_t n=(size_t)(qe-(p2+12)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,p2+12,n); tmp[n]=0;
+                    const char *ep=tmp; Val iv=eval_expr_p(rt,e,&ep);
+                    if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vint(vtoi(&iv)); vfree(&iv); continue; }
+                    vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                }
+            }
         }
         if(strncmp(p2,"_ltng_v_num(",12)==0 || strncmp(p2,"_ltng_v_float(",14)==0){
             const char *q = (strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
@@ -594,6 +605,16 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
                     while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
                     if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
+                }
+            }
+            {
+                int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
+                while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                if(*qe==')'){
+                    char tmp[1024]; size_t n=(size_t)(qe-((strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14,n); tmp[n]=0;
+                    const char *ep=tmp; Val fv=eval_expr_p(rt,e,&ep);
+                    if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vfloat(vton(&fv)); vfree(&fv); continue; }
+                    vfree(&fv); rt->flow=FL_NONE; rt->err[0]=0;
                 }
             }
         }
