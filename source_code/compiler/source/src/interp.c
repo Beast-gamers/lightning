@@ -22,7 +22,7 @@ typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
-typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; } R;
+typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
 static Val Vnull(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_NULL; v.s=Sdup("null"); return v; }
@@ -548,7 +548,12 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     local->parent = global_parent;
     Flow prev = rt->flow; rt->flow = FL_NONE;
     Val prev_ret = rt->ret; rt->ret = Vnull();
+    const char *prev_func = rt->cur_func; rt->cur_func = name;
+    char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
+    size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", name);
     exec_list(rt, local, fn->body);
+    memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+    rt->cur_func = prev_func;
     Val out = Vnull();
     if(rt->flow==FL_RET){ out = rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
     else if(rt->flow==FL_NONE){ out = Vnull(); }
@@ -890,7 +895,13 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         for(int k=fixed;k<argc;k++) varr_push(&arr, vcopy(&args[k]));
         env_def(local, fn->variadic_name, arr, 0, 0);
     }
+    const char *prev_func = rt->cur_func; rt->cur_func = fname;
+    /* append frame to trace stack */
+    char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
+    size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", fname);
     exec_list(rt,local,fn->body);
+    memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+    rt->cur_func = prev_func;
     Val r = Vnull();
     if(rt->flow==FL_RET){ r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
     else if(rt->flow==FL_NONE){ r=Vnull(); }
@@ -934,13 +945,10 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(src_simple && low_simple && strcmp(src, lowered)!=0){ free(src); src=NULL; expr=lowered; }
         else if(src_simple && !low_simple && strstr(lowered,"__ah")){ free(src); src=NULL; expr=lowered; }
     }
-    /* unsupported error stack/trace fields */
+
+    /* unsupported error stack/trace fields (format must match runtime) */
     if(lowered && (strstr(lowered,"__stack") || strstr(lowered,"__trace") || strstr(lowered,"__function"))) {
-        /* allow if it's just a plain ident we can resolve (e.g. bound name) */
-        /* but generally these need runtime stack trace support */
-        { /* not a string literal containing __stack */
-            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
-        }
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
     }
     /* numeric conversion semantics not fully native-safe */
     if(lowered && (strstr(lowered,"tonum(") || strstr(lowered,"toint(") || strstr(lowered,"tofloat(") || strstr(lowered,"tobool(") || strstr(lowered,"_ltng_to_num") || strstr(lowered,"_ltng_to_int") || strstr(lowered,"_ltng_to_float") || strstr(lowered,"_ltng_to_bool"))){
@@ -1101,7 +1109,12 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             for(int k=fixed;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k]));
                             env_def(local, fn->variadic_name, arr, 0, 0);
                         }
+                        const char *prev_func = rt->cur_func; rt->cur_func = fname2;
+                        char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
+                        size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", fname2);
                         exec_list(rt,local,fn->body);
+                        memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+                        rt->cur_func = prev_func;
                         Val rv = Vnull();
                         if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
                         env_free(local);
@@ -1310,6 +1323,8 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             snprintf(rt->err_type, sizeof(rt->err_type), "%s", ts?ts:"Error");
             snprintf(rt->err_msg, sizeof(rt->err_msg), "%s", ms?ms:"error");
             snprintf(rt->err, sizeof(rt->err), "%s", ms?ms:"error");
+            snprintf(rt->err_func, sizeof(rt->err_func), "%s", rt->cur_func?rt->cur_func:"");
+            snprintf(rt->err_trace, sizeof(rt->err_trace), "%s", rt->trace_stack);
             free(ts); free(ms); free(sv);
             rt->flow = FL_ERR;
             break;
@@ -1336,14 +1351,23 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     char *mname = _ltng_cfmt("%s__message", cname);
                     char *tname = _ltng_cfmt("%s__type", cname);
                     char *vname = _ltng_cfmt("%s__value", cname);
+                    char *fname = _ltng_cfmt("%s__function", cname);
+                    char *trname = _ltng_cfmt("%s__trace", cname);
+                    char *sname = _ltng_cfmt("%s__stack", cname);
                     if(mname){ env_def(cin, mname, Vstr(msg), 0, 0); free(mname); }
                     if(tname){ env_def(cin, tname, Vstr(typ), 0, 0); free(tname); }
                     if(vname){ env_def(cin, vname, Vstr(msg), 0, 0); free(vname); }
+                    if(fname){ env_def(cin, fname, Vstr(rt->err_func), 0, 0); free(fname); }
+                    if(trname){ env_def(cin, trname, Vstr(rt->err_trace), 0, 0); free(trname); }
+                    if(sname){ env_def(cin, sname, Vstr(rt->err_trace), 0, 0); free(sname); }
                     if(cp->for_var && cp->for_var[0]){
                         env_def(cin, cp->for_var, Vstr(msg), 0, 0);
                         char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0,0); free(m2);}
                         char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0,0); free(t2);}
                         char *v2=_ltng_cfmt("%s__value", cp->for_var); if(v2){ env_def(cin,v2,Vstr(msg),0,0); free(v2);}
+                        char *f2=_ltng_cfmt("%s__function", cp->for_var); if(f2){ env_def(cin,f2,Vstr(rt->err_func),0,0); free(f2);}
+                        char *tr2=_ltng_cfmt("%s__trace", cp->for_var); if(tr2){ env_def(cin,tr2,Vstr(rt->err_trace),0,0); free(tr2);}
+                        char *s2=_ltng_cfmt("%s__stack", cp->for_var); if(s2){ env_def(cin,s2,Vstr(rt->err_trace),0,0); free(s2);}
                     }
                     if(cp->body) exec_list(rt,cin,cp->body);
                     env_free(cin);
