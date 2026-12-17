@@ -527,20 +527,22 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         /* stop if we see a user-like call: ident(_ltng_v_null(), */
         break;
     }
-    /* now expect fname(_ltng_v_null(), line, col, args...) */
-    const char *fnstart = p;
-    if(!(isalpha((unsigned char)*fnstart)||*fnstart=='_')) { rt->flow=FL_UNSUP; return Vnull(); }
-    const char *fnend = fnstart;
-    while(isalnum((unsigned char)*fnend)||*fnend=='_') fnend++;
+    /* locate fname(_ltng_v_null(), ... ) */
+    const char *marker = strstr(p, "_ltng_v_null()");
+    if(!marker){ rt->flow=FL_UNSUP; return Vnull(); }
+    /* backtrack from marker to '(' and then function name */
+    const char *lp = marker;
+    while(lp>p && lp[-1]==' ') lp--;
+    if(lp<=p || lp[-1] != '('){ /* maybe marker not in call position */ rt->flow=FL_UNSUP; return Vnull(); }
+    const char *fnend = lp-1;
+    const char *fnstart = fnend;
+    while(fnstart>p && (isalnum((unsigned char)fnstart[-1])||fnstart[-1]=='_')) fnstart--;
     size_t fnlen = (size_t)(fnend-fnstart);
     if(fnlen==0 || fnlen>=128) { rt->flow=FL_UNSUP; return Vnull(); }
     char fname[128]; memcpy(fname,fnstart,fnlen); fname[fnlen]=0;
     /* skip internal helper names */
     if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; return Vnull(); }
-    const char *p2 = ws(fnend);
-    if(*p2!='('){ rt->flow=FL_UNSUP; return Vnull(); }
-    p2++; p2 = ws(p2);
-    if(strncmp(p2,"_ltng_v_null()",14)!=0){ rt->flow=FL_UNSUP; return Vnull(); }
+    const char *p2 = marker; /* points at _ltng_v_null() */
     p2 += 14; p2=ws(p2);
     /* skip , line, col */
     if(*p2==','){
