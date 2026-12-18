@@ -22,7 +22,7 @@ typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
-typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; } R;
+typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
 static Val Vnull(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_NULL; v.s=Sdup("null"); return v; }
@@ -40,6 +40,26 @@ static Val vcopy(const Val *v){ Val r; memset(&r,0,sizeof(r)); if(!v) return Vnu
 static double vton(const Val*v){ if(!v) return 0; switch(v->tag){case V_INT:return (double)v->i;case V_FLOAT:return v->f;case V_NUM:return v->numf?v->f:(double)v->i;case V_BOOL:return v->i?1.0:0.0;case V_STR:return v->s?atof(v->s):0.0;default:return 0;} }
 static long long vtoi(const Val*v){ if(!v) return 0; if(v->tag==V_INT) return v->i; if(v->tag==V_NUM && !v->numf) return v->i; return (long long)vton(v); }
 static int vtruth(const Val*v){ if(!v) return 0; switch(v->tag){case V_BOOL:case V_INT:return v->i!=0;case V_FLOAT:return v->f!=0.0;case V_NUM:return v->numf?(v->f!=0.0):(v->i!=0);case V_STR:return v->s && v->s[0] && strcmp(v->s,"0")!=0 && strcmp(v->s,"false")!=0;case V_NULL:return 0;default:return 1;} }
+static const char *r_basename(const char *p){
+    if(!p) return "<input>";
+    const char *b=p; for(const char *q=p; *q; q++){ if(*q=='/'||*q=='\\') b=q+1; }
+    return b[0]?b:"<input>";
+}
+static void rt_throw(R*rt,const char*typ,const char*msg,int line,int col){
+    const char *t=(typ&&typ[0])?typ:"Error";
+    const char *m=msg?msg:"";
+    const char *fn=(rt->cur_func&&rt->cur_func[0])?rt->cur_func:"main";
+    if(line<=0) line = rt->cur_line>0?rt->cur_line:1;
+    if(col<=0) col = rt->cur_col>0?rt->cur_col:1;
+    snprintf(rt->err_type,sizeof(rt->err_type),"%s",t);
+    snprintf(rt->err_msg,sizeof(rt->err_msg),"%s",m);
+    snprintf(rt->err,sizeof(rt->err),"%s",m);
+    snprintf(rt->err_func,sizeof(rt->err_func),"%s",fn);
+    /* minimal trace: current frame only (good enough for top-level/runtime errors) */
+    snprintf(rt->err_trace,sizeof(rt->err_trace),"  at %s (%s:%d:%d)\n", fn, r_basename(rt->path), line, col);
+    rt->flow=FL_ERR;
+}
+
 static char *vtos(const Val*v){
     char b[64]; if(!v) return Sdup("");
     switch(v->tag){
@@ -1363,7 +1383,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         /* extract index: find "(int)(" after __i0 = */
                         const char *ie = strstr(lowered, "__i0 = (int)(");
                         if(ie){ ie += strlen("__i0 = (int)("); const char *ie2=ie; Val idxv=eval_expr_p(rt,e,&ie2); long long idx=vtoi(&idxv); vfree(&idxv);
-                            long long i0=idx; if(i0==0){ rt->flow=FL_UNSUP; free(src); return Vnull(); }
+                            long long i0=idx; if(i0==0){ free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
                             i0 = i0>0 ? i0-1 : (long long)b->v.a->n + i0;
                             if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); free(src); return rv; }
                         }
@@ -1652,6 +1672,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
 
 static void exec_stmt(R*rt, Env*e, ASTNode*n){
     if(!n||rt->flow!=FL_NONE) return;
+    if(n->line>0){ rt->cur_line=n->line; rt->cur_col=n->col; }
     switch(n->type){
         case NODE_LET: {
             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[let] name=%s value=%s vt=%d is_expr=%d is_var=%d\n", n->name?n->name:"", n->value?n->value:"", (int)n->var_type, n->is_expr, n->is_variable);
@@ -2061,7 +2082,14 @@ int ltng_interp_run(Program *program, ErrorState *errors, const char *source, co
     if(rt.flow==FL_EXIT) rc = rt.exit_code;
     else if(rt.flow==FL_RET) rc = 0;
     else if(rt.flow==FL_UNSUP) { if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[interp-unsup] %s (%s)\n", rt.err[0]?rt.err:"unsupported", source_path?source_path:""); rc = 127; }
-    else if(rt.flow==FL_ERR) { fprintf(stderr, "%s\n", rt.err[0]?rt.err:"runtime error"); rc = 1; }
+    else if(rt.flow==FL_ERR) {
+        const char *typ = rt.err_type[0]?rt.err_type:"Error";
+        const char *msg = rt.err_msg[0]?rt.err_msg:(rt.err[0]?rt.err:"");
+        if(msg[0]) fprintf(stderr, "%s: %s\n", typ, msg);
+        else fprintf(stderr, "%s\n", typ);
+        if(rt.err_trace[0]) fputs(rt.err_trace, stderr);
+        rc = 1;
+    }
     else rc = rt.exit_code;
     env_free(global);
     vfree(&rt.ret);
