@@ -446,12 +446,75 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         char *tmp=(char*)malloc(callen+1);
                         if(tmp){
                             memcpy(tmp,id,idl); memcpy(tmp+idl,sc,(size_t)(qe-sc)); tmp[callen]=0;
+                            if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[hook-meta] try %s\n", id);
                             Val r=try_eval_lowered_call(rt,e,tmp);
                             if(rt->flow!=FL_UNSUP){ free(tmp); *pp=qe; free(id); return r; }
+                            if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[hook-meta] unsup %s err=%s\n", id, rt->err);
                             vfree(&r); rt->flow=FL_NONE; rt->err[0]=0; free(tmp);
                         }
                     }
                 }
+            }
+            /* special: __ltng_call_indirect(fn, _ltng_v_null(), line, col, argc, ...) */
+            if(strcmp(id,"__ltng_call_indirect")==0){
+                p=ws(*pp)+1; /* consume ( */
+                char *fnv = ident_tok(&p);
+                p=ws(p); if(*p==',') p++; p=ws(p);
+                /* skip _ltng_v_null() */
+                if(strncmp(p,"_ltng_v_null()",14)==0) p+=14;
+                p=ws(p); if(*p==',') p++; p=ws(p);
+                /* skip line,col */
+                while(*p && *p!=',') p++;
+                if(*p==',') p++;
+                p=ws(p);
+                while(*p && *p!=',') p++;
+                if(*p==',') p++;
+                p=ws(p);
+                /* argc */
+                int argc2=0; while(isdigit((unsigned char)*p)) { argc2 = argc2*10 + (*p-'0'); p++; }
+                p=ws(p); if(*p==',') p++; p=ws(p);
+                Val argv2[16]; int got=0;
+                for(int ai=0; ai<argc2 && ai<16; ai++){
+                    p=ws(p);
+                    argv2[ai]=Vnull();
+                    int okarg=0;
+                    if(strncmp(p,"_ltng_v_int(",12)==0){ p+=12; p=ws(p); if(strncmp(p,"(long long)",11)==0) p+=11; p=ws(p); long long iv=strtoll(p,(char**)&p,10); p=ws(p); if(*p==')') p++; argv2[ai]=Vint(iv); okarg=1; }
+                    else if(strncmp(p,"_ltng_v_num(",12)==0){ p+=12; p=ws(p); if(strncmp(p,"(double)",8)==0) p+=8; p=ws(p); double dv=strtod(p,(char**)&p); p=ws(p); if(*p==')') p++; argv2[ai]=Vfloat(dv); okarg=1; }
+                    else if(strncmp(p,"_ltng_v_string(",15)==0){ p+=15; argv2[ai]=parse_primary(rt,e,&p); okarg=(rt->flow==FL_NONE); }
+                    else { argv2[ai]=eval_expr_p(rt,e,&p); okarg=(rt->flow==FL_NONE); }
+                    p=ws(p); if(*p==','){ p++; p=ws(p); }
+                    got=ai+1;
+                    if(!okarg){ for(int k=0;k<got;k++) vfree(&argv2[k]); free(fnv); free(id); return Vnull(); }
+                }
+                p=ws(p); if(*p==')') p++; *pp=p;
+                Bind *fb = fnv?env_find(e,fnv):NULL;
+                const char *fname2 = (fb && fb->v.tag==V_STR && fb->v.s)?fb->v.s:(fnv?fnv:"");
+                ASTNode *fn = find_func(rt,fname2);
+                if(fn){
+                    Env *local=env_new(NULL);
+                    int pi=0;
+                    for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
+                        const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
+                        int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
+                        if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
+                        else if(pi<argc2){ env_def(local,pn,vcopy(&argv2[pi]),0,0); pi++; }
+                        else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                        else env_def(local,pn,Vnull(),0,0);
+                    }
+                    if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
+                        Val arr=Varr(); int fixed=0; for(ASTNode*pp2=fn->params; pp2; pp2=pp2->next){ if(pp2->is_variadic_rest) break; fixed++; }
+                        for(int k=fixed;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k]));
+                        env_def(local, fn->variadic_name, arr, 0, 0);
+                    }
+                    exec_list(rt,local,fn->body);
+                    Val rv=Vnull();
+                    if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                    env_free(local);
+                    for(int i=0;i<got;i++) vfree(&argv2[i]);
+                    free(fnv); free(id); return rv;
+                }
+                for(int i=0;i<got;i++) vfree(&argv2[i]);
+                free(fnv); free(id); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported indirect call"); return Vnull();
             }
             /* special: islocked(varname) */
             if(strcmp(id,"islocked")==0){
@@ -574,9 +637,9 @@ static Val parse_unary(R*rt,Env*e,const char**pp){
 static Val parse_mul(R*rt,Env*e,const char**pp){
     Val l=parse_unary(rt,e,pp);
     for(;;){ const char*p=ws(*pp); char op=*p; if(op!='*'&&op!='/'&&op!='%') { *pp=p; return l; } p++; *pp=p; Val r=parse_unary(rt,e,pp);
-        if(op=='*'){ if(l.tag==V_INT&&r.tag==V_INT) l.i*=r.i; else { double a=vton(&l),b=vton(&r); vfree(&l); l=Vfloat(a*b);} }
-        else if(op=='/'){ double a=vton(&l),b=vton(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); vfree(&r); return Vnull(); } l=Vfloat(a/b);} 
-        else { long long a=vtoi(&l),b=vtoi(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); vfree(&r); return Vnull(); } l=Vint(a%b);} vfree(&r);
+        if(op=='*'){ if(l.tag==V_INT&&r.tag==V_INT){ l.i*=r.i; vfree(&r); } else { double a=vton(&l),b=vton(&r); vfree(&l); vfree(&r); l=Vfloat(a*b);} }
+        else if(op=='/'){ double a=vton(&l),b=vton(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); vfree(&r); return Vnull(); } vfree(&r); l=Vfloat(a/b);} 
+        else { long long a=vtoi(&l),b=vtoi(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); vfree(&r); return Vnull(); } vfree(&r); l=Vint(a%b);} 
     }
 }
 static Val parse_add(R*rt,Env*e,const char**pp){
@@ -605,21 +668,93 @@ static Val parse_logic(R*rt,Env*e,const char**pp){
     Val l=parse_cmp(rt,e,pp);
     for(;;){ const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool(res); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool(res); continue; } *pp=p; return l; }
 }
-static Val eval_expr_p(R*rt, Env*e, const char**pp){ if(!pp||!*pp) return Vnull(); return parse_logic(rt,e,pp); }
+static Val parse_ternary(R*rt,Env*e,const char**pp){
+    Val cond=parse_logic(rt,e,pp);
+    const char *p=ws(*pp);
+    if(*p=='?' && p[1] != '?'){
+        p++; *pp=p;
+        Val a=parse_ternary(rt,e,pp);
+        p=ws(*pp);
+        if(*p==':'){ p++; *pp=p; Val b=parse_ternary(rt,e,pp); if(vtruth(&cond)){ vfree(&cond); vfree(&b); return a; } else { vfree(&cond); vfree(&a); return b; } }
+        /* malformed */
+        vfree(&a); vfree(&cond); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"bad ternary"); return Vnull();
+    }
+    *pp=p; return cond;
+}
+static Val eval_expr_p(R*rt, Env*e, const char**pp){ if(!pp||!*pp) return Vnull(); return parse_ternary(rt,e,pp); }
 static Val eval_expr(R*rt, Env*e, const char*ex){ if(!ex) return Vnull(); const char*p=ex; return parse_logic(rt,e,&p); }
 
 
 
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
-    if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0){
-        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"conversion builtin not fully supported"); return Vnull();
+    if(strcmp(name,"atof")==0){ return Vfloat(argc>0?vton(&argv[0]):0.0); }
+    if(strcmp(name,"atoi")==0 || strcmp(name,"atoll")==0){ return Vint(argc>0?vtoi(&argv[0]):0); }
+    if(strcmp(name,"tonum")==0 || strcmp(name,"num")==0){
+        if(argc<1) return Vint(0);
+        if(argv[0].tag==V_INT||argv[0].tag==V_FLOAT||argv[0].tag==V_NUM||argv[0].tag==V_BOOL) return vcopy(&argv[0]);
+        char *s=vtos(&argv[0]); const char *t=s?s:""; while(*t==' '||*t=='\t'||*t=='\n'||*t=='\r') t++;
+        char *e=NULL; double d=strtod(t,&e); int ok=(e&&e!=t); if(ok){ while(*e==' '||*e=='\t'||*e=='\n'||*e=='\r') e++; ok=(*e==0); }
+        if(!ok){ free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"tonum parse unsupported"); return Vnull(); }
+        /* preserve int if no decimal/exponent */
+        int isf=0; for(const char*q=t;q<e;q++){ if(*q=='.'||*q=='e'||*q=='E'){ isf=1; break; } }
+        free(s);
+        return isf?Vfloat(d):Vint((long long)d);
     }
-    if(strcmp(name,"int")==0 || strcmp(name,"toint")==0){ return Vint(argc>0?vtoi(&argv[0]):0); }
-    if(strcmp(name,"float")==0 || strcmp(name,"tofloat")==0){ return Vfloat(argc>0?vton(&argv[0]):0.0); }
+    if(strcmp(name,"toint")==0 || strcmp(name,"int")==0){ return Vint(argc>0?vtoi(&argv[0]):0); }
+    if(strcmp(name,"tofloat")==0 || strcmp(name,"float")==0){ return Vfloat(argc>0?vton(&argv[0]):0.0); }
     if(strcmp(name,"tobool")==0 || strcmp(name,"bool")==0){
         if(argc<1) return Vbool(0);
         return Vbool(vtruth(&argv[0]));
+    }
+    if(strcmp(name,"tochar")==0 || strcmp(name,"char")==0){
+        if(argc<1) return Vstr("");
+        if(argv[0].tag==V_INT || argv[0].tag==V_NUM || argv[0].tag==V_BOOL || argv[0].tag==V_FLOAT){ char c=(char)vtoi(&argv[0]); char tmp[2]={c,0}; return Vstr(tmp); }
+        char *s=vtos(&argv[0]); char tmp[2]={0,0}; if(s && s[0]) tmp[0]=s[0]; free(s); return Vstr(tmp);
+    }
+    if(strcmp(name,"tostring")==0 || strcmp(name,"string")==0 || strcmp(name,"str")==0){
+        if(argc<1) return Vstr("");
+        if(argv[0].tag==V_BOOL) return Vstr(argv[0].i?"true":"false");
+        char *s=vtos(&argv[0]); Val v=Vstr(s?s:""); free(s); return v;
+    }
+    if(strcmp(name,"_ltng_strict_toint")==0){
+        char *s=argc>0?vtos(&argv[0]):Sdup(""); const char *t=s?s:""; while(*t==' '||*t=='\t'||*t=='\n'||*t=='\r') t++;
+        /* bool strings */
+        const char *te=t+strlen(t); while(te>t && (te[-1]==' '||te[-1]=='\t'||te[-1]=='\n'||te[-1]=='\r')) te--;
+        size_t n=(size_t)(te-t);
+        if((n==4&&strncmp(t,"true",4)==0)||(n==1&&*t=='t')){ free(s); return Vint(1); }
+        if((n==5&&strncmp(t,"false",5)==0)||(n==1&&*t=='f')){ free(s); return Vint(0); }
+        const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0,dot=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p=='.'&&!dot) dot=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
+        if(!digits){ free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"strict toint parse"); return Vnull(); }
+        long long v=(long long)atoll(t); free(s); return Vint(v);
+    }
+    if(strcmp(name,"_ltng_strict_tofloat")==0){
+        char *s=argc>0?vtos(&argv[0]):Sdup(""); const char *t=s?s:""; while(*t==' '||*t=='\t'||*t=='\n'||*t=='\r') t++;
+        const char *te=t+strlen(t); while(te>t && (te[-1]==' '||te[-1]=='\t'||te[-1]=='\n'||te[-1]=='\r')) te--;
+        size_t n=(size_t)(te-t);
+        if((n==4&&strncmp(t,"true",4)==0)||(n==1&&*t=='t')){ free(s); return Vfloat(1.0); }
+        if((n==5&&strncmp(t,"false",5)==0)||(n==1&&*t=='f')){ free(s); return Vfloat(0.0); }
+        const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0,dot=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p=='.'&&!dot) dot=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
+        if(!digits){ free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"strict tofloat parse"); return Vnull(); }
+        double v=atof(t); free(s); return Vfloat(v);
+    }
+    if(strcmp(name,"_ltng_strict_tochar")==0){
+        char *s=argc>0?vtos(&argv[0]):Sdup(""); const char *t=s?s:""; while(*t==' '||*t=='\t'||*t=='\n'||*t=='\r') t++;
+        /* numeric */
+        const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
+        if(digits){ int cv=(int)atoll(t); char tmp[2]={(char)cv,0}; free(s); return Vstr(tmp); }
+        if(!t[0]){ free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"strict tochar empty"); return Vnull(); }
+        char tmp[2]={t[0],0}; free(s); return Vstr(tmp);
+    }
+    if(strcmp(name,"_ltng_str_truthy")==0){
+        if(argc<1) return Vint(0);
+        char *s=vtos(&argv[0]); const char *p=s?s:""; while(*p==' '||*p=='\t'||*p=='\n'||*p=='\r') p++;
+        if(!*p){ free(s); return Vint(0); }
+        size_t n=strlen(p); while(n>0 && (p[n-1]==' '||p[n-1]=='\t'||p[n-1]=='\n'||p[n-1]=='\r')) n--;
+        char *t=(char*)malloc(n+1); if(!t){ free(s); return Vint(1); }
+        for(size_t i=0;i<n;i++){ char c=p[i]; if(c>='A'&&c<='Z') c=(char)(c-'A'+'a'); t[i]=c; } t[n]=0;
+        int isf=(strcmp(t,"0")==0||strcmp(t,"false")==0||strcmp(t,"f")==0);
+        free(t); free(s); return Vint(isf?0:1);
     }
     if(strcmp(name,"typeof")==0){
         if(argc<1) return Vstr("null");
@@ -1182,21 +1317,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(!expr) { free(src); return Vnull(); }
     /* avoid bad narrow spans: if span slice is a simple ident but lowered is a different ident/expr, prefer lowered */
     if(src && lowered && lowered[0]){
-        int src_simple=1, low_simple=1;
+        int src_simple=1;
         for(const char*p=src;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_')){ src_simple=0; break; } }
-        for(const char*p=lowered;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_')){ low_simple=0; break; } }
-        if(src_simple && low_simple && strcmp(src, lowered)!=0){ free(src); src=NULL; expr=lowered; }
-        else if(src_simple && !low_simple && strstr(lowered,"__ah")){ free(src); src=NULL; expr=lowered; }
+        if(src_simple && strcmp(src, lowered)!=0){ free(src); src=NULL; expr=lowered; }
     }
 
     /* unsupported error stack/trace fields (format must match runtime) */
     if(lowered && (strstr(lowered,"__stack") || strstr(lowered,"__trace") || strstr(lowered,"__function"))) {
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
     }
-    /* numeric conversion semantics not fully native-safe */
-    if(lowered && (strstr(lowered,"tonum(") || strstr(lowered,"toint(") || strstr(lowered,"tofloat(") || strstr(lowered,"tobool(") || strstr(lowered,"_ltng_to_num") || strstr(lowered,"_ltng_to_int") || strstr(lowered,"_ltng_to_float") || strstr(lowered,"_ltng_to_bool"))){
-        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported numeric conversion"); free(src); return Vnull();
-    }
+    /* numeric conversions: attempt evaluation; if not fully understood we fall back below */
     if(!n->is_expr){
         /* literal */
         if(n->var_type==TYPE_STRING) { char *iv = interp_string(rt,e,n->value?n->value:""); Val rv=Vstr(iv); free(iv); free(src); return rv; }
@@ -1527,8 +1657,25 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[let] name=%s value=%s vt=%d is_expr=%d is_var=%d\n", n->name?n->name:"", n->value?n->value:"", (int)n->var_type, n->is_expr, n->is_variable);
             if(n->var_type==TYPE_ARRAY && !n->is_expr){
                 /* type-schema arrays [int, string] not supported */
-                if(n->value && (strstr(n->value,"int")||strstr(n->value,"string")||strstr(n->value,"float")||strstr(n->value,"bool")||strstr(n->value,"num")||strstr(n->value,"char")) && !strchr(n->value,'0') && !strchr(n->value,'1') && !strchr(n->value,'2') && !strchr(n->value,'3') && !strchr(n->value,'4') && !strchr(n->value,'5') && !strchr(n->value,'6') && !strchr(n->value,'7') && !strchr(n->value,'8') && !strchr(n->value,'9') && !strchr(n->value,'"')){
-                    rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"array type schema not supported"); return;
+                if(n->value && !strchr(n->value,'"')){
+                    int schema_like=1, has_tok=0;
+                    const char *pv=n->value;
+                    while(*pv){
+                        while(*pv==' '||*pv=='\t'||*pv=='|'||*pv==','||*pv=='['||*pv==']') pv++;
+                        if(!*pv) break;
+                        if(isalpha((unsigned char)*pv) || *pv=='_'){
+                            const char *s=pv; while(isalnum((unsigned char)*pv)||*pv=='_') pv++;
+                            size_t ln=(size_t)(pv-s);
+                            has_tok=1;
+                            if(!((ln==3&&strncmp(s,"int",3)==0)||(ln==5&&strncmp(s,"float",5)==0)||(ln==6&&strncmp(s,"string",6)==0)||(ln==4&&strncmp(s,"bool",4)==0)||(ln==3&&strncmp(s,"num",3)==0)||(ln==4&&strncmp(s,"char",4)==0)||(ln==4&&strncmp(s,"null",4)==0))){
+                                schema_like=0; break;
+                            }
+                            continue;
+                        }
+                        /* digits or other chars => not a pure type schema */
+                        schema_like=0; break;
+                    }
+                    if(schema_like && has_tok){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"array type schema not supported"); return; }
                 }
                 Val v = Varr();
                 /* parse pipe-encoded literal: "1|2|3" */
