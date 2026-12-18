@@ -679,6 +679,11 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
         free(t); free(m); for(int i=0;i<argc;i++) vfree(&args[i]);
         rt->flow=FL_ERR; return Vnull();
     }
+    if(strcmp(name,"warn")==0){
+        Val args[8]; int argc=0; ASTNode *a=call->args; while(a && argc<8){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
+        for(int i=0;i<argc;i++){ char *s=vtos(&args[i]); fprintf(stderr,"Warning: %s\n", s?s:""); free(s); vfree(&args[i]); }
+        return Vnull();
+    }
     /* numeric/typed conversions with nuanced semantics - fallback for now */
     if(strcmp(name,"num")==0 || strcmp(name,"tonum")==0 || strcmp(name,"toint")==0 || strcmp(name,"tofloat")==0 || strcmp(name,"tobool")==0 || strcmp(name,"int")==0 || strcmp(name,"float")==0 || strcmp(name,"bool")==0){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"conversion builtin not fully supported"); return Vnull();
@@ -1035,6 +1040,11 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         for(int i=0;i<argc;i++) vfree(&args[i]);
         rt->flow=FL_UNSUP; return Vnull();
     }
+    if(strcmp(fname,"warn")==0){
+        for(int i=0;i<argc;i++){ char *s=vtos(&args[i]); fprintf(stderr,"Warning: %s\n", s?s:""); free(s); }
+        for(int i=0;i<argc;i++) vfree(&args[i]);
+        return Vnull();
+    }
     /* call user function */
     ASTNode *fn = find_func(rt,fname);
     if(!fn){
@@ -1363,6 +1373,26 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             }
                         }
                         for(int i=0;i<vargc;i++) vfree(&vargs[i]);
+                    }
+                }
+            }
+            /* _ltng_ds_setfmt string interpolation */
+            if(strstr(lowered,"_ltng_ds_setfmt(")){
+                char *sf=strstr(lowered,"_ltng_ds_setfmt(");
+                const char *fmtq=strchr(sf,'"');
+                if(fmtq){
+                    char fmt[64]={0}; fmtq++; size_t fi=0; while(*fmtq && *fmtq!='"' && fi+1<sizeof(fmt)) fmt[fi++]=*fmtq++;
+                    if(*fmtq=='"'){
+                        fmtq++;
+                        const char *arg=fmtq; while(*arg && *arg!=',') arg++; if(*arg==',') arg++;
+                        arg=ws(arg);
+                        const char *ap=arg; Val av=eval_expr_p(rt,e,&ap);
+                        char outb[256];
+                        if(strstr(fmt,"%lld") || strstr(fmt,"%ld")) snprintf(outb,sizeof(outb), fmt, (long long)vtoi(&av));
+                        else if(strstr(fmt,"%d")) snprintf(outb,sizeof(outb), fmt, (int)vtoi(&av));
+                        else if(strstr(fmt,"%s")) { char *ss=vtos(&av); snprintf(outb,sizeof(outb), fmt, ss?ss:""); free(ss); }
+                        else snprintf(outb,sizeof(outb), fmt, vton(&av));
+                        vfree(&av); free(src); return Vstr(outb);
                     }
                 }
             }
