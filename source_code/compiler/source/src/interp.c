@@ -759,17 +759,20 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     if(!lowered) { rt->flow=FL_UNSUP; return Vnull(); }
     const char *p = lowered;
     /* unwrap outer wrappers like _ltng_v_cstr(...), _ltng_v_box_ret(...), _ltng_v_intstr(...) */
-    while(strncmp(p,"_ltng_v_",8)==0){
-        const char *q = strchr(p,'(');
-        if(!q) { rt->flow=FL_UNSUP; return Vnull(); }
-        p = q+1;
-        p = ws(p);
-        /* keep stripping nested wrappers */
+    for(;;){
+        if(strncmp(p,"_ltng_v_",8)==0){
+            const char *q = strchr(p,'(');
+            if(!q) { rt->flow=FL_UNSUP; return Vnull(); }
+            p = q+1;
+            p = ws(p);
+            if(strncmp(p,"_ltng_arena_push(",17)==0){ p += 17; p=ws(p); continue; }
+            if(strncmp(p,"_ltng_v_cstr(",13)==0 || strncmp(p,"_ltng_v_numstr(",15)==0 || strncmp(p,"_ltng_v_intstr(",15)==0 ||
+               strncmp(p,"_ltng_v_string(",15)==0 || strncmp(p,"_ltng_v_box_ret(",16)==0 || strncmp(p,"_ltng_v_from_cstr(",18)==0 ||
+               strncmp(p,"_ltng_v_from_cstr_dyn(",22)==0 || strncmp(p,"_ltng_v_ah(",11)==0) continue;
+            break;
+        }
+        if(strncmp(p,"_ltng_ah_box(",13)==0){ p += 13; p=ws(p); continue; }
         if(strncmp(p,"_ltng_arena_push(",17)==0){ p += 17; p=ws(p); continue; }
-        if(strncmp(p,"_ltng_v_cstr(",13)==0 || strncmp(p,"_ltng_v_numstr(",15)==0 || strncmp(p,"_ltng_v_intstr(",15)==0 ||
-           strncmp(p,"_ltng_v_string(",15)==0 || strncmp(p,"_ltng_v_box_ret(",16)==0 || strncmp(p,"_ltng_v_from_cstr(",18)==0 ||
-           strncmp(p,"_ltng_v_from_cstr_dyn(",22)==0) continue;
-        /* stop if we see a user-like call: ident(_ltng_v_null(), */
         break;
     }
     /* locate fname(_ltng_v_null(), ... ) */
@@ -854,9 +857,12 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 if(qq>id0){
                     char vname[256]; size_t vnlen=(size_t)(qq-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
                     memcpy(vname,id0,vnlen); vname[vnlen]=0;
-                    int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
-                    while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
-                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
+                    const char *after = ws(qq);
+                    if(*after==')'){
+                        int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
+                        while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                        if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
+                    }
                 }
             }
             {
@@ -1199,6 +1205,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 if(b && b->v.tag==V_STR){ free(src); return Vint((long long)strlen(b->v.s?b->v.s:"")); }
             }
         }
+        /* _ltng_ah_pack(name__ah->d, name__ah->len, name__ah->cap) */
+        if(lowered && strstr(lowered, "_ltng_ah_pack(")){
+            const char *ap = strstr(lowered, "_ltng_ah_pack(") + strlen("_ltng_ah_pack(");
+            ap=ws(ap);
+            const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
+            char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
+            char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+            Bind *b=env_find(e,aname);
+            if(b && b->v.tag==V_ARR){ free(src); return vcopy(&b->v); }
+        }
         /* Try evaluating lowered C expr via builtin call handlers (only simple call/expr forms) */
         if(lowered && strstr(lowered,"__ltng_call_indirect(")){
             const char *ci = strstr(lowered,"__ltng_call_indirect(");
@@ -1396,6 +1412,24 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* plain array get: _ltng_arr_get(arr__ah->d, arr__ah->len, __idx) */
+            if(strstr(lowered,"_ltng_arr_get(") && !strstr(lowered,"_ltng_ah_unbox")){
+                char *ag=strstr(lowered,"_ltng_arr_get(");
+                const char *ap2=ag + strlen("_ltng_arr_get(");
+                ap2=ws(ap2);
+                const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
+                char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
+                char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+                int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
+                ap2=ws(ap2);
+                Val idxv=eval_expr_p(rt,e,&ap2);
+                if(rt->flow==FL_NONE){
+                    Bind *b=env_find(e,aname);
+                    if(b && b->v.tag==V_ARR && b->v.a){ long long idx=vtoi(&idxv); long long i0=idx; if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); vfree(&idxv); free(src); return rv; } }
+                }
+                vfree(&idxv);
+                rt->flow=FL_NONE; rt->err[0]=0;
+            }
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
         }
         /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr */
@@ -1424,14 +1458,30 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 /* parse pipe-encoded literal: "1|2|3" */
                 const char *p=n->value?n->value:"";
                 if(p && *p){
-                    char *tmp=Sdup(p); char *tok=strtok(tmp,"|");
-                    while(tok){ if(v.a){ if(v.a->n>=v.a->cap){ int nc=v.a->cap?v.a->cap*2:8; Val*nv=(Val*)realloc(v.a->v,nc*sizeof(Val)); if(nv){v.a->v=nv; v.a->cap=nc;} } if(v.a->n < v.a->cap){ /* guess type */
-                        if(strcmp(tok,"true")==0) v.a->v[v.a->n++]=Vbool(1);
-                        else if(strcmp(tok,"false")==0) v.a->v[v.a->n++]=Vbool(0);
-                        else if(strchr(tok,'.')) v.a->v[v.a->n++]=Vfloat(atof(tok));
-                        else v.a->v[v.a->n++]=Vint(atoll(tok));
-                    } }
-                    tok=strtok(NULL,"|"); }
+                    char *tmp=Sdup(p);
+                    char *save=NULL;
+                    char *tok=strtok_r(tmp,"|",&save);
+                    while(tok){
+                        if(v.a){
+                            if(v.a->n>=v.a->cap){ int nc=v.a->cap?v.a->cap*2:8; Val*nv=(Val*)realloc(v.a->v,nc*sizeof(Val)); if(nv){v.a->v=nv; v.a->cap=nc;} }
+                            if(v.a->n < v.a->cap){
+                                /* strip leading marker byte \x01 if present */
+                                const char *t=tok; while(*t==1) t++;
+                                int simple_num=1;
+                                const char *q=t; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
+                                for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
+                                if(strcmp(t,"true")==0) { v.a->v[v.a->n++]=Vbool(1); }
+                                else if(strcmp(t,"false")==0) { v.a->v[v.a->n++]=Vbool(0); }
+                                else if(simple_num) { if(strchr(t,'.')) v.a->v[v.a->n++]=Vfloat(atof(t)); else v.a->v[v.a->n++]=Vint(atoll(t)); }
+                                else {
+                                    const char *ep=t; Val ev=eval_expr_p(rt,e,&ep);
+                                    if(rt->flow==FL_NONE){ v.a->v[v.a->n++]=ev; }
+                                    else { vfree(&ev); rt->flow=FL_NONE; rt->err[0]=0; v.a->v[v.a->n++]=Vstr(t); }
+                                }
+                            }
+                        }
+                        tok=strtok_r(NULL,"|",&save);
+                    }
                     free(tmp);
                 }
                 env_def(e, n->name, v, 0, 0);
