@@ -1420,14 +1420,33 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
                 char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
                 char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
-                int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
-                ap2=ws(ap2);
-                Val idxv=eval_expr_p(rt,e,&ap2);
-                if(rt->flow==FL_NONE){
-                    Bind *b=env_find(e,aname);
-                    if(b && b->v.tag==V_ARR && b->v.a){ long long idx=vtoi(&idxv); long long i0=idx; if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); vfree(&idxv); free(src); return rv; } }
+                /* extract index from __i0 = (int)(N) when present */
+                long long idx=0; int gotidx=0;
+                const char *ii = strstr(lowered,"__i0 = (int)(");
+                if(ii){ const char *ip=ii+strlen("__i0 = (int)("); char *endp=NULL; idx=strtoll(ip,&endp,10); if(endp&&endp!=ip) gotidx=1; }
+                if(!gotidx){
+                    int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
+                    ap2=ws(ap2);
+                    Val idxv=eval_expr_p(rt,e,&ap2);
+                    if(rt->flow==FL_NONE){ idx=vtoi(&idxv); gotidx=1; }
+                    else { rt->flow=FL_NONE; rt->err[0]=0; }
+                    vfree(&idxv);
                 }
-                vfree(&idxv);
+                if(gotidx){
+                    Bind *b=env_find(e,aname);
+                    if(b && b->v.tag==V_ARR && b->v.a){
+                        long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                        if(idx!=0 && i0>=0 && i0<b->v.a->n){ free(src); return vcopy(&b->v.a->v[i0]); }
+                    }
+                }
+            }
+            /* try generic expr parser (handles some stmt-exprs in parse_primary) */
+            {
+                const char *p2=lowered;
+                Val rv = eval_expr_p(rt,e,&p2);
+                p2=ws(p2);
+                if(rt->flow==FL_NONE && (*p2==0 || *p2==')')){ free(src); return rv; }
+                vfree(&rv);
                 rt->flow=FL_NONE; rt->err[0]=0;
             }
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
