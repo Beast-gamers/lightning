@@ -813,10 +813,13 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 if(qq>id0){
                     char vname[256]; size_t vnlen=(size_t)(qq-id0); if(vnlen>=sizeof(vname)) vnlen=sizeof(vname)-1;
                     memcpy(vname,id0,vnlen); vname[vnlen]=0;
-                    /* skip to wrapper end */
-                    int depth=1; const char *qe=p2+12;
-                    while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
-                    if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
+                    const char *after = ws(qq);
+                    if(*after==')'){
+                        /* skip to wrapper end */
+                        int depth=1; const char *qe=p2+12;
+                        while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+                        if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
+                    }
                 }
             }
             /* fallback: eval inner expr */
