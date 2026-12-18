@@ -104,10 +104,29 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call);
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv);
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
+static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
 
 static Val parse_primary(R*rt, Env*e, const char**pp){
     const char*p=ws(*pp);
     if(!*p){ *pp=p; return Vnull(); }
+    /* embedded lowered call: ident(_ltng_v_null(), ...) */
+    if((isalpha((unsigned char)*p)||*p=='_')){
+        const char *id0=p; const char *q=p; while(isalnum((unsigned char)*q)||*q=='_') q++;
+        const char *q2=ws(q);
+        if(*q2=='(' && strncmp(ws(q2+1),"_ltng_v_null()",14)==0){
+            /* consume balanced parens from q2 */
+            int depth=0; const char *qe=q2;
+            while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+            size_t n=(size_t)(qe-id0);
+            if(n>0 && n<4096){
+                char tmp[4096]; memcpy(tmp,id0,n); tmp[n]=0;
+                Val rv = try_eval_lowered_call(rt,e,tmp);
+                if(rt->flow!=FL_UNSUP){ *pp=qe; return rv; }
+                /* reset and fall through to normal parsing */
+                vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0;
+            }
+        }
+    }
     /* number */
     if(isdigit((unsigned char)*p) || (*p=='.' && isdigit((unsigned char)p[1]))){
         char*end=NULL; double d=strtod(p,&end);
@@ -229,6 +248,18 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         /* handle cast-like (long long) already done; handle _ltng_ds_new("...") */
         if(strcmp(id,"_ltng_ds_new")==0 && ws(*pp)[0]=='('){
             p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id); return inner;
+        }
+        /* simple runtime wrappers */
+        if((strcmp(id,"_ltng_v_cstr")==0 || strcmp(id,"_ltng_v_numstr")==0 || strcmp(id,"_ltng_v_intstr")==0 || strcmp(id,"_ltng_v_from_cstr")==0 || strcmp(id,"_ltng_v_from_cstr_dyn")==0 || strcmp(id,"_ltng_v_string")==0) && ws(*pp)[0]=='('){
+            p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id); return inner;
+        }
+        if((strcmp(id,"_ltng_v_int")==0 || strcmp(id,"_ltng_v_num")==0 || strcmp(id,"_ltng_v_float")==0) && ws(*pp)[0]=='('){
+            p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id);
+            if(inner.tag==V_STR){ double d=atof(inner.s?inner.s:"0"); vfree(&inner); return Vfloat(d); }
+            return inner;
+        }
+        if(strcmp(id,"_ltng_v_bool")==0 && ws(*pp)[0]=='('){
+            p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id); return Vbool(vtruth(&inner));
         }
         /* function call */
         if(ws(*pp)[0]=='('){
@@ -595,8 +626,11 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(!q) { rt->flow=FL_UNSUP; return Vnull(); }
         p = q+1;
         p = ws(p);
-        /* if wrapper is _ltng_v_box_ret(x, n) or _ltng_arena_push(x) keep going inward */
+        /* keep stripping nested wrappers */
         if(strncmp(p,"_ltng_arena_push(",17)==0){ p += 17; p=ws(p); continue; }
+        if(strncmp(p,"_ltng_v_cstr(",13)==0 || strncmp(p,"_ltng_v_numstr(",15)==0 || strncmp(p,"_ltng_v_intstr(",15)==0 ||
+           strncmp(p,"_ltng_v_string(",15)==0 || strncmp(p,"_ltng_v_box_ret(",16)==0 || strncmp(p,"_ltng_v_from_cstr(",18)==0 ||
+           strncmp(p,"_ltng_v_from_cstr_dyn(",22)==0) continue;
         /* stop if we see a user-like call: ident(_ltng_v_null(), */
         break;
     }
@@ -1198,8 +1232,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             }
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
         }
-        /* complex lowered expressions with embedded runtime wrappers are unsafe to eval as plain C-like expr */
-        if(strstr(lowered,"_ltng_v_cstr(") || strstr(lowered,"_ltng_v_num(") || strstr(lowered,"_ltng_v_int(") || strstr(lowered,"_ltng_v_float(") || strstr(lowered,"_ltng_v_string(") || strstr(lowered,"_ltng_v_bool(") || strstr(lowered,"_ltng_v_null()") || strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_")){
+        /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr */
+        if(strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")){
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
         }
         { const char *p=lowered; Val r = eval_expr_p(rt,e,&p); p=ws(p); if(rt->flow==FL_NONE && *p==0){ free(src); return r; } vfree(&r); if(rt->flow!=FL_UNSUP) rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull(); }
