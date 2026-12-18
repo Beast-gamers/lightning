@@ -8,7 +8,7 @@ all: $(OUT)
 
 $(OUT): $(SRC) $(SRCDIR)/ltng.h
 	@mkdir -p ../builds/bin
-	$(CC) $(CFLAGS) -o $(OUT) $(SRC)
+	$(CC) $(CFLAGS) -o $(OUT) $(SRC) -lm
 
 clean:
 	rm -f $(OUT)
