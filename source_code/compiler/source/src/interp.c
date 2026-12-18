@@ -295,6 +295,60 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     if(b && b->v.tag==V_ARR && b->v.a){ long long idx=vtoi(&idxv); long long i0=idx; if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); vfree(&idxv); free(body); return rv; } }
                     vfree(&idxv);
                 }
+                /* fallback: variadic call stmt-expr pattern */
+                if(strstr(body,"_ltng_v_null()") && strstr(body,"__rn") && strstr(body,"__rv") && strstr(body,"_ltng_ds_fmt")){
+                    const char *callm2 = strstr(body, "_ltng_v_null()");
+                    if(callm2){
+                        const char *lp2 = callm2; while(lp2>body && lp2[-1]==' ') lp2--;
+                        if(lp2>body && lp2[-1]=='('){
+                            const char *fnend2 = lp2-1; const char *fnstart2=fnend2;
+                            while(fnstart2>body && (isalnum((unsigned char)fnstart2[-1])||fnstart2[-1]=='_')) fnstart2--;
+                            char fname2[128]={0}; size_t fnl=(size_t)(fnend2-fnstart2); if(fnl<sizeof(fname2)){ memcpy(fname2,fnstart2,fnl); fname2[fnl]=0; }
+                            if(fname2[0] && strncmp(fname2,"_ltng_",6)!=0){
+                                Val vargs[64]; int vargc=0; int okv=1;
+                                const char *scan = body;
+                                while((scan = strstr(scan, "_ltng_ds_fmt(\"%s\", _ltng_v_cstr(")) != NULL && vargc < 64){
+                                    const char *inner = scan + strlen("_ltng_ds_fmt(\"%s\", _ltng_v_cstr(");
+                                    int depth2=1; const char *qe2=inner;
+                                    while(*qe2 && depth2>0){ if(*qe2=='(') depth2++; else if(*qe2==')'){ depth2--; if(depth2==0) break; } qe2++; }
+                                    if(*qe2==')'){
+                                        char tmp2[2048]; size_t tn=(size_t)(qe2-inner); if(tn>=sizeof(tmp2)) tn=sizeof(tmp2)-1; memcpy(tmp2,inner,tn); tmp2[tn]=0;
+                                        const char *ep2=tmp2; Val av=eval_expr_p(rt,e,&ep2); ep2=ws(ep2);
+                                        if(rt->flow==FL_NONE && (*ep2==0||ep2==tmp2+tn)){ vargs[vargc++]=av; scan=qe2+1; continue; }
+                                        vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; okv=0; break;
+                                    } else { okv=0; break; }
+                                }
+                                if(okv){
+                                    ASTNode *fn = find_func(rt,fname2);
+                                    if(fn){
+                                        Env *local=env_new(NULL);
+                                        int pi=0;
+                                        for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
+                                            const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
+                                            int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
+                                            if(isrest){ Val arr=Varr(); for(int k=pi;k<vargc;k++) varr_push(&arr, vcopy(&vargs[k])); env_def(local,pn,arr,0,0); pi=vargc; }
+                                            else if(pi<vargc){ env_def(local,pn,vcopy(&vargs[pi]),0,0); pi++; }
+                                            else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                                            else env_def(local,pn,Vnull(),0,0);
+                                        }
+                                        if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
+                                            Val arr=Varr(); int fixed=0; for(ASTNode*pp=fn->params; pp; pp=pp->next){ if(pp->is_variadic_rest) break; fixed++; }
+                                            for(int k=fixed;k<vargc;k++) varr_push(&arr, vcopy(&vargs[k]));
+                                            env_def(local, fn->variadic_name, arr, 0, 0);
+                                        }
+                                        exec_list(rt,local,fn->body);
+                                        Val rv=Vnull();
+                                        if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                                        env_free(local);
+                                        for(int i=0;i<vargc;i++) vfree(&vargs[i]);
+                                        free(body); return rv;
+                                    }
+                                }
+                                for(int i=0;i<vargc;i++) vfree(&vargs[i]);
+                            }
+                        }
+                    }
+                }
                 /* fallback: look for last _ltng_* call or last expression line; try to eval _ltng_concat_dyn */
                 char *cd=strstr(body,"_ltng_concat_dyn(");
                 if(cd){ const char *cp=cd; Val rv=eval_expr_p(rt,e,&cp); if(rt->flow==FL_NONE){ free(body); return rv; } vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
