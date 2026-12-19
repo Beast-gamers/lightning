@@ -22,7 +22,7 @@ typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
-typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; Val err_obj; int try_depth; } R;
+typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; int cur_line; int cur_col; char trace_names[32][128]; int trace_lines[32]; int trace_cols[32]; int trace_depth; Val err_obj; int try_depth; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
 static int exc_is_subtype(const char *thrown, const char *catcht){
@@ -86,6 +86,39 @@ static const char *r_basename(const char *p){
     const char *b=p; for(const char *q=p; *q; q++){ if(*q=='/'||*q=='\\') b=q+1; }
     return b[0]?b:"<input>";
 }
+static const char *ws(const char *p);
+static int only_closers(const char *p,const char *end){
+    if(!p||!end||p>end) return 0;
+    for(;p<end;p++){ if(*p!=')'&&*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r') return 0; }
+    return 1;
+}
+static void trace_push(R*rt,const char*name,int line,int col){
+    if(!rt || rt->trace_depth>=32) return;
+    snprintf(rt->trace_names[rt->trace_depth],sizeof(rt->trace_names[0]),"%s",name?name:"?");
+    rt->trace_lines[rt->trace_depth]=line; rt->trace_cols[rt->trace_depth]=col; rt->trace_depth++;
+}
+static void lowered_line_col(const char *p, int *line, int *col){
+    *line=0; *col=0;
+    if(!p) return;
+    const char *m=strstr(p,"_ltng_v_null()");
+    if(!m) return;
+    const char *q=m+14; q=ws(q);
+    if(*q==','){ q++; q=ws(q); char *e=NULL; long l=strtol(q,&e,10); if(e&&e!=q){ *line=(int)l; q=ws(e); if(*q==','){ q++; q=ws(q); e=NULL; long c=strtol(q,&e,10); if(e&&e!=q) *col=(int)c; } } }
+}
+static void build_trace(R*rt,int line,int col){
+    rt->err_trace[0]=0;
+    if(rt->trace_depth<=0){ snprintf(rt->err_trace,sizeof(rt->err_trace),"  at <top-level> (%s:%d:%d)\n", r_basename(rt->path), line, col); return; }
+    {
+        int i=rt->trace_depth-1;
+        snprintf(rt->err_trace,sizeof(rt->err_trace),"  at %s (%s:%d:%d)\n", rt->trace_names[i], r_basename(rt->path), line, col);
+        for(i=i-1;i>=0;i--){
+            char ln[256]; size_t tl=strlen(rt->err_trace);
+            if(tl+sizeof(ln)>=sizeof(rt->err_trace)) break;
+            snprintf(ln,sizeof(ln),"  at %s (%s:%d:%d)\n", rt->trace_names[i], r_basename(rt->path), rt->trace_lines[i+1], rt->trace_cols[i+1]);
+            strcat(rt->err_trace, ln);
+        }
+    }
+}
 static void rt_throw(R*rt,const char*typ,const char*msg,int line,int col){
     const char *t=(typ&&typ[0])?typ:"Error";
     const char *m=msg?msg:"";
@@ -96,8 +129,8 @@ static void rt_throw(R*rt,const char*typ,const char*msg,int line,int col){
     snprintf(rt->err_msg,sizeof(rt->err_msg),"%s",m);
     snprintf(rt->err,sizeof(rt->err),"%s",m);
     snprintf(rt->err_func,sizeof(rt->err_func),"%s",fn);
-    /* minimal trace: current frame only (good enough for top-level/runtime errors) */
-    snprintf(rt->err_trace,sizeof(rt->err_trace),"  at %s (%s:%d:%d)\n", fn, r_basename(rt->path), line, col);
+    /* full native-style trace: innermost frame uses throw site, callers use call sites */
+    build_trace(rt, line, col);
     rt->flow=FL_ERR;
 }
 
@@ -190,6 +223,10 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv);
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
+#define CLEAR_PARSE_FAIL(rt,args,argc) do { \
+    if((rt)->flow==FL_ERR){ for(int _pf_i=0;_pf_i<(argc);_pf_i++) vfree(&(args)[_pf_i]); return Vnull(); } \
+    (rt)->flow=FL_NONE; (rt)->err[0]=0; \
+} while(0)
 
 static Val parse_primary(R*rt, Env*e, const char**pp){
     const char*p=ws(*pp);
@@ -273,10 +310,9 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                 env_def(local, fn->variadic_name, arr, 0, 0);
                             }
                             const char *prev_func = rt->cur_func; rt->cur_func = fname2;
-                            char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
-                            size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\\n", tl?"":"", fname2);
+                            int prev_depth=rt->trace_depth; trace_push(rt,fname2,rt->cur_line,rt->cur_col);
                             exec_list(rt,local,fn->body);
-                            memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+                            rt->trace_depth=prev_depth;
                             rt->cur_func = prev_func;
                             Val rv = Vnull();
                             if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
@@ -874,11 +910,11 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         int isf=(strcmp(t,"0")==0||strcmp(t,"false")==0||strcmp(t,"f")==0);
         free(t); free(s); return Vint(isf?0:1);
     }
-    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
-    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
-    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
-    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
-    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
+    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
+    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
+    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
+    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
+    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZMOD_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZDIV_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
     if(strcmp(name,"_LTNG_NZMOD_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
@@ -897,11 +933,11 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         }
         return Vstr(t);
     }
-    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
-    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
-    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
-    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
-    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
+    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
+    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
+    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
+    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
+    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZMOD_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZDIV_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
     if(strcmp(name,"_LTNG_NZMOD_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
@@ -1066,10 +1102,9 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     Flow prev = rt->flow; rt->flow = FL_NONE;
     Val prev_ret = rt->ret; rt->ret = Vnull();
     const char *prev_func = rt->cur_func; rt->cur_func = name;
-    char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
-    size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", name);
+    int prev_depth=rt->trace_depth; trace_push(rt,name,(call->line>0?call->line:rt->cur_line),(call->col>0?call->col:rt->cur_col));
     exec_list(rt, local, fn->body);
-    memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+    rt->trace_depth=prev_depth;
     rt->cur_func = prev_func;
     Val out = Vnull();
     if(rt->flow==FL_RET){ out = rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
@@ -1104,7 +1139,8 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     if(strstr(lowered,"_ltng_strict_") || strstr(lowered,"_ltng_str_truthy") || strstr(lowered,"_ltng_to_")){ free(src); return Sdup(lowered); }
     if((strstr(lowered,"_LTNG_NZDIV_") || strstr(lowered,"_LTNG_DIV_D(") || strstr(lowered,"_LTNG_FMOD_D(") || strstr(lowered,"_LTNG_MOD_LL(") || strstr(lowered,"_LTNG_NZMOD_")) &&
        !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
-        if(src) free(src); return Sdup(lowered);
+        if(src) free(src);
+        return Sdup(lowered);
     }
     {
         int num_only=1; const char *q=lowered;
@@ -1154,9 +1190,10 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     const char *p2 = marker; /* points at _ltng_v_null() */
     p2 += 14; p2=ws(p2);
     /* skip , line, col */
+    int call_line=0, call_col=0;
     if(*p2==','){
-        p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2);
-        if(*p2==','){ p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2); }
+        p2++; char *le=NULL; long lv=strtol(p2,&le,10); if(le&&le!=p2) call_line=(int)lv; p2=ws(le);
+        if(*p2==','){ p2++; char *ce=NULL; long cv=strtol(p2,&ce,10); if(ce&&ce!=p2) call_col=(int)cv; p2=ws(ce); }
     }
     Val args[32]; int argc=0;
     while(*p2 && *p2!=')' && argc<32){
@@ -1185,7 +1222,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                         /* skip to wrapper end */
                         int depth=1; const char *qe=p2+12;
                         while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
-                        if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
+                        if(*qe==')' && only_closers(after+1,qe)){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vint(b?vtoi(&b->v):0); p2=qe; continue; }
                     }
                 }
             }
@@ -1197,7 +1234,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     char tmp[1024]; size_t n=(size_t)(qe-(p2+12)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,p2+12,n); tmp[n]=0;
                     const char *ep=tmp; Val iv=eval_expr_p(rt,e,&ep);
                     if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vint(vtoi(&iv)); vfree(&iv); continue; }
-                    vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                    vfree(&iv); CLEAR_PARSE_FAIL(rt,args,argc);
                 }
             }
         }
@@ -1220,7 +1257,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     if(*after==')'){
                         int depth=1; const char *qe=(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14;
                         while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
-                        if(*qe==')'){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
+                        if(*qe==')' && only_closers(after+1,qe)){ qe++; Bind *b=env_find(e,vname); args[argc++]=Vfloat(b?vton(&b->v):0.0); p2=qe; continue; }
                     }
                 }
             }
@@ -1231,7 +1268,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     char tmp[1024]; size_t n=(size_t)(qe-((strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,(strncmp(p2,"_ltng_v_num(",12)==0)?p2+12:p2+14,n); tmp[n]=0;
                     const char *ep=tmp; Val fv=eval_expr_p(rt,e,&ep);
                     if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vfloat(vton(&fv)); vfree(&fv); continue; }
-                    vfree(&fv); rt->flow=FL_NONE; rt->err[0]=0;
+                    vfree(&fv); CLEAR_PARSE_FAIL(rt,args,argc);
                 }
             }
         }
@@ -1258,7 +1295,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 char tmp[1024]; size_t n=(size_t)(qe-(p2+13)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,p2+13,n); tmp[n]=0;
                 const char *ep=tmp; Val bv=eval_expr_p(rt,e,&ep);
                 if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vbool(vtruth(&bv)); vfree(&bv); continue; }
-                vfree(&bv); rt->flow=FL_NONE; rt->err[0]=0;
+                vfree(&bv); CLEAR_PARSE_FAIL(rt,args,argc);
             }
         }
         if(strncmp(p2,"_ltng_v_bool(",13)==0){
@@ -1271,7 +1308,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 char tmp[1024]; size_t n=(size_t)(qe-(p2+13)); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,p2+13,n); tmp[n]=0;
                 const char *ep=tmp; Val bv=eval_expr_p(rt,e,&ep);
                 if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vbool(vtruth(&bv)); vfree(&bv); continue; }
-                vfree(&bv); rt->flow=FL_NONE; rt->err[0]=0;
+                vfree(&bv); CLEAR_PARSE_FAIL(rt,args,argc);
             }
         }
         if(strncmp(p2,"_ltng_v_string(",15)==0){
@@ -1377,7 +1414,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     char tmp[1024]; size_t n=(size_t)(qe-inner_start); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,inner_start,n); tmp[n]=0;
                     const char *ep=tmp; Val sv=eval_expr_p(rt,e,&ep);
                     if(rt->flow==FL_NONE){ p2=qe+1; char *s=vtos(&sv); args[argc++]=Vstr(s?s:""); free(s); vfree(&sv); continue; }
-                    vfree(&sv); rt->flow=FL_NONE; rt->err[0]=0;
+                    vfree(&sv); CLEAR_PARSE_FAIL(rt,args,argc);
                 }
             }
         }
@@ -1398,7 +1435,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 if(strstr(tmp,"_ltng_")){ /* lowered runtime helper - unsafe to eval as plain expr */ break; }
                 const char *ep=tmp; av=eval_expr_p(rt,e,&ep); ep=ws(ep);
                 if(rt->flow==FL_NONE && (*ep==0 || ep==tmp+n)){ p2=qe; args[argc++]=av; continue; }
-                vfree(&av); rt->flow=FL_NONE; rt->err[0]=0;
+                vfree(&av); CLEAR_PARSE_FAIL(rt,args,argc);
             }
         }
         /* unsupported arg shape */
@@ -1442,10 +1479,9 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     }
     const char *prev_func = rt->cur_func; rt->cur_func = fname;
     /* append frame to trace stack */
-    char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
-    size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", fname);
+    int prev_depth=rt->trace_depth; trace_push(rt,fname,(call_line>0?call_line:rt->cur_line),(call_col>0?call_col:rt->cur_col));
     exec_list(rt,local,fn->body);
-    memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+    rt->trace_depth=prev_depth;
     rt->cur_func = prev_func;
     Val r = Vnull();
     if(rt->flow==FL_RET){ r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
@@ -1497,7 +1533,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(expr!=lowered && lowered && lowered[0] &&
        (strstr(lowered,"_LTNG_NZDIV_") || strstr(lowered,"_LTNG_DIV_D(") || strstr(lowered,"_LTNG_FMOD_D(") || strstr(lowered,"_LTNG_MOD_LL(") || strstr(lowered,"_LTNG_NZMOD_")) &&
        !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
-        if(src) free(src); src=NULL; expr=lowered;
+        if(src) free(src);
+        src=NULL; expr=lowered;
     }
     if(expr!=lowered && lowered && lowered[0]){
         int num_only=1; const char *q=lowered;
@@ -1537,6 +1574,21 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 free(src); return Vbool(result);
                             }
                         }
+                    }
+                }
+            }
+        }
+        /* allow simple reads of bound __function/__trace/__stack vars */
+        {
+            const char *pp=ws(lowered);
+            const char *id0=pp; while(isalnum((unsigned char)*pp)||*pp=='_') pp++;
+            size_t idn=(size_t)(pp-id0); pp=ws(pp);
+            if(idn>0 && *pp==0){
+                char nm[256]={0}; if(idn<sizeof(nm)){
+                    memcpy(nm,id0,idn); nm[idn]=0;
+                    if(strstr(nm,"__function") || strstr(nm,"__trace") || strstr(nm,"__stack")){
+                        Bind *b=env_find(e,nm);
+                        if(b){ free(src); return vcopy(&b->v); }
                     }
                 }
             }
@@ -1713,10 +1765,9 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             env_def(local, fn->variadic_name, arr, 0, 0);
                         }
                         const char *prev_func = rt->cur_func; rt->cur_func = fname2;
-                        char prev_trace[1024]; memcpy(prev_trace, rt->trace_stack, sizeof(prev_trace));
-                        size_t tl=strlen(rt->trace_stack); snprintf(rt->trace_stack+tl, sizeof(rt->trace_stack)-tl, "%sat %s\n", tl?"":"", fname2);
+                        int cl=0,cc=0; lowered_line_col(lowered,&cl,&cc); int prev_depth=rt->trace_depth; trace_push(rt,fname2,(cl>0?cl:rt->cur_line),(cc>0?cc:rt->cur_col));
                         exec_list(rt,local,fn->body);
-                        memcpy(rt->trace_stack, prev_trace, sizeof(prev_trace));
+                        rt->trace_depth=prev_depth;
                         rt->cur_func = prev_func;
                         Val rv = Vnull();
                         if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
@@ -2074,7 +2125,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 if(fb && fb->v.tag==V_STR && fb->v.s) snprintf(rt->err_func,sizeof(rt->err_func),"%s",fb->v.s);
                 if(trb && trb->v.tag==V_STR && trb->v.s) snprintf(rt->err_trace,sizeof(rt->err_trace),"%s",trb->v.s);
                 else if(sb && sb->v.tag==V_STR && sb->v.s) snprintf(rt->err_trace,sizeof(rt->err_trace),"%s",sb->v.s);
-                else snprintf(rt->err_trace, sizeof(rt->err_trace), "%s", rt->trace_stack);
+                else build_trace(rt, n->line, n->col);
                 vfree(&rt->err_obj); rt->err_obj = Vobj();
                 obj_set(&rt->err_obj, "type", Vstr(ts?ts:"Error"));
                 obj_set(&rt->err_obj, "message", Vstr(ms?ms:"error"));
@@ -2120,7 +2171,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             snprintf(rt->err_msg, sizeof(rt->err_msg), "%s", ms?ms:"error");
             snprintf(rt->err, sizeof(rt->err), "%s", ms?ms:"error");
             snprintf(rt->err_func, sizeof(rt->err_func), "%s", rt->cur_func?rt->cur_func:"");
-            snprintf(rt->err_trace, sizeof(rt->err_trace), "%s", rt->trace_stack);
+            build_trace(rt, n->line, n->col);
             vfree(&rt->err_obj); rt->err_obj = Vobj();
             obj_set(&rt->err_obj, "type", Vstr(ts?ts:"Error"));
             obj_set(&rt->err_obj, "message", Vstr(ms?ms:"error"));
@@ -2432,6 +2483,7 @@ int ltng_interp_run(Program *program, ErrorState *errors, const char *source, co
     (void)errors;
     R rt; memset(&rt,0,sizeof(rt)); rt.prog=program; rt.src=source; rt.path=source_path; rt.flow=FL_NONE; rt.ret=Vnull();
     Env *global = env_new(NULL);
+    trace_push(&rt, "main", 1, 1);
     exec_list(&rt, global, program ? program->head : NULL);
     int rc = 0;
     if(rt.flow==FL_EXIT) rc = rt.exit_code;
