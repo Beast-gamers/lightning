@@ -25,6 +25,18 @@ typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP }
 typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; Val err_obj; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
+static int exc_is_subtype(const char *thrown, const char *catcht){
+    if(!thrown || !catcht || !catcht[0]) return 1;
+    if(strcmp(thrown, catcht)==0) return 1;
+    if(strcmp(catcht,"*")==0 || strcmp(catcht,"Error")==0) return 1;
+    for(int depth=0; depth<32 && thrown && thrown[0]; depth++){
+        if(strcmp(thrown, catcht)==0) return 1;
+        ExcTypeDef *td = ltng_exc_type_lookup(thrown);
+        if(!td || !td->parent || !td->parent[0]) break;
+        thrown = td->parent;
+    }
+    return 0;
+}
 static Val Vnull(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_NULL; v.s=Sdup("null"); return v; }
 static Val Vint(long long x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_INT; v.i=x; v.s=Sdup(""); return v; }
 static Val Vfloat(double x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_FLOAT; v.f=x; v.s=Sdup(""); return v; }
@@ -1889,9 +1901,25 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(n->is_exc_rethrow && n->for_var && n->for_var[0]){
                 Bind *tb = env_find(e, typeexpr);
                 Bind *mb = env_find(e, msgexpr);
-                if(!tb || !mb){ free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw ident"); break; }
-                char *ts = vtos(&tb->v);
-                char *ms = vtos(&mb->v);
+                ObjSchema *osch = (!tb || !mb) ? obj_lookup(n->for_var) : NULL;
+                char *ts = NULL; char *ms = NULL;
+                if(tb) ts = vtos(&tb->v);
+                if(mb) ms = vtos(&mb->v);
+                if((!ts || !ms) && osch){
+                    for(int oi=0; oi<osch->count; oi++){
+                        if(!ts && strcmp(osch->fields[oi].name,"type")==0 && osch->fields[oi].value){
+                            const char *v=osch->fields[oi].value;
+                            if(v[0]=='"'){ size_t vl=strlen(v); if(vl>=2 && v[vl-1]=='"'){ ts=(char*)malloc(vl-1); if(ts){ memcpy(ts,v+1,vl-2); ts[vl-2]=0; } } }
+                            if(!ts) ts=Sdup(v);
+                        }
+                        if(!ms && strcmp(osch->fields[oi].name,"message")==0 && osch->fields[oi].value){
+                            const char *v=osch->fields[oi].value;
+                            if(v[0]=='"'){ size_t vl=strlen(v); if(vl>=2 && v[vl-1]=='"'){ ms=(char*)malloc(vl-1); if(ms){ memcpy(ms,v+1,vl-2); ms[vl-2]=0; } } }
+                            if(!ms) ms=Sdup(v);
+                        }
+                    }
+                }
+                if(!ts || !ms){ free(ts); free(ms); free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw ident"); break; }
                 snprintf(rt->err_type, sizeof(rt->err_type), "%s", ts?ts:"Error");
                 snprintf(rt->err_msg, sizeof(rt->err_msg), "%s", ms?ms:"error");
                 snprintf(rt->err, sizeof(rt->err), "%s", ms?ms:"error");
@@ -1916,8 +1944,23 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 obj_set(&rt->err_obj, "function", Vstr(rt->err_func));
                 obj_set(&rt->err_obj, "trace", Vstr(rt->err_trace));
                 obj_set(&rt->err_obj, "stack", Vstr(rt->err_trace));
+                if(osch){
+                    for(int oi=0; oi<osch->count; oi++){
+                        const char *fnm=osch->fields[oi].name; const char *v=osch->fields[oi].value;
+                        if(!fnm||!v) continue;
+                        if(strcmp(fnm,"type")==0||strcmp(fnm,"message")==0||strcmp(fnm,"value")==0||strcmp(fnm,"line")==0||strcmp(fnm,"function")==0||strcmp(fnm,"trace")==0||strcmp(fnm,"stack")==0) continue;
+                        if(obj_get_ref(&rt->err_obj, fnm)) continue;
+                        if(v[0]=='"'){ size_t vl=strlen(v); if(vl>=2&&v[vl-1]=='"'){ char *sv2=(char*)malloc(vl-1); if(sv2){ memcpy(sv2,v+1,vl-2); sv2[vl-2]=0; obj_set(&rt->err_obj, fnm, Vstr(sv2)); free(sv2); continue; } } }
+                        obj_set(&rt->err_obj, fnm, Vstr(v));
+                    }
+                }
                 { const char *extras[] = {"code","detail","name","status","level","id","cause",NULL};
-                  for(int ei=0; extras[ei]; ei++){ char *kn=_ltng_cfmt("%s__%s", base, extras[ei]); if(kn){ Bind *kb=env_find(e,kn); if(kb) obj_set(&rt->err_obj, extras[ei], vcopy(&kb->v)); free(kn); } } }
+                  for(int ei=0; extras[ei]; ei++){
+                      char *kn=_ltng_cfmt("%s__%s", base, extras[ei]); Bind *kb=kn?env_find(e,kn):NULL;
+                      if(kb && !obj_get_ref(&rt->err_obj, extras[ei])) obj_set(&rt->err_obj, extras[ei], vcopy(&kb->v));
+                      if(kn) free(kn);
+                  }
+                }
                 free(ln); free(vn); free(fn); free(trn); free(sn);
                 free(ts); free(ms); free(sv);
                 rt->flow = FL_ERR;
@@ -1961,7 +2004,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 int handled = 0;
                 for(ASTNode *cp=n->params; cp && !handled; cp=cp->next){
                     const char *ct = cp->catch_type ? cp->catch_type : "";
-                    if(ct[0] && strcmp(ct, typ)!=0 && strcmp(ct,"*")!=0 && strcmp(ct,"Error")!=0) continue;
+                    if(ct[0] && !exc_is_subtype(typ, ct)) continue;
                     /* catch matches */
                     rt->flow=FL_NONE; rt->err[0]=0;
                     /* keep active caught exception for bare rethrow */
