@@ -53,6 +53,31 @@ static void obj_set(Val*o, const char*k, Val v){ if(!o||o->tag!=V_OBJ||!o->o||!k
 static void varr_push(Val *arr, Val item){ if(!arr||arr->tag!=V_ARR||!arr->a){ vfree(&item); return; } if(arr->a->n>=arr->a->cap){ int nc=arr->a->cap?arr->a->cap*2:8; Val*nv=(Val*)realloc(arr->a->v,nc*sizeof(Val)); if(!nv){ vfree(&item); return; } arr->a->v=nv; arr->a->cap=nc; } arr->a->v[arr->a->n++]=item; }
 static Val vcopy(const Val *v){ Val r; memset(&r,0,sizeof(r)); if(!v) return Vnull(); r.tag=v->tag; r.i=v->i; r.f=v->f; r.numf=v->numf; r.s=Sdup(v->s); r.a=v->a; r.o=v->o; r.fn=v->fn; return r; }
 
+static void varr_ensure_pipe(Val *v){
+    if(!v || v->tag!=V_STR || !v->s) return;
+    if(!strchr(v->s,'|')) return;
+    Val arr = Varr();
+    char *tmp=Sdup(v->s); char *save=NULL; char *tok=strtok_r(tmp,"|",&save);
+    while(tok){
+        if(arr.a){
+            if(arr.a->n>=arr.a->cap){ int nc=arr.a->cap?arr.a->cap*2:8; Val*nv=(Val*)realloc(arr.a->v,nc*sizeof(Val)); if(nv){arr.a->v=nv; arr.a->cap=nc;} }
+            if(arr.a->n < arr.a->cap){
+                const char *t=tok; while(*t==1) t++;
+                int simple_num=1; const char *q=t; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
+                for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
+                if(strcmp(t,"true")==0) arr.a->v[arr.a->n++]=Vbool(1);
+                else if(strcmp(t,"false")==0) arr.a->v[arr.a->n++]=Vbool(0);
+                else if(simple_num) { if(strchr(t,'.')) arr.a->v[arr.a->n++]=Vfloat(atof(t)); else arr.a->v[arr.a->n++]=Vint(atoll(t)); }
+                else arr.a->v[arr.a->n++]=Vstr(t);
+            }
+        }
+        tok=strtok_r(NULL,"|",&save);
+    }
+    free(tmp);
+    free(v->s); v->s=NULL;
+    v->tag=V_ARR; v->a=arr.a;
+}
+
 static double vton(const Val*v){ if(!v) return 0; switch(v->tag){case V_INT:return (double)v->i;case V_FLOAT:return v->f;case V_NUM:return v->numf?v->f:(double)v->i;case V_BOOL:return v->i?1.0:0.0;case V_STR:return v->s?atof(v->s):0.0;default:return 0;} }
 static long long vtoi(const Val*v){ if(!v) return 0; if(v->tag==V_INT) return v->i; if(v->tag==V_NUM && !v->numf) return v->i; return (long long)vton(v); }
 static int vtruth(const Val*v){ if(!v) return 0; switch(v->tag){case V_BOOL:case V_INT:return v->i!=0;case V_FLOAT:return v->f!=0.0;case V_NUM:return v->numf?(v->f!=0.0):(v->i!=0);case V_STR:return v->s && v->s[0] && strcmp(v->s,"0")!=0 && strcmp(v->s,"false")!=0;case V_NULL:return 0;default:return 1;} }
@@ -1402,9 +1427,12 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
         return Vnull();
     }
-    if(n->is_variable && n->name && n->name[0]){
-        Bind*b=env_find(e,n->name);
-        if(b) return vcopy(&b->v);
+    if(n->is_variable){
+        const char *vn = (n->name && n->name[0]) ? n->name : ((n->value && n->value[0]) ? n->value : NULL);
+        if(vn){
+            Bind*b=env_find(e,vn);
+            if(b) return vcopy(&b->v);
+        }
         return Vnull();
     }
     /* prefer src_expr (original source) / source span */
@@ -2197,6 +2225,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         case NODE_UNSET: { if(n->name) env_unset(e,n->name); break; }
         case NODE_ARRAY_PUSH: {
             Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"push on non-array"); break; }
             Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE){ vfree(&v); break; }
             if(b->v.a->n>=b->v.a->cap){ int nc=b->v.a->cap?b->v.a->cap*2:8; Val*nv=(Val*)realloc(b->v.a->v,nc*sizeof(Val)); if(!nv){vfree(&v); rt->flow=FL_ERR; break;} b->v.a->v=nv; b->v.a->cap=nc; }
@@ -2204,6 +2233,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_ARRAY_POP: {
             Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"pop on non-array"); break; }
             if(n->value && n->value[0]){ /* pop(index) */ long long idx=atoll(n->value); if(idx==0){ rt->flow=FL_UNSUP; break; } long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx; if(i0>=0 && i0<b->v.a->n){ vfree(&b->v.a->v[i0]); memmove(&b->v.a->v[i0], &b->v.a->v[i0+1], (size_t)(b->v.a->n-i0-1)*sizeof(Val)); b->v.a->n--; } }
             else { if(b->v.a->n>0){ b->v.a->n--; vfree(&b->v.a->v[b->v.a->n]); } }
@@ -2211,6 +2241,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_ARRAY_SET: {
             Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"set on non-array"); break; }
             Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE){ vfree(&v); break; }
             long long idx=0;
@@ -2226,6 +2257,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_ARRAY_INSERT: {
             Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"insert on non-array"); break; }
             const char *p=n->value?n->value:"0"; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); break; } long long idx=vtoi(&iv); vfree(&iv);
             /* element is in array_index field per codegen */
@@ -2238,6 +2270,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_ARRAY_REMOVE: {
             Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"remove on non-array"); break; }
             const char *p=n->value?n->value:"0"; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); break; } long long idx=vtoi(&iv); vfree(&iv);
             if(idx==0) break;
