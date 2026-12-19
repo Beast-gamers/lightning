@@ -461,6 +461,9 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         if(strcmp(id,"false")==0){ free(id); return Vbool(0); }
         if(strcmp(id,"null")==0){ free(id); return Vnull(); }
         /* builtins/wrappers */
+        if(strcmp(id,"_ltng_v_null")==0 && ws(*pp)[0]=='('){
+            p=ws(*pp)+1; p=ws(p); if(*p==')') p++; *pp=p; free(id); return Vnull();
+        }
         if((strcmp(id,"atof")==0||strcmp(id,"atoll")==0||strcmp(id,"atoi")==0) && ws(*pp)[0]=='('){
             p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id);
             return inner;
