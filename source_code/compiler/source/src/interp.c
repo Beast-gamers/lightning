@@ -22,7 +22,7 @@ typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
-typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; } R;
+typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; Val err_obj; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
 static Val Vnull(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_NULL; v.s=Sdup("null"); return v; }
@@ -33,6 +33,10 @@ static Val Vstr(const char*s){ Val v; memset(&v,0,sizeof(v)); v.tag=V_STR; v.s=S
 static Val Varr(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_ARR; v.s=Sdup(""); v.a=(Arr*)calloc(1,sizeof(Arr)); if(v.a) v.a->ref=1; return v; }
 
 static void vfree(Val *v){ if(!v) return; if(v->s) free(v->s); /* shallow arr/obj */ memset(v,0,sizeof(*v)); v->tag=V_NULL; v->s=Sdup(""); }
+static Val Vobj(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_OBJ; v.o=(Obj*)calloc(1,sizeof(Obj)); if(v.o) v.o->ref=1; return v; }
+static Val* obj_get_ref(Val*o, const char*k){ if(!o||o->tag!=V_OBJ||!o->o||!k) return NULL; for(int i=0;i<o->o->n;i++){ if(o->o->k[i] && strcmp(o->o->k[i],k)==0) return &o->o->v[i]; } return NULL; }
+static void obj_set(Val*o, const char*k, Val v){ if(!o||o->tag!=V_OBJ||!o->o||!k){ vfree(&v); return; } for(int i=0;i<o->o->n;i++){ if(o->o->k[i] && strcmp(o->o->k[i],k)==0){ vfree(&o->o->v[i]); o->o->v[i]=v; return; } } if(o->o->n>=o->o->cap){ int nc=o->o->cap?o->o->cap*2:8; char **nk=(char**)realloc(o->o->k, sizeof(char*)*(size_t)nc); Val *nv=(Val*)realloc(o->o->v, sizeof(Val)*(size_t)nc); if(!nk||!nv){ vfree(&v); return; } o->o->k=nk; o->o->v=nv; o->o->cap=nc; } o->o->k[o->o->n]=Sdup(k); o->o->v[o->o->n]=v; o->o->n++; }
+
 
 static void varr_push(Val *arr, Val item){ if(!arr||arr->tag!=V_ARR||!arr->a){ vfree(&item); return; } if(arr->a->n>=arr->a->cap){ int nc=arr->a->cap?arr->a->cap*2:8; Val*nv=(Val*)realloc(arr->a->v,nc*sizeof(Val)); if(!nv){ vfree(&item); return; } arr->a->v=nv; arr->a->cap=nc; } arr->a->v[arr->a->n++]=item; }
 static Val vcopy(const Val *v){ Val r; memset(&r,0,sizeof(r)); if(!v) return Vnull(); r.tag=v->tag; r.i=v->i; r.f=v->f; r.numf=v->numf; r.s=Sdup(v->s); r.a=v->a; r.o=v->o; r.fn=v->fn; return r; }
@@ -612,6 +616,11 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         if(r.tag==V_ARR){ long long n=r.a?r.a->n:0; vfree(&r); r=Vint(n); *pp=q2; free(mem); continue; }
                     }
                     if(mem){
+                        if(r.tag==V_OBJ){
+                            Val *fv=obj_get_ref(&r, mem);
+                            if(fv){ Val nv=vcopy(fv); vfree(&r); r=nv; *pp=q2; free(mem); continue; }
+                            vfree(&r); r=Vnull(); *pp=q2; free(mem); continue;
+                        }
                         /* unknown member access -> fallback */
                         char prop[64]; snprintf(prop,sizeof(prop),"%s", mem);
                         free(mem); vfree(&r); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported member access .%s", prop); free(id); return Vnull();
@@ -1876,6 +1885,44 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 rt->flow=FL_ERR;
                 break;
             }
+            /* exc rethrow / object-literal throw lowered by parser: name/value are var refs */
+            if(n->is_exc_rethrow && n->for_var && n->for_var[0]){
+                Bind *tb = env_find(e, typeexpr);
+                Bind *mb = env_find(e, msgexpr);
+                if(!tb || !mb){ free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw ident"); break; }
+                char *ts = vtos(&tb->v);
+                char *ms = vtos(&mb->v);
+                snprintf(rt->err_type, sizeof(rt->err_type), "%s", ts?ts:"Error");
+                snprintf(rt->err_msg, sizeof(rt->err_msg), "%s", ms?ms:"error");
+                snprintf(rt->err, sizeof(rt->err), "%s", ms?ms:"error");
+                snprintf(rt->err_func, sizeof(rt->err_func), "%s", rt->cur_func?rt->cur_func:"");
+                const char *base = n->for_var;
+                char *ln=_ltng_cfmt("%s__line", base);
+                char *vn=_ltng_cfmt("%s__value", base);
+                char *fn=_ltng_cfmt("%s__function", base);
+                char *trn=_ltng_cfmt("%s__trace", base);
+                char *sn=_ltng_cfmt("%s__stack", base);
+                Bind *lb=ln?env_find(e,ln):NULL; Bind *vb=vn?env_find(e,vn):NULL;
+                Bind *fb=fn?env_find(e,fn):NULL; Bind *trb=trn?env_find(e,trn):NULL; Bind *sb=sn?env_find(e,sn):NULL;
+                if(fb && fb->v.tag==V_STR && fb->v.s) snprintf(rt->err_func,sizeof(rt->err_func),"%s",fb->v.s);
+                if(trb && trb->v.tag==V_STR && trb->v.s) snprintf(rt->err_trace,sizeof(rt->err_trace),"%s",trb->v.s);
+                else if(sb && sb->v.tag==V_STR && sb->v.s) snprintf(rt->err_trace,sizeof(rt->err_trace),"%s",sb->v.s);
+                else snprintf(rt->err_trace, sizeof(rt->err_trace), "%s", rt->trace_stack);
+                vfree(&rt->err_obj); rt->err_obj = Vobj();
+                obj_set(&rt->err_obj, "type", Vstr(ts?ts:"Error"));
+                obj_set(&rt->err_obj, "message", Vstr(ms?ms:"error"));
+                obj_set(&rt->err_obj, "value", vb?vcopy(&vb->v):Vstr(ms?ms:"error"));
+                obj_set(&rt->err_obj, "line", lb?vcopy(&lb->v):Vint(0));
+                obj_set(&rt->err_obj, "function", Vstr(rt->err_func));
+                obj_set(&rt->err_obj, "trace", Vstr(rt->err_trace));
+                obj_set(&rt->err_obj, "stack", Vstr(rt->err_trace));
+                { const char *extras[] = {"code","detail","name","status","level","id","cause",NULL};
+                  for(int ei=0; extras[ei]; ei++){ char *kn=_ltng_cfmt("%s__%s", base, extras[ei]); if(kn){ Bind *kb=env_find(e,kn); if(kb) obj_set(&rt->err_obj, extras[ei], vcopy(&kb->v)); free(kn); } } }
+                free(ln); free(vn); free(fn); free(trn); free(sn);
+                free(ts); free(ms); free(sv);
+                rt->flow = FL_ERR;
+                break;
+            }
             if(msgexpr && (strstr(msgexpr,"_ltng_") || msgexpr[0]=='{' || strstr(msgexpr,"type =") || strstr(msgexpr,"type="))) { free(sv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported throw expr"); break; }
             /* throwing a caught exception object / complex value not supported natively */
             if(msgexpr && msgexpr[0] && msgexpr[0]!='"' && msgexpr[0]!='\'' && !(msgexpr[0]>='0'&&msgexpr[0]<='9') && msgexpr[0]!='-'){
@@ -1892,6 +1939,14 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             snprintf(rt->err, sizeof(rt->err), "%s", ms?ms:"error");
             snprintf(rt->err_func, sizeof(rt->err_func), "%s", rt->cur_func?rt->cur_func:"");
             snprintf(rt->err_trace, sizeof(rt->err_trace), "%s", rt->trace_stack);
+            vfree(&rt->err_obj); rt->err_obj = Vobj();
+            obj_set(&rt->err_obj, "type", Vstr(ts?ts:"Error"));
+            obj_set(&rt->err_obj, "message", Vstr(ms?ms:"error"));
+            obj_set(&rt->err_obj, "value", Vstr(ms?ms:"error"));
+            obj_set(&rt->err_obj, "line", Vint(n->line));
+            obj_set(&rt->err_obj, "function", Vstr(rt->err_func));
+            obj_set(&rt->err_obj, "trace", Vstr(rt->err_trace));
+            obj_set(&rt->err_obj, "stack", Vstr(rt->err_trace));
             free(ts); free(ms); free(sv);
             rt->flow = FL_ERR;
             break;
@@ -1914,7 +1969,15 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     snprintf(rt->err_msg,sizeof(rt->err_msg),"%s", msg?msg:"error");
                     Env *cin = env_new(e);
                     const char *cname = (cp->name && cp->name[0])?cp->name:((cp->for_var&&cp->for_var[0])?cp->for_var:"e");
-                    env_def(cin, cname, Vstr(msg), 0, 0);
+                    Val eobj = (rt->err_obj.tag==V_OBJ) ? vcopy(&rt->err_obj) : Vobj();
+                    if(eobj.tag!=V_OBJ){ vfree(&eobj); eobj=Vobj(); }
+                    if(!obj_get_ref(&eobj,"type")) obj_set(&eobj,"type", Vstr(typ?typ:"Error"));
+                    if(!obj_get_ref(&eobj,"message")) obj_set(&eobj,"message", Vstr(msg?msg:"error"));
+                    if(!obj_get_ref(&eobj,"value")) obj_set(&eobj,"value", Vstr(msg?msg:"error"));
+                    if(!obj_get_ref(&eobj,"function")) obj_set(&eobj,"function", Vstr(rt->err_func));
+                    if(!obj_get_ref(&eobj,"trace")) obj_set(&eobj,"trace", Vstr(rt->err_trace));
+                    if(!obj_get_ref(&eobj,"stack")) obj_set(&eobj,"stack", Vstr(rt->err_trace));
+                    env_def(cin, cname, vcopy(&eobj), 0, 0);
                     char *mname = _ltng_cfmt("%s__message", cname);
                     char *tname = _ltng_cfmt("%s__type", cname);
                     char *vname = _ltng_cfmt("%s__value", cname);
@@ -1927,15 +1990,30 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     if(fname){ env_def(cin, fname, Vstr(rt->err_func), 0, 0); free(fname); }
                     if(trname){ env_def(cin, trname, Vstr(rt->err_trace), 0, 0); free(trname); }
                     if(sname){ env_def(cin, sname, Vstr(rt->err_trace), 0, 0); free(sname); }
+                    if(eobj.tag==V_OBJ && eobj.o){
+                        for(int ei=0; ei<eobj.o->n; ei++){
+                            if(!eobj.o->k[ei]) continue;
+                            char *kn=_ltng_cfmt("%s__%s", cname, eobj.o->k[ei]);
+                            if(kn){ env_def(cin, kn, vcopy(&eobj.o->v[ei]), 0, 0); free(kn); }
+                        }
+                    }
                     if(cp->for_var && cp->for_var[0]){
-                        env_def(cin, cp->for_var, Vstr(msg), 0, 0);
+                        env_def(cin, cp->for_var, vcopy(&eobj), 0, 0);
                         char *m2=_ltng_cfmt("%s__message", cp->for_var); if(m2){ env_def(cin,m2,Vstr(msg),0,0); free(m2);}
                         char *t2=_ltng_cfmt("%s__type", cp->for_var); if(t2){ env_def(cin,t2,Vstr(typ),0,0); free(t2);}
                         char *v2=_ltng_cfmt("%s__value", cp->for_var); if(v2){ env_def(cin,v2,Vstr(msg),0,0); free(v2);}
                         char *f2=_ltng_cfmt("%s__function", cp->for_var); if(f2){ env_def(cin,f2,Vstr(rt->err_func),0,0); free(f2);}
                         char *tr2=_ltng_cfmt("%s__trace", cp->for_var); if(tr2){ env_def(cin,tr2,Vstr(rt->err_trace),0,0); free(tr2);}
                         char *s2=_ltng_cfmt("%s__stack", cp->for_var); if(s2){ env_def(cin,s2,Vstr(rt->err_trace),0,0); free(s2);}
+                        if(eobj.tag==V_OBJ && eobj.o){
+                            for(int ei=0; ei<eobj.o->n; ei++){
+                                if(!eobj.o->k[ei]) continue;
+                                char *kn=_ltng_cfmt("%s__%s", cp->for_var, eobj.o->k[ei]);
+                                if(kn){ env_def(cin, kn, vcopy(&eobj.o->v[ei]), 0, 0); free(kn); }
+                            }
+                        }
                     }
+                    vfree(&eobj);
                     if(cp->body) exec_list(rt,cin,cp->body);
                     env_free(cin);
                     handled = 1;
@@ -2166,5 +2244,6 @@ int ltng_interp_run(Program *program, ErrorState *errors, const char *source, co
     else rc = rt.exit_code;
     env_free(global);
     vfree(&rt.ret);
+    vfree(&rt.err_obj);
     return rc;
 }
