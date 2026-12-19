@@ -1920,6 +1920,28 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 env_def(e, n->name, v, 0, 0);
                 break;
             }
+            if(n->var_type==TYPE_OBJECT && !n->is_expr){
+                ObjSchema *sc = obj_lookup(n->name);
+                Val obj = Vobj();
+                if(sc){
+                    for(int i=0;i<sc->count;i++){
+                        const char *fv = sc->fields[i].value ? sc->fields[i].value : "";
+                        Val vv;
+                        if(sc->fields[i].type == TYPE_INT) vv = Vint(atoll(fv));
+                        else if(sc->fields[i].type == TYPE_FLOAT) vv = Vfloat(atof(fv));
+                        else if(sc->fields[i].type == TYPE_NUM) { if(strchr(fv,'.')) vv=Vfloat(atof(fv)); else vv=Vint(atoll(fv)); }
+                        else if(sc->fields[i].type == TYPE_BOOL) vv = Vbool(strcmp(fv,"true")==0 || strcmp(fv,"1")==0);
+                        else {
+                            size_t fl=strlen(fv);
+                            if(fl>=2 && fv[0]=='"' && fv[fl-1]=='"'){ char *u=(char*)malloc(fl-1); if(u){ memcpy(u,fv+1,fl-2); u[fl-2]=0; vv=Vstr(u); free(u);} else vv=Vstr(fv); }
+                            else vv=Vstr(fv);
+                        }
+                        obj_set(&obj, sc->fields[i].name, vv);
+                    }
+                }
+                env_def(e, n->name, obj, 0, 0);
+                break;
+            }
             /* typed declaration like: let a = int (default value, locked) */
             if(n->is_type_decl){
                 Val v = eval_node(rt,e,n);
@@ -2287,6 +2309,21 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             while(i0>=b->v.a->n){ if(b->v.a->n>=b->v.a->cap){ int nc=b->v.a->cap?b->v.a->cap*2:8; Val*nv=(Val*)realloc(b->v.a->v,nc*sizeof(Val)); if(!nv){vfree(&v); rt->flow=FL_ERR; break;} b->v.a->v=nv; b->v.a->cap=nc; } b->v.a->v[b->v.a->n++]=Vnull(); }
             if(rt->flow!=FL_NONE){ vfree(&v); break; }
             vfree(&b->v.a->v[i0]); b->v.a->v[i0]=v; break;
+        }
+        case NODE_ARRAY_FIELD_SET: {
+            Bind *b=env_find(e,n->name);
+            if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
+            if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set on non-array"); break; }
+            long long idx=0;
+            if(n->array_index && n->array_index[0]){ const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); break; } idx=vtoi(&iv); vfree(&iv); }
+            long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+            if(idx==0 || i0<0 || i0>=b->v.a->n){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set bad index"); break; }
+            if(b->v.a->v[i0].tag!=V_OBJ){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set on non-object element"); break; }
+            const char *field = n->value ? n->value : "";
+            Val vv = n->for_start ? eval_expr(rt,e,n->for_start) : Vnull();
+            if(rt->flow!=FL_NONE){ vfree(&vv); break; }
+            obj_set(&b->v.a->v[i0], field, vv);
+            break;
         }
         case NODE_ARRAY_INSERT: {
             Bind *b=env_find(e,n->name);
