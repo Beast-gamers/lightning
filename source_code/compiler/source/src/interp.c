@@ -78,6 +78,13 @@ static void varr_ensure_pipe(Val *v){
     v->tag=V_ARR; v->a=arr.a;
 }
 
+static int interp_is_num_str(const char *s){
+    if(!s||!*s) return 0;
+    const char *p=s; if(*p=='-'||*p=='+') p++;
+    int had=0,dot=0;
+    for(;*p;p++){ if(isdigit((unsigned char)*p)) had=1; else if(*p=='.'&&!dot) dot=1; else return 0; }
+    return had;
+}
 static double vton(const Val*v){ if(!v) return 0; switch(v->tag){case V_INT:return (double)v->i;case V_FLOAT:return v->f;case V_NUM:return v->numf?v->f:(double)v->i;case V_BOOL:return v->i?1.0:0.0;case V_STR:return v->s?atof(v->s):0.0;default:return 0;} }
 static long long vtoi(const Val*v){ if(!v) return 0; if(v->tag==V_INT) return v->i; if(v->tag==V_NUM && !v->numf) return v->i; return (long long)vton(v); }
 static int vtruth(const Val*v){ if(!v) return 0; switch(v->tag){case V_BOOL:case V_INT:return v->i!=0;case V_FLOAT:return v->f!=0.0;case V_NUM:return v->numf?(v->f!=0.0):(v->i!=0);case V_STR:return v->s && v->s[0] && strcmp(v->s,"0")!=0 && strcmp(v->s,"false")!=0;case V_NULL:return 0;default:return 1;} }
@@ -92,6 +99,17 @@ static int only_closers(const char *p,const char *end){
     for(;p<end;p++){ if(*p!=')'&&*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r') return 0; }
     return 1;
 }
+static int is_direct_lowered_call(const char *p){
+    p=ws(p);
+    if(!p||!(*p) || !(isalpha((unsigned char)*p)||*p=='_')) return 0;
+    while(isalnum((unsigned char)*p)||*p=='_') p++;
+    p=ws(p);
+    if(*p!='(') return 0;
+    p=ws(p+1);
+    return strncmp(p,"_ltng_v_null()",14)==0;
+}
+
+
 static void trace_push(R*rt,const char*name,int line,int col){
     if(!rt || rt->trace_depth>=32) return;
     snprintf(rt->trace_names[rt->trace_depth],sizeof(rt->trace_names[0]),"%s",name?name:"?");
@@ -482,10 +500,18 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         const char*q=p+1; q=ws(q);
         /* cast (long long) (double) (int) (float) */
         if(strncmp(q,"long long",9)==0 || strncmp(q,"double",6)==0 || strncmp(q,"int",3)==0 || strncmp(q,"float",5)==0){
+            int to_int = (strncmp(q,"long long",9)==0 || strncmp(q,"int",3)==0);
+            int to_dbl = (strncmp(q,"double",6)==0 || strncmp(q,"float",5)==0);
             const char*q2=q;
             if(strncmp(q2,"long long",9)==0) q2+=9; else if(strncmp(q2,"double",6)==0) q2+=6; else if(strncmp(q2,"float",5)==0) q2+=5; else q2+=3;
             q2=ws(q2);
-            if(*q2==')'){ q2++; *pp=q2; return parse_primary(rt,e,pp); }
+            if(*q2==')'){
+                q2++; *pp=q2;
+                Val inner=parse_primary(rt,e,pp);
+                if(to_int){ long long iv=vtoi(&inner); vfree(&inner); return Vint(iv); }
+                if(to_dbl){ double dv=vton(&inner); vfree(&inner); return Vfloat(dv); }
+                return inner;
+            }
         }
         p++; Val v=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; return v;
     }
@@ -842,6 +868,9 @@ static void coerce_return_type(ASTNode*fn, Val*out){
 }
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
+    if(strcmp(name,"_ltng_retbuf")==0){ return Vstr(""); }
+    if(strcmp(name,"_ltng_from_double")==0){ double v = argc>1?vton(&argv[1]):(argc>0?vton(&argv[0]):0.0); char buf[64]; snprintf(buf,sizeof(buf),"%g",v); return Vstr(buf); }
+    if(strcmp(name,"_ltng_from_int")==0){ long long v = argc>1?vtoi(&argv[1]):(argc>0?vtoi(&argv[0]):0); char buf[64]; snprintf(buf,sizeof(buf),"%lld",v); return Vstr(buf); }
     if(strcmp(name,"atof")==0){ return Vfloat(argc>0?vton(&argv[0]):0.0); }
     if(strcmp(name,"atoi")==0 || strcmp(name,"atoll")==0){ return Vint(argc>0?vtoi(&argv[0]):0); }
     if(strcmp(name,"tonum")==0 || strcmp(name,"num")==0){
@@ -864,7 +893,9 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(strcmp(name,"tochar")==0 || strcmp(name,"char")==0){
         if(argc<1) return Vstr("");
         if(argv[0].tag==V_INT || argv[0].tag==V_NUM || argv[0].tag==V_BOOL || argv[0].tag==V_FLOAT){ char c=(char)vtoi(&argv[0]); char tmp[2]={c,0}; return Vstr(tmp); }
-        char *s=vtos(&argv[0]); char tmp[2]={0,0}; if(s && s[0]) tmp[0]=s[0]; free(s); return Vstr(tmp);
+        char *s=vtos(&argv[0]);
+        if(interp_is_num_str(s)){ char tmp[2]={(char)atoll(s),0}; free(s); return Vstr(tmp); }
+        char tmp[2]={0,0}; if(s && s[0]) tmp[0]=s[0]; free(s); return Vstr(tmp);
     }
     if(strcmp(name,"tostring")==0 || strcmp(name,"string")==0 || strcmp(name,"str")==0){
         if(argc<1) return Vstr("");
@@ -970,7 +1001,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     }
     /* builtin runtime helpers (from lowered C) */
     if(strcmp(name,"_ltng_ds_new")==0){ return Vstr(argc>0?vtos(&argv[0]):""); }
-    if(strcmp(name,"_ltng_add_sn")==0){ char *a=argc>0?vtos(&argv[0]):Sdup(""); char *b=argc>1?vtos(&argv[1]):Sdup(""); char *r=_ltng_cfmt("%s%s",a,b); Val v=Vstr(r?r:""); free(a); free(b); free(r); return v; }
+    if(strcmp(name,"_ltng_add_sn")==0){ char *a=argc>0?vtos(&argv[0]):Sdup(""); char *b=argc>1?vtos(&argv[1]):Sdup(""); char *r=(interp_is_num_str(a)&&interp_is_num_str(b))?_ltng_cfmt("%g",atof(a)+atof(b)):_ltng_cfmt("%s%s",a,b); Val v=Vstr(r?r:""); free(a); free(b); free(r); return v; }
     if(strcmp(name,"_ltng_concat_dyn")==0){
         /* (count, s1, s2, ...) */
         size_t total=1; for(int i=1;i<argc;i++){ char *t=vtos(&argv[i]); total+=strlen(t); free(t); }
@@ -1487,6 +1518,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     if(rt->flow==FL_RET){ r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
     else if(rt->flow==FL_NONE){ r=Vnull(); }
     /* else leave flow (ERR/UNSUP/EXIT) */
+    coerce_return_type(fn, &r);
     env_free(local);
     for(int i=0;i<argc;i++) vfree(&args[i]);
     return r;
@@ -1599,6 +1631,32 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(lowered && strstr(lowered,"_ltng_v_typeof_s(")){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported typeof_s lowering"); free(src); return Vnull();
     }
+    /* lowered tochar pattern: (_ltng_is_num_str(X)?((char[]){(char)atoll(X),0}):((char[]){(X)[0]? (X)[0]:0,0})) */
+    if(lowered && strstr(lowered,"_ltng_is_num_str(") && strstr(lowered,"((char[])")){
+        const char *pnum = strstr(lowered, "_ltng_is_num_str(");
+        if(pnum){
+            pnum += strlen("_ltng_is_num_str(");
+            pnum = ws(pnum);
+            const char *id0=pnum; while(isalnum((unsigned char)*pnum)||*pnum=='_') pnum++;
+            size_t il=(size_t)(pnum-id0);
+            if(il>0 && il<256){
+                char nm[256]; memcpy(nm,id0,il); nm[il]=0;
+                const char *after = ws(pnum);
+                if(*after==')'){
+                    Bind *b=env_find(e,nm);
+                    if(b){
+                        char *sv=vtos(&b->v);
+                        char outc[2]={0,0};
+                        if(interp_is_num_str(sv)) outc[0]=(char)atoll(sv?sv:"0");
+                        else outc[0]=(sv&&sv[0])?sv[0]:0;
+                        free(sv);
+                        free(src);
+                        return Vstr(outc);
+                    }
+                }
+            }
+        }
+    }
     if(!n->is_expr){
         /* literal */
         if(n->var_type==TYPE_STRING) { char *iv = interp_string(rt,e,n->value?n->value:""); Val rv=Vstr(iv); free(iv); free(src); return rv; }
@@ -1622,7 +1680,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if (lowered && strstr(lowered, "_ltng_")) {
         /* try to recognize simple lowered array patterns */
         const char *ag = strstr(lowered, "_ltng_arr_get(");
-        if(ag){
+        if(ag && strstr(ag+1, "_ltng_arr_get(")==NULL){
             /* try to extract array name: look for <name>__ah->d */
             const char *ah = strstr(lowered, "__ah->d");
             if(ah){
@@ -1782,12 +1840,19 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             /* fall through to normal handling */
         }
         skip_indirect:
-        if(lowered && strstr(lowered,"_ltng_v_null()") && !strstr(lowered,"({")){
+        if(lowered && is_direct_lowered_call(lowered) && !strstr(lowered,"({")){
             Val r = try_eval_lowered_call(rt,e,lowered);
             if(rt->flow!=FL_UNSUP){ free(src); return r; }
             /* can't safely unwrap whole expression; avoid recursive metadata parsing (nfr self-ref segfault) */
             vfree(&r);
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
+        }
+        if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered+2,"({")!=NULL){
+            const char *_ag=strstr(lowered,"_ltng_arr_get(");
+            if(_ag && strstr(_ag+1,"_ltng_arr_get(")!=NULL){
+                /* compound stmt-expr with multiple array gets: avoid wrong-native eval */
+                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported compound stmt-expr"); free(src); return Vnull();
+            }
         }
         if(lowered[0]=='(' && lowered[1]=='{'){
             /* variadic call stmt-expr pattern: builds __rv array then calls fname(_ltng_v_null(), line, col, __rn, (const char**)__rv) */
@@ -1899,6 +1964,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* tochar stmt-expr: _ltng_ds_fmt("%c", (char)(int)(...)) */
+            if(strstr(lowered,"_ltng_ds_fmt(\"%c\"")){
+                char *cf=strstr(lowered,"_ltng_ds_fmt(\"%c\"");
+                const char *ap=cf + strlen("_ltng_ds_fmt(\"%c\"");
+                ap=ws(ap); if(*ap==',') ap++; ap=ws(ap);
+                while(strncmp(ap,"(char)",6)==0 || strncmp(ap,"(int)",5)==0 || strncmp(ap,"(long long)",11)==0){ if(strncmp(ap,"(long long)",11)==0) ap+=11; else if(strncmp(ap,"(char)",6)==0) ap+=6; else ap+=5; ap=ws(ap); }
+                Val vv=eval_expr_p(rt,e,&ap);
+                if(rt->flow==FL_NONE){ char outc[2]={(char)vtoi(&vv),0}; vfree(&vv); free(src); return Vstr(outc); }
+                vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0;
+            }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr */
             if(strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")){
                 rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
@@ -1908,14 +1983,14 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 const char *p2=lowered;
                 Val rv = eval_expr_p(rt,e,&p2);
                 p2=ws(p2);
-                if(rt->flow==FL_NONE && (*p2==0 || *p2==')')){ free(src); return rv; }
+                if(rt->flow==FL_NONE && (*p2==0 || *p2==')')){ if(n->var_type==TYPE_BOOL && (rv.tag==V_INT||rv.tag==V_FLOAT||rv.tag==V_NULL)){ int bv=vtruth(&rv); vfree(&rv); rv=Vbool(bv);} free(src); return rv; }
                 if(rt->flow==FL_ERR){ vfree(&rv); free(src); return Vnull(); }
                 vfree(&rv);
                 rt->flow=FL_NONE; rt->err[0]=0;
             }
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered stmt-expr"); free(src); return Vnull();
         }
-        { const char *p=lowered; Val r = eval_expr_p(rt,e,&p); p=ws(p); if(rt->flow==FL_NONE && *p==0){ free(src); return r; } if(rt->flow==FL_ERR){ vfree(&r); free(src); return Vnull(); } vfree(&r); if(rt->flow!=FL_UNSUP) rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull(); }
+        { const char *p=lowered; Val r = eval_expr_p(rt,e,&p); p=ws(p); if(rt->flow==FL_NONE && *p==0){ if(n->var_type==TYPE_BOOL && (r.tag==V_INT||r.tag==V_FLOAT||r.tag==V_NULL)){ int bv=vtruth(&r); vfree(&r); r=Vbool(bv);} free(src); return r; } if(rt->flow==FL_ERR){ vfree(&r); free(src); return Vnull(); } vfree(&r); if(rt->flow!=FL_UNSUP) rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull(); }
     }
     Val r = eval_expr(rt,e,expr);
     if(n->var_type==TYPE_BOOL && (r.tag==V_INT || r.tag==V_FLOAT || r.tag==V_NULL)) { int b = vtruth(&r); vfree(&r); r = Vbool(b); }
