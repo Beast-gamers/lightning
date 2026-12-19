@@ -1106,6 +1106,11 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
        !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
         if(src) free(src); return Sdup(lowered);
     }
+    {
+        int num_only=1; const char *q=lowered;
+        while(*q){ char c=*q; if(!(isdigit((unsigned char)c)||c==' '||c=='+'||c=='-'||c=='*'||c=='/'||c=='%'||c=='('||c==')'||c=='.'||c=='\t')){ num_only=0; break; } q++; }
+        if(num_only && q!=lowered){ if(src) free(src); return Sdup(lowered); }
+    }
     return src;
 }
 
@@ -1493,6 +1498,11 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
        (strstr(lowered,"_LTNG_NZDIV_") || strstr(lowered,"_LTNG_DIV_D(") || strstr(lowered,"_LTNG_FMOD_D(") || strstr(lowered,"_LTNG_MOD_LL(") || strstr(lowered,"_LTNG_NZMOD_")) &&
        !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
         if(src) free(src); src=NULL; expr=lowered;
+    }
+    if(expr!=lowered && lowered && lowered[0]){
+        int num_only=1; const char *q=lowered;
+        while(*q){ char c=*q; if(!(isdigit((unsigned char)c)||c==' '||c=='+'||c=='-'||c=='*'||c=='/'||c=='%'||c=='('||c==')'||c=='.'||c=='\t')){ num_only=0; break; } q++; }
+        if(num_only && q!=lowered){ if(src) free(src); src=NULL; expr=lowered; }
     }
 
     /* unsupported error stack/trace fields (format must match runtime) */
