@@ -656,7 +656,40 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         if(r.tag==V_OBJ){
                             Val *fv=obj_get_ref(&r, mem);
                             if(fv){ Val nv=vcopy(fv); vfree(&r); r=nv; *pp=q2; free(mem); continue; }
-                            vfree(&r); r=Vnull(); *pp=q2; free(mem); continue;
+                            /* maybe UFCS method on object */
+                            const char *q3=ws(q2);
+                            if(*q3=='('){
+                                /* fall through to UFCS call handling below */
+                            } else {
+                                vfree(&r); r=Vnull(); *pp=q2; free(mem); continue;
+                            }
+                        }
+                        /* UFCS method call: recv.method(args...) => method(recv, args...) */
+                        {
+                            const char *q3=ws(q2);
+                            if(*q3=='('){
+                                q3++; /* consume ( */
+                                Val args[32]; int argc=0; args[argc++]=r; /* receiver first; ownership moved */
+                                q3=ws(q3);
+                                if(*q3!=')'){
+                                    for(;;){
+                                        args[argc]=eval_expr_p(rt,e,&q3); argc++;
+                                        q3=ws(q3);
+                                        if(*q3==','){ q3++; continue; }
+                                        break;
+                                    }
+                                }
+                                if(*q3==')') q3++;
+                                Val rr = call_fn_by_name(rt,e,mem,argc,args);
+                                /* args[0] is r (moved) - free it; others were temporaries */
+                                vfree(&args[0]);
+                                for(int i=1;i<argc;i++) vfree(&args[i]);
+                                if(rt->flow!=FL_NONE){ /* propagate error/unsup */ free(mem); free(id); *pp=q3; return rr; }
+                                r = rr;
+                                *pp=q3;
+                                free(mem);
+                                continue;
+                            }
                         }
                         /* unknown member access -> fallback */
                         char prop[64]; snprintf(prop,sizeof(prop),"%s", mem);
