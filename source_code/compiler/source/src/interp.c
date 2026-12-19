@@ -874,11 +874,11 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         int isf=(strcmp(t,"0")==0||strcmp(t,"false")==0||strcmp(t,"f")==0);
         free(t); free(s); return Vint(isf?0:1);
     }
-    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
-    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
-    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
-    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
-    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
+    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
+    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
+    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
+    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
+    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZMOD_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZDIV_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
     if(strcmp(name,"_LTNG_NZMOD_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
@@ -897,11 +897,11 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         }
         return Vstr(t);
     }
-    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
-    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
-    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
-    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
-    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
+    if(strcmp(name,"_LTNG_DIV_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a/b); }
+    if(strcmp(name,"_LTNG_MOD_LL")==0){ long long a=argc>0?vtoi(&argv[0]):0; long long b=argc>1?vtoi(&argv[1]):0; if(b==0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vint(a%b); }
+    if(strcmp(name,"_LTNG_DIV_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(a/b); }
+    if(strcmp(name,"_LTNG_FMOD_D")==0){ double a=argc>0?vton(&argv[0]):0.0; double b=argc>1?vton(&argv[1]):0.0; if(b==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",argc>2?(int)vtoi(&argv[2]):0,argc>3?(int)vtoi(&argv[3]):0); return Vnull(); } return Vfloat(fmod(a,b)); }
+    if(strcmp(name,"_LTNG_NZDIV_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ if(rt->trace_stack[0]){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZMOD_D")==0){ double v=argc>0?vton(&argv[0]):0.0; if(v==0.0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vfloat(v); }
     if(strcmp(name,"_LTNG_NZDIV_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Division by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
     if(strcmp(name,"_LTNG_NZMOD_LL")==0){ long long v=argc>0?vtoi(&argv[0]):0; if(v==0){ rt_throw(rt,"DivisionError","Modulo by zero",argc>1?(int)vtoi(&argv[1]):0,argc>2?(int)vtoi(&argv[2]):0); return Vnull(); } return Vint(v); }
@@ -1102,6 +1102,10 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     if(src_simple && low_simple && strcmp(src, lowered)!=0){ free(src); return Sdup(lowered); }
     if(src_simple && !low_simple && (strstr(lowered,"__ah")||strstr(lowered,"_ltng_")||strstr(lowered,"("))){ free(src); return Sdup(lowered); }
     if(strstr(lowered,"_ltng_strict_") || strstr(lowered,"_ltng_str_truthy") || strstr(lowered,"_ltng_to_")){ free(src); return Sdup(lowered); }
+    if((strstr(lowered,"_LTNG_NZDIV_") || strstr(lowered,"_LTNG_DIV_D(") || strstr(lowered,"_LTNG_FMOD_D(") || strstr(lowered,"_LTNG_MOD_LL(") || strstr(lowered,"_LTNG_NZMOD_")) &&
+       !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
+        if(src) free(src); return Sdup(lowered);
+    }
     return src;
 }
 
@@ -1484,6 +1488,11 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         else if(strstr(lowered,"_ltng_strict_") || strstr(lowered,"_ltng_str_truthy") || strstr(lowered,"_ltng_to_")){
             free(src); src=NULL; expr=lowered;
         }
+    }
+    if(expr!=lowered && lowered && lowered[0] &&
+       (strstr(lowered,"_LTNG_NZDIV_") || strstr(lowered,"_LTNG_DIV_D(") || strstr(lowered,"_LTNG_FMOD_D(") || strstr(lowered,"_LTNG_MOD_LL(") || strstr(lowered,"_LTNG_NZMOD_")) &&
+       !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") && !strstr(lowered,"_ltng_ds_")){
+        if(src) free(src); src=NULL; expr=lowered;
     }
 
     /* unsupported error stack/trace fields (format must match runtime) */
