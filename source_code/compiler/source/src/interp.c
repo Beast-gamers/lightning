@@ -1424,6 +1424,40 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
 
     /* unsupported error stack/trace fields (format must match runtime) */
     if(lowered && (strstr(lowered,"__stack") || strstr(lowered,"__trace") || strstr(lowered,"__function"))) {
+        /* narrow: strcmp(a__stack/b__trace/etc, b__trace/...) == 0/!=0 */
+        const char *sc = strstr(lowered, "strcmp(");
+        if(sc){
+            const char *p1=sc+7; p1=ws(p1);
+            const char *id1s=p1; while(isalnum((unsigned char)*p1)||*p1=='_') p1++; size_t id1n=(size_t)(p1-id1s);
+            p1=ws(p1);
+            if(*p1==',' && id1n>0){
+                p1++; p1=ws(p1);
+                const char *id2s=p1; while(isalnum((unsigned char)*p1)||*p1=='_') p1++; size_t id2n=(size_t)(p1-id2s);
+                p1=ws(p1);
+                if(*p1==')' && id2n>0){
+                    p1++; p1=ws(p1);
+                    int want_eq = -1;
+                    if(p1[0]=='='&&p1[1]=='='){ want_eq=1; p1+=2; }
+                    else if(p1[0]=='!'&&p1[1]=='='){ want_eq=0; p1+=2; }
+                    if(want_eq>=0){
+                        p1=ws(p1);
+                        long eqv = strtol(p1,(char**)&p1,10);
+                        char n1[256]={0}, n2[256]={0};
+                        if(id1n<sizeof(n1) && id2n<sizeof(n2)){
+                            memcpy(n1,id1s,id1n); n1[id1n]=0; memcpy(n2,id2s,id2n); n2[id2n]=0;
+                            Bind *b1=env_find(e,n1); Bind *b2=env_find(e,n2);
+                            if(b1 && b2){
+                                char *s1=vtos(&b1->v); char *s2=vtos(&b2->v);
+                                int eq = (strcmp(s1?s1:"", s2?s2:"")==0);
+                                free(s1); free(s2);
+                                int result = (want_eq==1) ? (eq == (eqv==0)) : (eq != (eqv==0));
+                                free(src); return Vbool(result);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
     }
     /* numeric conversions: attempt evaluation; if not fully understood we fall back below */
