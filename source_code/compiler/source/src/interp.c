@@ -22,7 +22,7 @@ typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
-typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; Val err_obj; } R;
+typedef struct { Program *prog; const char *src; const char *path; Flow flow; Val ret; int exit_code; char err[256]; char err_type[128]; char err_msg[256]; char err_func[128]; char err_trace[1024]; const char *cur_func; char trace_stack[1024]; int cur_line; int cur_col; Val err_obj; int try_depth; } R;
 
 static char *Sdup(const char*s){ return ltng_strdup(s?s:""); }
 static int exc_is_subtype(const char *thrown, const char *catcht){
@@ -682,8 +682,8 @@ static Val parse_mul(R*rt,Env*e,const char**pp){
     Val l=parse_unary(rt,e,pp);
     for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); char op=*p; if(op!='*'&&op!='/'&&op!='%') { *pp=p; return l; } p++; *pp=p; Val r=parse_unary(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); }
         if(op=='*'){ if(l.tag==V_INT&&r.tag==V_INT){ l.i*=r.i; vfree(&r); } else { double a=vton(&l),b=vton(&r); vfree(&l); vfree(&r); l=Vfloat(a*b);} }
-        else if(op=='/'){ double a=vton(&l),b=vton(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); vfree(&r); return Vnull(); } vfree(&r); l=Vfloat(a/b);} 
-        else { long long a=vtoi(&l),b=vtoi(&r); vfree(&l); if(b==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); vfree(&r); return Vnull(); } vfree(&r); l=Vint(a%b);} 
+        else if(op=='/'){ double a=vton(&l),b=vton(&r); int rnull=(r.tag==V_NULL); vfree(&l); if(b==0.0){ vfree(&r); if(rnull || rt->try_depth<=0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"div by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Division by zero",rt->cur_line,rt->cur_col); return Vnull(); } vfree(&r); l=Vfloat(a/b);} 
+        else { long long a=vtoi(&l),b=vtoi(&r); int rnull=(r.tag==V_NULL); vfree(&l); if(b==0){ vfree(&r); if(rnull || rt->try_depth<=0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"mod by zero"); return Vnull(); } rt_throw(rt,"DivisionError","Modulo by zero",rt->cur_line,rt->cur_col); return Vnull(); } vfree(&r); l=Vint(a%b);} 
     }
 }
 static Val parse_add(R*rt,Env*e,const char**pp){
@@ -1995,9 +1995,11 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_TRY: {
+            rt->try_depth++;
             Env *tin = env_new(e);
             exec_list(rt,tin,n->body);
             env_free(tin);
+            rt->try_depth--;
             if(rt->flow==FL_ERR){
                 char *msg = Sdup(rt->err_msg[0]?rt->err_msg:rt->err);
                 char *typ = Sdup(rt->err_type[0]?rt->err_type:"Error");
