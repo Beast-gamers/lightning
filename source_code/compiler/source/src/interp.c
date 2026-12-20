@@ -55,27 +55,53 @@ static Val vcopy(const Val *v){ Val r; memset(&r,0,sizeof(r)); if(!v) return Vnu
 
 static void varr_ensure_pipe(Val *v){
     if(!v || v->tag!=V_STR || !v->s) return;
-    if(!strchr(v->s,'|')) return;
-    Val arr = Varr();
-    char *tmp=Sdup(v->s); char *save=NULL; char *tok=strtok_r(tmp,"|",&save);
-    while(tok){
-        if(arr.a){
-            if(arr.a->n>=arr.a->cap){ int nc=arr.a->cap?arr.a->cap*2:8; Val*nv=(Val*)realloc(arr.a->v,nc*sizeof(Val)); if(nv){arr.a->v=nv; arr.a->cap=nc;} }
-            if(arr.a->n < arr.a->cap){
-                const char *t=tok; while(*t==1) t++;
-                int simple_num=1; const char *q=t; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
-                for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
-                if(strcmp(t,"true")==0) arr.a->v[arr.a->n++]=Vbool(1);
-                else if(strcmp(t,"false")==0) arr.a->v[arr.a->n++]=Vbool(0);
-                else if(simple_num) { if(strchr(t,'.')) arr.a->v[arr.a->n++]=Vfloat(atof(t)); else arr.a->v[arr.a->n++]=Vint(atoll(t)); }
-                else arr.a->v[arr.a->n++]=Vstr(t);
+    if(strchr(v->s,'|')){
+        Val arr = Varr();
+        char *tmp=Sdup(v->s); char *save=NULL; char *tok=strtok_r(tmp,"|",&save);
+        while(tok){
+            if(arr.a){
+                if(arr.a->n>=arr.a->cap){ int nc=arr.a->cap?arr.a->cap*2:8; Val*nv=(Val*)realloc(arr.a->v,nc*sizeof(Val)); if(nv){arr.a->v=nv; arr.a->cap=nc;} }
+                if(arr.a->n < arr.a->cap){
+                    const char *t=tok; while(*t==1) t++;
+                    int simple_num=1; const char *q=t; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
+                    for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
+                    if(strcmp(t,"true")==0) arr.a->v[arr.a->n++]=Vbool(1);
+                    else if(strcmp(t,"false")==0) arr.a->v[arr.a->n++]=Vbool(0);
+                    else if(simple_num) { if(strchr(t,'.')) arr.a->v[arr.a->n++]=Vfloat(atof(t)); else arr.a->v[arr.a->n++]=Vint(atoll(t)); }
+                    else arr.a->v[arr.a->n++]=Vstr(t);
+                }
             }
+            tok=strtok_r(NULL,"|",&save);
         }
-        tok=strtok_r(NULL,"|",&save);
+        free(tmp);
+        free(v->s); v->s=NULL;
+        v->tag=V_ARR; v->a=arr.a;
+        return;
     }
-    free(tmp);
-    free(v->s); v->s=NULL;
-    v->tag=V_ARR; v->a=arr.a;
+    /* Comma-space serialized array (vtos output like "1, 2, 3" or "a, b"). */
+    if(strstr(v->s,", ")){
+        Val arr = Varr();
+        char *tmp=Sdup(v->s); char *save=NULL; char *tok=strtok_r(tmp,",",&save);
+        while(tok){
+            while(*tok==' '||*tok=='\t') tok++;
+            char *endp=tok+strlen(tok); while(endp>tok && (endp[-1]==' '||endp[-1]=='\t')) endp--; *endp=0;
+            if(arr.a && *tok){
+                if(arr.a->n>=arr.a->cap){ int nc=arr.a->cap?arr.a->cap*2:8; Val*nv=(Val*)realloc(arr.a->v,nc*sizeof(Val)); if(nv){arr.a->v=nv; arr.a->cap=nc;} }
+                if(arr.a->n < arr.a->cap){
+                    int simple_num=1; const char *q=tok; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
+                    for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
+                    if(strcmp(tok,"true")==0) arr.a->v[arr.a->n++]=Vbool(1);
+                    else if(strcmp(tok,"false")==0) arr.a->v[arr.a->n++]=Vbool(0);
+                    else if(simple_num) { if(strchr(tok,'.')) arr.a->v[arr.a->n++]=Vfloat(atof(tok)); else arr.a->v[arr.a->n++]=Vint(atoll(tok)); }
+                    else arr.a->v[arr.a->n++]=Vstr(tok);
+                }
+            }
+            tok=strtok_r(NULL,",",&save);
+        }
+        free(tmp);
+        free(v->s); v->s=NULL;
+        v->tag=V_ARR; v->a=arr.a;
+    }
 }
 
 static int interp_is_num_str(const char *s){
