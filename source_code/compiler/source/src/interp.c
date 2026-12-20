@@ -480,7 +480,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
                         ASTNode *fn = find_func(rt,fname2);
                         if(fn){
-                            Env *local=env_new(NULL);
+                            Env *local=env_new(e);
                             int pi=0;
                             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -618,6 +618,11 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
                     Bind *b=env_find(e,aname);
                     if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
+                    if(b && b->v.tag==V_STR && b->v.s && strstr(b->v.s, ", ")){
+                        Val arr = Varr(); char *tmp=Sdup(b->v.s); char *save=NULL; char *tok=strtok_r(tmp,",",&save);
+                        while(tok){ while(*tok==' '||*tok=='\t') tok++; char *endp2=tok+strlen(tok); while(endp2>tok && (endp2[-1]==' '||endp2[-1]=='\t')) endp2--; *endp2=0; if(*tok) varr_push(&arr,Vstr(tok)); tok=strtok_r(NULL,",",&save); }
+                        free(tmp); vfree(&b->v); b->v=arr;
+                    }
                     if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
                         long long n=b->v.a->n;
                         long long i0 = idx>0 ? idx-1 : n+idx;
@@ -655,7 +660,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                 if(okv){
                                     ASTNode *fn = find_func(rt,fname2);
                                     if(fn){
-                                        Env *local=env_new(NULL);
+                                        Env *local=env_new(e);
                                         int pi=0;
                                         for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -1317,7 +1322,7 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     if(!fn){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported call: %s", name); return Vnull(); }
     /* eval args */
     Val args[64]; int argc=0; ASTNode *a=call->args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
-    Env *local = env_new(NULL);
+    Env *local = env_new(global_parent);
     /* bind params */
     int pi=0;
     for(ASTNode*p=fn->params; p; p=p->next){
@@ -1709,7 +1714,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         for(int i=0;i<argc;i++) vfree(&args[i]);
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: %s", fname); return Vnull();
     }
-    Env *local=env_new(NULL);
+    Env *local=env_new(e);
     int pi2=0;
     for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
         const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -1813,7 +1818,7 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
         if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
         ASTNode *fn = find_func(rt,fname2);
         if(fn){
-            Env *local=env_new(NULL);
+            Env *local=env_new(e);
             int pi=0;
             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -2191,7 +2196,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     /* call function */
                     ASTNode *fn = find_func(rt,fname2);
                     if(fn){
-                        Env *local=env_new(NULL);
+                        Env *local=env_new(e);
                         int pi=0;
                         for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -2267,7 +2272,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         if(okv){
                             ASTNode *fn = find_func(rt,fname2);
                             if(fn){
-                                Env *local=env_new(NULL);
+                                Env *local=env_new(e);
                                 int pi=0;
                                 for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                                     const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -2427,7 +2432,15 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                                     int bare_ident=(*t=='_'||isalpha((unsigned char)*t));
                                     if(bare_ident){ for(const char *qq=t; *qq; qq++){ if(!(isalnum((unsigned char)*qq)||*qq=='_')){ bare_ident=0; break; } } }
                                     if(bare_ident && strcmp(t,"true")!=0 && strcmp(t,"false")!=0 && strcmp(t,"null")!=0){
-                                        v.a->v[v.a->n++]=Vstr(t);
+                                        /* Prefer variable value when identifier resolves in scope; otherwise keep as string literal. */
+                                        const char *ep=t; Val ev=eval_expr_p(rt,e,&ep); ep=ws(ep);
+                                        Bind *vb = env_find(e,t);
+                                        if(vb && rt->flow==FL_NONE && *ep==0){
+                                            v.a->v[v.a->n++]=ev;
+                                        } else {
+                                            vfree(&ev); rt->flow=FL_NONE; rt->err[0]=0;
+                                            v.a->v[v.a->n++]=Vstr(t);
+                                        }
                                     } else {
                                         const char *ep=t; Val ev=eval_expr_p(rt,e,&ep);
                                         ep=ws(ep);
