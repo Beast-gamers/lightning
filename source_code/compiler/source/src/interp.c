@@ -1423,12 +1423,12 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     const char *fnstart = fnend;
     while(fnstart>p && (isalnum((unsigned char)fnstart[-1])||fnstart[-1]=='_')) fnstart--;
     size_t fnlen = (size_t)(fnend-fnstart);
-    if(fnlen==0 || fnlen>=128) { rt->flow=FL_UNSUP; return Vnull(); }
+    if(fnlen==0 || fnlen>=128) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: bad name"); return Vnull(); }
     char fname[128]; memcpy(fname,fnstart,fnlen); fname[fnlen]=0;
     /* skip internal helper names */
-    if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; return Vnull(); }
+    if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: internal %s", fname); return Vnull(); }
     /* only accept if this call is the top-level expression we were given */
-    if(ws(p) != fnstart){ rt->flow=FL_UNSUP; return Vnull(); }
+    if(ws(p) != fnstart){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: not top-level"); return Vnull(); }
     const char *p2 = marker; /* points at _ltng_v_null() */
     p2 += 14; p2=ws(p2);
     /* skip , line, col */
@@ -1701,7 +1701,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         }
         /* unsupported arg shape */
         for(int i=0;i<argc;i++) vfree(&args[i]);
-        rt->flow=FL_UNSUP; return Vnull();
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call args: %s", fname); return Vnull();
     }
     if(strcmp(fname,"warn")==0){
         for(int i=0;i<argc;i++){ char *s=vtos(&args[i]); fprintf(stderr,"Warning: %s\n", s?s:""); free(s); }
@@ -2870,7 +2870,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); vfree(&v); break; } idx=vtoi(&iv); vfree(&iv);
                 }
             }
-            if(idx==0){ vfree(&v); rt->flow=FL_UNSUP; break; }
+            if(idx==0){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"array index 0"); break; }
             /* Lowered setters ignore out-of-range writes; don't emulate them by
              * growing the array. */
             if(n->array_index && strstr(n->array_index,"__i0 = (int)(")){
@@ -2924,7 +2924,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_ARRAY_REVERSE: {
             Bind *b=env_find(e,n->name);
-            if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; break; }
+            if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"non-array op"); break; }
             for(int i=0,j=b->v.a->n-1;i<j;i++,j--){ Val t=b->v.a->v[i]; b->v.a->v[i]=b->v.a->v[j]; b->v.a->v[j]=t; }
             break;
         }
