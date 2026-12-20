@@ -1393,13 +1393,13 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
 }
 
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
-    if(!lowered) { rt->flow=FL_UNSUP; return Vnull(); }
+    if(!lowered) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: null"); return Vnull(); }
     const char *p = lowered;
     /* unwrap outer wrappers like _ltng_v_cstr(...), _ltng_v_box_ret(...), _ltng_v_intstr(...) */
     for(;;){
         if(strncmp(p,"_ltng_v_",8)==0){
             const char *q = strchr(p,'(');
-            if(!q) { rt->flow=FL_UNSUP; return Vnull(); }
+            if(!q) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: no paren"); return Vnull(); }
             p = q+1;
             p = ws(p);
             if(strncmp(p,"_ltng_arena_push(",17)==0){ p += 17; p=ws(p); continue; }
@@ -1414,11 +1414,11 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     }
     /* locate fname(_ltng_v_null(), ... ) */
     const char *marker = strstr(p, "_ltng_v_null()");
-    if(!marker){ rt->flow=FL_UNSUP; return Vnull(); }
+    if(!marker){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: no marker"); return Vnull(); }
     /* backtrack from marker to '(' and then function name */
     const char *lp = marker;
     while(lp>p && lp[-1]==' ') lp--;
-    if(lp<=p || lp[-1] != '('){ /* maybe marker not in call position */ rt->flow=FL_UNSUP; return Vnull(); }
+    if(lp<=p || lp[-1] != '('){ /* maybe marker not in call position */ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: bad marker"); return Vnull(); }
     const char *fnend = lp-1;
     const char *fnstart = fnend;
     while(fnstart>p && (isalnum((unsigned char)fnstart[-1])||fnstart[-1]=='_')) fnstart--;
