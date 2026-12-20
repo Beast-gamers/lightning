@@ -246,6 +246,126 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
     (rt)->flow=FL_NONE; (rt)->err[0]=0; \
 } while(0)
 
+static int count_substr(const char *s,const char *needle){
+    int n=0; size_t m;
+    if(!s||!needle||!*needle) return 0;
+    m=strlen(needle);
+    while((s=strstr(s,needle))!=NULL){ n++; s+=m; }
+    return n;
+}
+
+/* Count only the outer variadic-argument segments. Nested variadic calls are
+ * consumed as part of an outer _ltng_v_cstr(...) argument and must not be
+ * mistaken for additional arguments to the current call. */
+static int count_vfmt_segments(const char *s){
+    const char *needle="_ltng_ds_fmt(\"%s\", _ltng_v_cstr(";
+    int n=0;
+    while(s && (s=strstr(s,needle))!=NULL){
+        const char *inner=s+strlen(needle);
+        int depth=1; const char *qe=inner;
+        while(*qe && depth>0){
+            if(*qe=='(') depth++;
+            else if(*qe==')'){ depth--; if(depth==0) break; }
+            qe++;
+        }
+        if(*qe!=')') break;
+        n++; s=qe+1;
+    }
+    return n;
+}
+
+/* Find the end of a top-level GNU statement expression ({ ... }). */
+static int stmt_expr_span(const char *expr,const char **endp){
+    const char *p=ws(expr);
+    if(!p || p[0]!='(' || p[1]!='{') return 0;
+    const char *q=p+2; int depth=1;
+    while(*q && depth>0){
+        if(*q=='"'){ q++; while(*q && *q!='"'){ if(*q=='\\'&&q[1]) q+=2; else q++; } if(*q=='"') q++; continue; }
+        if(*q=='\''){ q++; if(*q=='\\'&&q[1]) q+=2; else if(*q) q++; if(*q=='\'') q++; continue; }
+        if(*q=='{'){ depth++; q++; continue; }
+        if(*q=='}'){ depth--; q++; if(depth==0) break; continue; }
+        q++;
+    }
+    if(depth!=0 || *q!=')') return 0;
+    q++;
+    if(*ws(q)) return 0;
+    if(endp) *endp=q;
+    return 1;
+}
+
+/* Evaluate the literal/simple index assigned to __i0 by array-access lowering.
+ * Returns 1 on success, 0 when the shape is unsupported, and -1 when the index
+ * expression raised a catchable runtime error. Reject lowered helper bodies,
+ * nested stmt-exprs and partial parses: those must stay on the fallback path
+ * instead of risking a wrong native value. */
+static int eval_i0_from_body(R*rt, Env*e, const char *body, long long *out){
+    const char *marker=body?strstr(body,"__i0 = (int)("):NULL;
+    if(!marker) return 0;
+    const char *q=ws(marker+strlen("__i0 = (int)("));
+    if(!q || !*q) return 0;
+    int depth=1; const char *end=q;
+    while(*end){
+        if(*end=='(') depth++;
+        else if(*end==')'){ depth--; if(depth==0) break; }
+        else if(*end==';' || *end=='{' || *end=='}') return 0;
+        end++;
+    }
+    if(depth!=0 || end==q) return 0;
+    size_t n=(size_t)(end-q);
+    if(n==0 || n>=4096) return 0;
+    char tmp[4096]; memcpy(tmp,q,n); tmp[n]=0;
+    if(strstr(tmp,"_ltng_") || strstr(tmp,"({") || strchr(tmp,';') || strchr(tmp,'{') || strchr(tmp,'}')) return 0;
+    const char *ep=tmp; Val v=eval_expr_p(rt,e,&ep); ep=ws(ep);
+    if(rt->flow==FL_ERR){ vfree(&v); return -1; }
+    if(rt->flow!=FL_NONE || *ep!=0){
+        vfree(&v); rt->flow=FL_NONE; rt->err[0]=0;
+        return 0;
+    }
+    *out=vtoi(&v); vfree(&v);
+    return 1;
+}
+
+/* A read-only array-get stmt-expr may contain only the get helper itself and
+ * the explicit index-zero error throw. Any other runtime helper (writeback,
+ * ds/obj/ah ops, indirect calls) is unsafe to interpret as a plain read. */
+static int pure_arr_get_body(const char *body){
+    if(!body || count_substr(body,"_ltng_arr_get(")!=1) return 0;
+    const char *scan=body;
+    while((scan=strstr(scan,"_ltng_"))!=NULL){
+        if(strncmp(scan,"_ltng_arr_get(",14)==0){ scan+=14; continue; }
+        if(strncmp(scan,"_ltng_throw_value(",18)==0){ scan+=18; continue; }
+        return 0;
+    }
+    if(strstr(body,"__ltng_call_indirect")) return 0;
+    return 1;
+}
+
+/* Validate every stmt-expr body in an expression that contains array gets. */
+static int arr_get_bodies_pure(const char *expr){
+    const char *p=expr;
+    while(p && (p=strstr(p,"({"))!=NULL){
+        const char *q=p+2; int depth=1;
+        while(*q && depth>0){
+            if(*q=='"'){ q++; while(*q && *q!='"'){ if(*q=='\\'&&q[1]) q+=2; else q++; } if(*q=='"') q++; continue; }
+            if(*q=='\''){ q++; if(*q=='\\'&&q[1]) q+=2; else if(*q) q++; if(*q=='\'') q++; continue; }
+            if(*q=='{'){ depth++; q++; continue; }
+            if(*q=='}'){ depth--; q++; if(depth==0) break; continue; }
+            q++;
+        }
+        size_t n=(q>p+2)?(size_t)(q-(p+2)):0;
+        if(n && n<32768){
+            char *body=(char*)malloc(n+1);
+            if(body){
+                memcpy(body,p+2,n); body[n]=0;
+                if(strstr(body,"_ltng_arr_get(") && !pure_arr_get_body(body)){ free(body); return 0; }
+                free(body);
+            }
+        }
+        p=q;
+    }
+    return 1;
+}
+
 static Val parse_primary(R*rt, Env*e, const char**pp){
     const char*p=ws(*pp);
     if(!*p){ *pp=p; return Vnull(); }
@@ -417,8 +537,24 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         vfree(&av); free(body); return Vstr(outb);
                     }
                 }
-                /* _ltng_arr_get(...) pattern */
+                /* _ltng_arr_get(...) pattern: only pure, single-get reads are
+                 * safe to evaluate here. The lowered __idx temporary is not
+                 * bound in the interpreter, so the index must come from the
+                 * literal/simple __i0 initializer. */
                 if(strstr(body,"_ltng_arr_get(")){
+                    if(!pure_arr_get_body(body)){
+                        free(body); rt->flow=FL_UNSUP;
+                        snprintf(rt->err,sizeof(rt->err),"unsupported compound array access");
+                        return Vnull();
+                    }
+                    long long idx=0;
+                    int ir=eval_i0_from_body(rt,e,body,&idx);
+                    if(ir<0){ free(body); return Vnull(); } /* preserve catchable error */
+                    if(!ir){
+                        free(body); rt->flow=FL_UNSUP;
+                        snprintf(rt->err,sizeof(rt->err),"unsupported array index");
+                        return Vnull();
+                    }
                     char *ag=strstr(body,"_ltng_arr_get(");
                     const char *ap2=ag + strlen("_ltng_arr_get(");
                     /* arr__ah->d, arr__ah->len, idx */
@@ -427,13 +563,15 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
                     /* strip __ah->d */
                     char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
-                    /* skip to third arg */
-                    int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
-                    ap2=ws(ap2);
-                    Val idxv=eval_expr_p(rt,e,&ap2);
                     Bind *b=env_find(e,aname);
-                    if(b && b->v.tag==V_ARR && b->v.a){ long long idx=vtoi(&idxv); long long i0=idx; if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); vfree(&idxv); free(body); return rv; } }
-                    vfree(&idxv);
+                    if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
+                        long long n=b->v.a->n;
+                        long long i0 = idx>0 ? idx-1 : n+idx;
+                        if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(body); return rv; }
+                    }
+                    free(body); rt->flow=FL_UNSUP;
+                    snprintf(rt->err,sizeof(rt->err),"unsupported array index");
+                    return Vnull();
                 }
                 /* fallback: variadic call stmt-expr pattern */
                 if(strstr(body,"_ltng_v_null()") && strstr(body,"__rn") && strstr(body,"__rv") && strstr(body,"_ltng_ds_fmt")){
@@ -458,6 +596,8 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                         vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; okv=0; break;
                                     } else { okv=0; break; }
                                 }
+                                /* Never run a variadic call with partially extracted args. */
+                                if(okv && vargc != count_vfmt_segments(body)) okv=0;
                                 if(okv){
                                     ASTNode *fn = find_func(rt,fname2);
                                     if(fn){
@@ -708,9 +848,17 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         if(b){ 
             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[lookup] %s -> %s (tag=%d)\n", id, b->v.s?b->v.s:"", b->v.tag);
             Val r=vcopy(&b->v);
-            /* postfix: .length / [index] */
+            /* postfix: .length / lowered array-handle ->len / [index] */
             for(;;){
                 const char *q=ws(*pp);
+                if(*q=='-' && q[1]=='>'){
+                    const char *fld=q+2; const char *fe=fld;
+                    while(isalnum((unsigned char)*fe)||*fe=='_') fe++;
+                    size_t fl=(size_t)(fe-fld);
+                    if(r.tag==V_ARR && fl==3 && strncmp(fld,"len",3)==0){
+                        long long n=r.a?r.a->n:0; vfree(&r); r=Vint(n); *pp=fe; continue;
+                    }
+                }
                 if(*q=='.'){
                     q++; const char *q2=q; char *mem=ident_tok(&q2);
                     if(mem && strcmp(mem,"length")==0){
@@ -1678,9 +1826,11 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
     }
     if (lowered && strstr(lowered, "_ltng_")) {
-        /* try to recognize simple lowered array patterns */
+        /* recognize only a single, pure array-get stmt-expr that is the whole
+         * lowered expression. Embedded/larger expressions must not be reduced
+         * to just the array element here. */
         const char *ag = strstr(lowered, "_ltng_arr_get(");
-        if(ag && strstr(ag+1, "_ltng_arr_get(")==NULL){
+        if(ag && count_substr(lowered,"_ltng_arr_get(")==1 && stmt_expr_span(lowered,NULL) && arr_get_bodies_pure(lowered)){
             /* try to extract array name: look for <name>__ah->d */
             const char *ah = strstr(lowered, "__ah->d");
             if(ah){
@@ -1690,12 +1840,14 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 char aname[256]; if(nlen<sizeof(aname)){ memcpy(aname,p0,nlen); aname[nlen]=0;
                     Bind *b=env_find(e,aname);
                     if(b && b->v.tag==V_ARR && b->v.a){
-                        /* extract index: find "(int)(" after __i0 = */
-                        const char *ie = strstr(lowered, "__i0 = (int)(");
-                        if(ie){ ie += strlen("__i0 = (int)("); const char *ie2=ie; Val idxv=eval_expr_p(rt,e,&ie2); long long idx=vtoi(&idxv); vfree(&idxv);
-                            long long i0=idx; if(i0==0){ free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
-                            i0 = i0>0 ? i0-1 : (long long)b->v.a->n + i0;
-                            if(i0>=0 && i0<b->v.a->n){ Val rv=vcopy(&b->v.a->v[i0]); free(src); return rv; }
+                        long long idx=0;
+                        int ir=eval_i0_from_body(rt,e,lowered,&idx);
+                        if(ir<0){ free(src); return Vnull(); } /* preserve catchable error */
+                        if(ir>0){
+                            long long n=b->v.a->n;
+                            if(idx==0){ free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
+                            long long i0 = idx>0 ? idx-1 : n+idx;
+                            if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(src); return rv; }
                         }
                     }
                 }
@@ -1847,13 +1999,6 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             vfree(&r);
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
         }
-        if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered+2,"({")!=NULL){
-            const char *_ag=strstr(lowered,"_ltng_arr_get(");
-            if(_ag && strstr(_ag+1,"_ltng_arr_get(")!=NULL){
-                /* compound stmt-expr with multiple array gets: avoid wrong-native eval */
-                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported compound stmt-expr"); free(src); return Vnull();
-            }
-        }
         if(lowered[0]=='(' && lowered[1]=='{'){
             /* variadic call stmt-expr pattern: builds __rv array then calls fname(_ltng_v_null(), line, col, __rn, (const char**)__rv) */
             const char *callm = strstr(lowered, "_ltng_v_null()");
@@ -1885,6 +2030,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 scan = qe+1;
                             } else { okv=0; break; }
                         }
+                        /* Never run a variadic call with partially extracted args. */
+                        if(okv && vargc != count_vfmt_segments(lowered)) okv=0;
                         if(okv){
                             ASTNode *fn = find_func(rt,fname2);
                             if(fn){
@@ -1936,31 +2083,27 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
-            /* plain array get: _ltng_arr_get(arr__ah->d, arr__ah->len, __idx) */
-            if(strstr(lowered,"_ltng_arr_get(") && !strstr(lowered,"_ltng_ah_unbox")){
+            /* plain array get: a single, pure stmt-expr that is the whole
+             * lowered expression. Embedded/larger expressions (for example
+             * _ltng_add_sn(out, ({...})) or compound arithmetic) are left to
+             * the generic expression parser. */
+            if(strstr(lowered,"_ltng_arr_get(") && stmt_expr_span(lowered,NULL) &&
+               count_substr(lowered,"_ltng_arr_get(")==1 && arr_get_bodies_pure(lowered)){
                 char *ag=strstr(lowered,"_ltng_arr_get(");
                 const char *ap2=ag + strlen("_ltng_arr_get(");
                 ap2=ws(ap2);
                 const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
                 char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
                 char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
-                /* extract index from __i0 = (int)(N) when present */
-                long long idx=0; int gotidx=0;
-                const char *ii = strstr(lowered,"__i0 = (int)(");
-                if(ii){ const char *ip=ii+strlen("__i0 = (int)("); char *endp=NULL; idx=strtoll(ip,&endp,10); if(endp&&endp!=ip) gotidx=1; }
-                if(!gotidx){
-                    int commas=0; while(*ap2 && commas<2){ if(*ap2==',') commas++; ap2++; }
-                    ap2=ws(ap2);
-                    Val idxv=eval_expr_p(rt,e,&ap2);
-                    if(rt->flow==FL_NONE){ idx=vtoi(&idxv); gotidx=1; }
-                    else { rt->flow=FL_NONE; rt->err[0]=0; }
-                    vfree(&idxv);
-                }
-                if(gotidx){
+                long long idx=0;
+                int ir=eval_i0_from_body(rt,e,lowered,&idx);
+                if(ir<0){ free(src); return Vnull(); } /* preserve catchable error */
+                if(ir>0){
                     Bind *b=env_find(e,aname);
-                    if(b && b->v.tag==V_ARR && b->v.a){
-                        long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
-                        if(idx!=0 && i0>=0 && i0<b->v.a->n){ free(src); return vcopy(&b->v.a->v[i0]); }
+                    if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
+                        long long n=b->v.a->n;
+                        long long i0 = idx>0?idx-1:n+idx;
+                        if(i0>=0 && i0<n){ free(src); return vcopy(&b->v.a->v[i0]); }
                     }
                 }
             }
@@ -1974,8 +2117,10 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 if(rt->flow==FL_NONE){ char outc[2]={(char)vtoi(&vv),0}; vfree(&vv); free(src); return Vstr(outc); }
                 vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0;
             }
-            /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr */
-            if(strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")){
+            /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
+             * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
+            if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
+               !(strstr(lowered,"_ltng_arr_get(") && arr_get_bodies_pure(lowered))){
                 rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
             }
             /* try generic expr parser (handles some stmt-exprs in parse_primary) */
