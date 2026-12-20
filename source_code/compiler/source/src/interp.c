@@ -249,6 +249,10 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv);
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
+static void coerce_param_type(ASTNode*param, Val*inout);
+static int fn_return_hint(ASTNode*fn);
+static void box_like_native(Val *out, int type_hint);
+static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *out, ASTNode **out_fn);
 #define CLEAR_PARSE_FAIL(rt,args,argc) do { \
     if((rt)->flow==FL_ERR){ for(int _pf_i=0;_pf_i<(argc);_pf_i++) vfree(&(args)[_pf_i]); return Vnull(); } \
     (rt)->flow=FL_NONE; (rt)->err[0]=0; \
@@ -775,64 +779,23 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             }
             /* special: __ltng_call_indirect(fn, _ltng_v_null(), line, col, argc, ...) */
             if(strcmp(id,"__ltng_call_indirect")==0){
-                p=ws(*pp)+1; /* consume ( */
-                char *fnv = ident_tok(&p);
-                p=ws(p); if(*p==',') p++; p=ws(p);
-                /* skip _ltng_v_null() */
-                if(strncmp(p,"_ltng_v_null()",14)==0) p+=14;
-                p=ws(p); if(*p==',') p++; p=ws(p);
-                /* skip line,col */
-                while(*p && *p!=',') p++;
-                if(*p==',') p++;
-                p=ws(p);
-                while(*p && *p!=',') p++;
-                if(*p==',') p++;
-                p=ws(p);
-                /* argc */
-                int argc2=0; while(isdigit((unsigned char)*p)) { argc2 = argc2*10 + (*p-'0'); p++; }
-                p=ws(p); if(*p==',') p++; p=ws(p);
-                Val argv2[16]; int got=0;
-                for(int ai=0; ai<argc2 && ai<16; ai++){
-                    p=ws(p);
-                    argv2[ai]=Vnull();
-                    int okarg=0;
-                    if(strncmp(p,"_ltng_v_int(",12)==0){ p+=12; p=ws(p); if(strncmp(p,"(long long)",11)==0) p+=11; p=ws(p); long long iv=strtoll(p,(char**)&p,10); p=ws(p); if(*p==')') p++; argv2[ai]=Vint(iv); okarg=1; }
-                    else if(strncmp(p,"_ltng_v_num(",12)==0){ p+=12; p=ws(p); if(strncmp(p,"(double)",8)==0) p+=8; p=ws(p); double dv=strtod(p,(char**)&p); p=ws(p); if(*p==')') p++; argv2[ai]=Vfloat(dv); okarg=1; }
-                    else if(strncmp(p,"_ltng_v_string(",15)==0){ p+=15; argv2[ai]=parse_primary(rt,e,&p); okarg=(rt->flow==FL_NONE); }
-                    else { argv2[ai]=eval_expr_p(rt,e,&p); okarg=(rt->flow==FL_NONE); }
-                    p=ws(p); if(*p==','){ p++; p=ws(p); }
-                    got=ai+1;
-                    if(!okarg){ for(int k=0;k<got;k++) vfree(&argv2[k]); free(fnv); free(id); return Vnull(); }
-                }
-                p=ws(p); if(*p==')') p++; *pp=p;
-                Bind *fb = fnv?env_find(e,fnv):NULL;
-                const char *fname2 = (fb && fb->v.tag==V_STR && fb->v.s)?fb->v.s:(fnv?fnv:"");
-                ASTNode *fn = find_func(rt,fname2);
-                if(fn){
-                    Env *local=env_new(NULL);
-                    int pi=0;
-                    for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
-                        const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
-                        int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
-                        if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
-                        else if(pi<argc2){ env_def(local,pn,vcopy(&argv2[pi]),0,0); pi++; }
-                        else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
-                        else env_def(local,pn,Vnull(),0,0);
+                const char *sc = ws(*pp);
+                int depth=0; const char *qe=sc;
+                while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+                if(qe>sc){
+                    size_t idl=strlen(id); size_t callen=idl+(size_t)(qe-sc);
+                    char *tmp=(char*)malloc(callen+1);
+                    if(tmp){
+                        memcpy(tmp,id,idl); memcpy(tmp+idl,sc,(size_t)(qe-sc)); tmp[callen]=0;
+                        Val rv=Vnull(); ASTNode *cfn=NULL;
+                        int irc = try_eval_indirect_call_expr(rt,e,tmp,&rv,&cfn);
+                        if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); free(tmp); *pp=qe; free(id); return rv; }
+                        if(irc<0){ free(tmp); *pp=qe; free(id); return rv; }
+                        vfree(&rv); free(tmp);
                     }
-                    if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
-                        Val arr=Varr(); int fixed=0; for(ASTNode*pp2=fn->params; pp2; pp2=pp2->next){ if(pp2->is_variadic_rest) break; fixed++; }
-                        for(int k=fixed;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k]));
-                        env_def(local, fn->variadic_name, arr, 0, 0);
-                    }
-                    exec_list(rt,local,fn->body);
-                    Val rv=Vnull();
-                    if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
-                    env_free(local);
-                    for(int i=0;i<got;i++) vfree(&argv2[i]);
-                    free(fnv); free(id); return rv;
                 }
-                for(int i=0;i<got;i++) vfree(&argv2[i]);
-                free(fnv); free(id); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported indirect call"); return Vnull();
+                /* fall through to generic handling/unsup */
+                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported indirect call"); free(id); return Vnull();
             }
             /* special: islocked(varname) */
             if(strcmp(id,"islocked")==0){
@@ -1759,6 +1722,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     else if(rt->flow==FL_NONE){ r=Vnull(); }
     /* else leave flow (ERR/UNSUP/EXIT) */
     coerce_return_type(fn, &r);
+    box_like_native(&r, fn_return_hint(fn));
     env_free(local);
     for(int i=0;i<argc;i++) vfree(&args[i]);
     return r;
