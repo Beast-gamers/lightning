@@ -1063,6 +1063,40 @@ static void coerce_return_type(ASTNode*fn, Val*out){
     else if(fn->return_type==TYPE_STRING && out->tag!=V_STR){ char*s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); }
     else if(fn->return_type==TYPE_BOOL && out->tag!=V_BOOL){ int bv=vtruth(out); vfree(out); *out=Vbool(bv); }
 }
+static int fn_return_hint(ASTNode*fn){
+    if(!fn) return 7;
+    int h=(int)fn->return_type;
+    if(!fn->has_return_type && h==3) h=7;
+    if(h<0) h=7;
+    return h;
+}
+/* Mirror native box_ret tagging for dynamic/numeric returns. */
+static void box_like_native(Val *out, int type_hint){
+    if(!out) return;
+    if(type_hint==0){ long long iv=vtoi(out); vfree(out); *out=Vint(iv); return; }
+    if(type_hint==1){ double fv=vton(out); vfree(out); *out=Vfloat(fv); return; }
+    if(type_hint==2){ double fv=vton(out); vfree(out); out->tag=V_NUM; out->numf=1; out->f=fv; out->i=(long long)fv; if(out->s) free(out->s); out->s=Sdup(""); return; }
+    if(type_hint==5){ int bv=vtruth(out); vfree(out); *out=Vbool(bv); return; }
+    if(type_hint==3||type_hint==4||type_hint==6||type_hint==9){ char *s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); return; }
+    {
+        char *s=vtos(out); const char *p=s?s:"";
+        if(strcmp(p,"true")==0 || strcmp(p,"false")==0){ int bv=(strcmp(p,"true")==0); free(s); vfree(out); *out=Vbool(bv); return; }
+        if(interp_is_numstr_c(p)){ double fv=atof(p); free(s); vfree(out); out->tag=V_NUM; out->numf=1; out->f=fv; out->i=(long long)fv; out->s=Sdup(""); return; }
+        vfree(out); *out=Vstr(p); free(s); return;
+    }
+}
+/* Coerce only when the param carries an explicit/defaulted concrete type.
+ * Untyped params may have inferred var_type values and must not be coerced. */
+static void coerce_param_type(ASTNode*param, Val*inout){
+    if(!param||!inout) return;
+    if(param->is_variadic_rest) return;
+    if(!param->has_default) return;
+    if(param->var_type==TYPE_INT){ long long iv=vtoi(inout); vfree(inout); *inout=Vint(iv); }
+    else if(param->var_type==TYPE_FLOAT){ double fv=vton(inout); vfree(inout); *inout=Vfloat(fv); }
+    else if(param->var_type==TYPE_NUM){ double fv=vton(inout); vfree(inout); inout->tag=V_NUM; inout->numf=1; inout->f=fv; inout->i=(long long)fv; if(inout->s) free(inout->s); inout->s=Sdup(""); inout->a=NULL; inout->o=NULL; }
+    else if(param->var_type==TYPE_BOOL){ int bv=vtruth(inout); vfree(inout); *inout=Vbool(bv); }
+    else if(param->var_type==TYPE_STRING || param->var_type==TYPE_CHAR){ char *s=vtos(inout); vfree(inout); *inout=Vstr(s?s:""); free(s); }
+}
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
     if(strcmp(name,"_ltng_retbuf")==0){ return Vstr(""); }
@@ -1701,8 +1735,8 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             env_def(local,pn,arr,0,0);
             pi2=argc;
         } else {
-            if(pi2<argc){ env_def(local,pn,vcopy(&args[pi2]),0,0); pi2++; }
-            else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+            if(pi2<argc){ Val pv=vcopy(&args[pi2]); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); pi2++; }
+            else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); }
             else env_def(local,pn,Vnull(),0,0);
         }
     }
@@ -1728,6 +1762,96 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     env_free(local);
     for(int i=0;i<argc;i++) vfree(&args[i]);
     return r;
+}
+
+/* Evaluate whole-expression __ltng_call_indirect(...) call. Returns 1 if handled. */
+static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *out, ASTNode **out_fn){
+    if(out_fn) *out_fn=NULL;
+    if(!lowered || !strstr(lowered,"__ltng_call_indirect(")) return 0;
+    const char *ci = strstr(lowered,"__ltng_call_indirect(");
+    const char *pre = lowered;
+    int okpre = (ci == pre);
+    if(!okpre){
+        if(strncmp(pre,"_ltng_v_cstr(",13)==0 && ws(pre+13)==ci) okpre=1;
+        else okpre=0;
+    }
+    if(!okpre) return 0;
+    const char *p2 = ci + strlen("__ltng_call_indirect(");
+    p2 = ws(p2);
+    char callee[256]={0};
+    if(*p2=='"'){ p2++; size_t bi=0; while(*p2 && *p2!='"' && bi+1<sizeof(callee)){ if(*p2=='\\'&&p2[1]){p2++; callee[bi++]=*p2++; } else callee[bi++]=*p2++; } if(*p2=='"') p2++; callee[bi]=0; }
+    else { size_t bi=0; while(*p2 && (isalnum((unsigned char)*p2)||*p2=='_') && bi+1<sizeof(callee)) callee[bi++]=*p2++; callee[bi]=0; }
+    p2=ws(p2); if(*p2==',') p2++; p2=ws(p2);
+    if(strncmp(p2,"_ltng_v_null()",14)!=0) return 0;
+    p2+=14; p2=ws(p2);
+    if(*p2==','){ p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2); }
+    if(*p2==','){ p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2); }
+    if(*p2==','){ p2++; (void)strtol(p2,(char**)&p2,10); p2=ws(p2); }
+    Val argv2[32]; int argc2=0; int ok=1;
+    while(*p2 && *p2!=')' && argc2<32){
+        p2=ws(p2); if(*p2==','){ p2++; continue; } if(*p2==')') break;
+        int depth=0; const char *qe=p2;
+        while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ if(depth==0) break; depth--; } else if(*qe==',' && depth==0) break; qe++; }
+        char tmp[2048]; size_t n=(size_t)(qe-p2); if(n==0||n>=sizeof(tmp)){ ok=0; break; }
+        memcpy(tmp,p2,n); tmp[n]=0;
+        Val av=Vnull(); int got=0;
+        if(strstr(tmp,"_ltng_v_null()")){
+            av = try_eval_lowered_call(rt,e,tmp);
+            if(rt->flow==FL_UNSUP){ rt->flow=FL_NONE; rt->err[0]=0; vfree(&av); av=Vnull(); }
+            else got=1;
+        }
+        if(!got && strncmp(tmp,"_ltng_v_from_cstr(",18)==0){
+            const char *iq=tmp+18; iq=ws(iq);
+            if(*iq=='"'){ char buf[1024]; size_t bi=0; iq++; while(*iq&&*iq!='"'&&bi+1<sizeof(buf)){ if(*iq=='\\'&&iq[1]){iq++; char c=*iq++; if(c=='n')buf[bi++]='\n'; else if(c=='t')buf[bi++]='\t'; else buf[bi++]=c; } else buf[bi++]=*iq++; } buf[bi]=0; if(*iq=='"') iq++; iq=ws(iq); if(*iq==')'){ av=Vstr(buf); got=1; } }
+            else { const char *id0=iq; while(isalnum((unsigned char)*iq)||*iq=='_') iq++; char vn[256]={0}; size_t vl=(size_t)(iq-id0); if(vl<sizeof(vn)){ memcpy(vn,id0,vl); vn[vl]=0; } iq=ws(iq); if(*iq==')' && vn[0]){ Bind *b=env_find(e,vn); av=b?vcopy(&b->v):Vnull(); got=1; } }
+        }
+        if(!got && strncmp(tmp,"_ltng_v_int(",12)==0){ const char *iq=tmp+12; while(*iq=='('||*iq==' ') { if(strncmp(iq,"(long long)",11)==0) iq+=11; else iq++; } char *endp=NULL; long long vv=strtoll(iq,&endp,10); if(endp&&endp!=iq){ av=Vint(vv); got=1; } }
+        if(!got && (strncmp(tmp,"_ltng_v_num(",12)==0||strncmp(tmp,"_ltng_v_float(",14)==0)){ const char *iq=(tmp[9]=='n')?tmp+12:tmp+14; while(*iq=='('||*iq==' ') { if(strncmp(iq,"(double)",8)==0) iq+=8; else iq++; } char *endp=NULL; double vv=strtod(iq,&endp); if(endp&&endp!=iq){ av=Vfloat(vv); got=1; } }
+        if(!got && strncmp(tmp,"_ltng_v_string(",15)==0){ const char *iq=tmp+15; iq=ws(iq); if(*iq=='"'){ char buf[1024]; size_t bi=0; iq++; while(*iq&&*iq!='"'&&bi+1<sizeof(buf)){ if(*iq=='\\'&&iq[1]){iq++; char c=*iq++; if(c=='n')buf[bi++]='\n'; else if(c=='t')buf[bi++]='\t'; else buf[bi++]=c; } else buf[bi++]=*iq++; } buf[bi]=0; av=Vstr(buf); got=1; } else { const char *id0=iq; while(isalnum((unsigned char)*iq)||*iq=='_') iq++; char vn[256]={0}; size_t vl=(size_t)(iq-id0); if(vl<sizeof(vn)){ memcpy(vn,id0,vl); vn[vl]=0; } if(vn[0]){ Bind *b=env_find(e,vn); av=b?vcopy(&b->v):Vstr(""); got=1; } } }
+        if(!got && strncmp(tmp,"_ltng_v_bool(",13)==0){ const char *iq=tmp+13; iq=ws(iq); if(*iq=='1') {av=Vbool(1); got=1;} else if(*iq=='0'){av=Vbool(0); got=1;} }
+        if(!got && strcmp(tmp,"_ltng_v_null()")==0){ av=Vnull(); got=1; }
+        if(!got){ const char *ep=tmp; av=eval_expr_p(rt,e,&ep); ep=ws(ep); if(!(rt->flow==FL_NONE && (*ep==0||ep==tmp+n))){ vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; ok=0; break; } got=1; }
+        argv2[argc2++]=av; p2=qe;
+    }
+    if(ok){
+        const char *fname2 = callee;
+        Bind *cb = env_find(e, callee);
+        if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
+        ASTNode *fn = find_func(rt,fname2);
+        if(fn){
+            Env *local=env_new(NULL);
+            int pi=0;
+            for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
+                const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
+                int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
+                if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
+                else if(pi<argc2){ Val pv=vcopy(&argv2[pi]); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); pi++; }
+                else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); }
+                else env_def(local,pn,Vnull(),0,0);
+            }
+            if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
+                Val arr=Varr(); int fixed=0; for(ASTNode*pp=fn->params; pp; pp=pp->next){ if(pp->is_variadic_rest) break; fixed++; }
+                for(int k=fixed;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k]));
+                env_def(local, fn->variadic_name, arr, 0, 0);
+            }
+            const char *prev_func = rt->cur_func; rt->cur_func = fname2;
+            int cl=0,cc=0; lowered_line_col(lowered,&cl,&cc); int prev_depth=rt->trace_depth; trace_push(rt,fname2,(cl>0?cl:rt->cur_line),(cc>0?cc:rt->cur_col));
+            exec_list(rt,local,fn->body);
+            rt->trace_depth=prev_depth;
+            rt->cur_func = prev_func;
+            Val rv = Vnull();
+            if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+            else if(rt->flow==FL_NONE){ rv=Vnull(); }
+            else { env_free(local); for(int i=0;i<argc2;i++) vfree(&argv2[i]); if(out) *out=rv; return -1; }
+            env_free(local);
+            for(int i=0;i<argc2;i++) vfree(&argv2[i]);
+            if(out_fn) *out_fn=fn;
+            if(out) *out=rv;
+            return 1;
+        }
+    }
+    for(int i=0;i<argc2;i++) vfree(&argv2[i]);
+    return 0;
 }
 
 static Val eval_node(R*rt, Env*e, ASTNode*n){
@@ -1833,8 +1957,61 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported error stack/trace field"); free(src); return Vnull();
     }
-    /* numeric conversions: attempt evaluation; if not fully understood we fall back below */
+    /* narrow typeof_s lowering: evaluate only a whole-expression
+     * _ltng_v_typeof_s(<direct/indirect lowered call>) and map using native
+     * box-ret tag semantics for that call's return hint. */
     if(lowered && strstr(lowered,"_ltng_v_typeof_s(")){
+        const char *ts = strstr(lowered,"_ltng_v_typeof_s(");
+        const char *pre = ws(lowered);
+        int wrapped = (strncmp(pre,"_ltng_v_cstr(",13)==0 && ws(pre+13)==ts);
+        if(pre==ts || wrapped){
+            const char *inner = ts + strlen("_ltng_v_typeof_s(");
+            int depth=1; const char *qe=inner;
+            while(*qe && depth>0){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0) break; } qe++; }
+            if(*qe==')'){
+                const char *after = ws(qe+1);
+                if(wrapped){ if(*after==')') after=ws(after+1); }
+                if(*after==0){
+                    size_t ilen=(size_t)(qe-inner);
+                    if(ilen>0 && ilen<8192){
+                        char *arg=(char*)malloc(ilen+1);
+                        if(arg){
+                            memcpy(arg,inner,ilen); arg[ilen]=0;
+                            if(is_direct_lowered_call(arg) && !strstr(arg,"({")){
+                                const char *fnstart=ws(arg);
+                                const char *fnend=fnstart; while(isalnum((unsigned char)*fnend)||*fnend=='_') fnend++;
+                                char fname[128]={0}; size_t fnl=(size_t)(fnend-fnstart); if(fnl>=sizeof(fname)) fnl=0; if(fnl){ memcpy(fname,fnstart,fnl); fname[fnl]=0; }
+                                ASTNode *fn=find_func(rt,fname);
+                                if(fn){
+                                    Val rv = try_eval_lowered_call(rt,e,arg);
+                                    if(rt->flow==FL_NONE){
+                                        box_like_native(&rv, fn_return_hint(fn));
+                                        const char *t="null";
+                                        switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                        vfree(&rv); free(arg); free(src); return Vstr(t);
+                                    }
+                                    vfree(&rv); free(arg); free(src); return Vnull();
+                                }
+                            }
+                            if(strncmp(ws(arg),"__ltng_call_indirect(",21)==0){
+                                Val rv=Vnull(); ASTNode *cfn=NULL;
+                                int irc = try_eval_indirect_call_expr(rt,e,arg,&rv,&cfn);
+                                if(irc==1){
+                                    box_like_native(&rv, fn_return_hint(cfn));
+                                    const char *t="null";
+                                    switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                    vfree(&rv); free(arg); free(src); return Vstr(t);
+                                }
+                                vfree(&rv); free(arg); free(src);
+                                if(irc<0) return Vnull();
+                                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported typeof_s lowering"); return Vnull();
+                            }
+                            free(arg);
+                        }
+                    }
+                }
+            }
+        }
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported typeof_s lowering"); free(src); return Vnull();
     }
     /* lowered tochar pattern: (_ltng_is_num_str(X)?((char[]){(char)atoll(X),0}):((char[]){(X)[0]? (X)[0]:0,0})) */
@@ -2288,6 +2465,11 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                             else vv=Vstr(fv);
                         }
                         obj_set(&obj, sc->fields[i].name, vv);
+                        /* also bind flattened name for lowered field access (rec__field) */
+                        {
+                            char fnm[512]; snprintf(fnm,sizeof(fnm),"%s__%s", n->name, sc->fields[i].name);
+                            env_def(e, fnm, vcopy(&vv), 0, 0);
+                        }
                     }
                 }
                 env_def(e, n->name, obj, 0, 0);
