@@ -166,7 +166,7 @@ static char *vtos(const Val*v){
     switch(v->tag){
         case V_INT:snprintf(b,sizeof(b),"%lld",v->i);return Sdup(b);
         case V_FLOAT:snprintf(b,sizeof(b),"%.15g",v->f);return Sdup(b);
-        case V_NUM: if(!v->numf){snprintf(b,sizeof(b),"%lld",v->i);return Sdup(b);} snprintf(b,sizeof(b),"%.15g",v->f);return Sdup(b);
+        case V_NUM: if(!v->numf){snprintf(b,sizeof(b),"%lld",v->i);return Sdup(b);} snprintf(b,sizeof(b),"%g",v->f);return Sdup(b);
         case V_BOOL:return Sdup(v->i?"true":"false");
         case V_STR:return Sdup(v->s?v->s:"");
         case V_NULL:return Sdup("null");
@@ -720,8 +720,9 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             p=ws(*pp)+1; p=ws(p); if(*p==')') p++; *pp=p; free(id); return Vnull();
         }
         if((strcmp(id,"atof")==0||strcmp(id,"atoll")==0||strcmp(id,"atoi")==0) && ws(*pp)[0]=='('){
-            p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id);
-            return inner;
+            p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p;
+            if(strcmp(id,"atof")==0){ double dv=vton(&inner); vfree(&inner); free(id); return Vfloat(dv); }
+            long long iv=vtoi(&inner); vfree(&inner); free(id); return Vint(iv);
         }
         /* handle cast-like (long long) already done; handle _ltng_ds_new("...") */
         if(strcmp(id,"_ltng_ds_new")==0 && ws(*pp)[0]=='('){
@@ -750,6 +751,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             int depth=1; while(*p && depth>0){ if(*p=='(') depth++; else if(*p==')'){ depth--; if(depth==0) break; } p++; }
             if(*p==')') p++;
             *pp=p; free(id);
+            if(strncmp(aname,"__fi_",5)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in temp array pack"); return Vnull(); }
             Bind *b=env_find(e,aname);
             if(b && b->v.tag==V_ARR) return vcopy(&b->v);
             return Vnull();
@@ -990,12 +992,12 @@ static Val parse_cmp(R*rt,Env*e,const char**pp){
         int res=0;
         if(l.tag==V_STR||r.tag==V_STR){ char*ls=vtos(&l),*rs=vtos(&r); int c=strcmp(ls,rs); free(ls); free(rs); if(op==1)res=c==0; else if(op==2)res=c!=0; else if(op==3)res=c<0; else if(op==4)res=c>0; else if(op==5)res=c<=0; else res=c>=0; }
         else { double a=vton(&l),b=vton(&r); if(op==1)res=a==b; else if(op==2)res=a!=b; else if(op==3)res=a<b; else if(op==4)res=a>b; else if(op==5)res=a<=b; else res=a>=b; }
-        vfree(&l); vfree(&r); l=Vbool(res);
+        vfree(&l); vfree(&r); l=Vint(res?1:0);
     }
 }
 static Val parse_logic(R*rt,Env*e,const char**pp){
     Val l=parse_cmp(rt,e,pp);
-    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool(res); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool(res); continue; } *pp=p; return l; }
+    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vint(res?1:0); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vint(res?1:0); continue; } *pp=p; return l; }
 }
 static Val parse_ternary(R*rt,Env*e,const char**pp){
     Val cond=parse_logic(rt,e,pp);
@@ -1897,7 +1899,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 int eq = (strcmp(s1?s1:"", s2?s2:"")==0);
                                 free(s1); free(s2);
                                 int result = (want_eq==1) ? (eq == (eqv==0)) : (eq != (eqv==0));
-                                free(src); return Vbool(result);
+                                free(src); return Vint(result?1:0);
                             }
                         }
                     }
@@ -2074,12 +2076,14 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             }
         }
         /* _ltng_ah_pack(name__ah->d, name__ah->len, name__ah->cap) */
-        if(lowered && strstr(lowered, "_ltng_ah_pack(")){
+        if(lowered && strstr(lowered, "_ltng_ah_pack(") && !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_")){
             const char *ap = strstr(lowered, "_ltng_ah_pack(") + strlen("_ltng_ah_pack(");
             ap=ws(ap);
             const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
             char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
             char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+            /* for-in temp arrays may depend on copy/slice mutations not executed by interpreter */
+            if(strncmp(aname,"__fi_",5)==0){ free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in temp array pack"); return Vnull(); }
             Bind *b=env_find(e,aname);
             if(b && b->v.tag==V_ARR){ free(src); return vcopy(&b->v); }
         }
@@ -2457,6 +2461,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(n->var_type==TYPE_STRING && v.tag!=V_STR){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
             else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
+            else if(n->var_type==TYPE_NUM && n->is_expr){ double dv=vton(&v); vfree(&v); Val nv; memset(&nv,0,sizeof(nv)); nv.tag=V_NUM; nv.numf=1; nv.f=dv; nv.s=Sdup(""); v=nv; }
             else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
             env_def(e, n->name, v, 0, 0);
             break;
@@ -2620,7 +2625,20 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 int handled = 0;
                 for(ASTNode *cp=n->params; cp && !handled; cp=cp->next){
                     const char *ct = cp->catch_type ? cp->catch_type : "";
-                    if(ct[0] && !exc_is_subtype(typ, ct)) continue;
+                    if(ct[0]){
+                        int matched = 0;
+                        const char *p0 = ct;
+                        while(*p0 && !matched){
+                            const char *bar = strchr(p0, '|');
+                            size_t tl = bar ? (size_t)(bar-p0) : strlen(p0);
+                            char tbuf[128]; if(tl>=sizeof(tbuf)) tl=sizeof(tbuf)-1;
+                            memcpy(tbuf,p0,tl); tbuf[tl]=0;
+                            if(tbuf[0] && exc_is_subtype(typ, tbuf)) matched = 1;
+                            if(!bar) break;
+                            p0 = bar+1;
+                        }
+                        if(!matched) continue;
+                    }
                     /* catch matches */
                     rt->flow=FL_NONE; rt->err[0]=0;
                     /* keep active caught exception for bare rethrow */
@@ -2748,6 +2766,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(n->for_var && n->for_start && n->for_step_op=='E'){
                 /* for (x in arr) - only simple ident source */
                 if(strchr(n->for_start,'.') || strchr(n->for_start,'(') || strchr(n->for_start,' ')) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"complex for-in"); break; }
+                if(strncmp(n->for_start,"__fi_",5)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in temp source"); break; }
                 Bind *ab=env_find(e,n->for_start);
                 if(!ab || ab->v.tag!=V_ARR || !ab->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in on non-array"); break; }
                 for(int i=0;i<ab->v.a->n && rt->flow==FL_NONE;i++){
