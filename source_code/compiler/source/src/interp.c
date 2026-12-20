@@ -2441,6 +2441,9 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     char *tmp=Sdup(p);
                     char *save=NULL;
                     char *tok=strtok_r(tmp,"|",&save);
+                    int __elem_idx = 0;
+                    /* source for disambiguating bare ident tokens: quoted => string literal, unquoted => var ref */
+                    char *__arr_src = node_src_expr(rt,n);
                     while(tok){
                         if(v.a){
                             if(v.a->n>=v.a->cap){ int nc=v.a->cap?v.a->cap*2:8; Val*nv=(Val*)realloc(v.a->v,nc*sizeof(Val)); if(nv){v.a->v=nv; v.a->cap=nc;} }
@@ -2458,28 +2461,55 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                                     int bare_ident=(*t=='_'||isalpha((unsigned char)*t));
                                     if(bare_ident){ for(const char *qq=t; *qq; qq++){ if(!(isalnum((unsigned char)*qq)||*qq=='_')){ bare_ident=0; break; } } }
                                     if(bare_ident && strcmp(t,"true")!=0 && strcmp(t,"false")!=0 && strcmp(t,"null")!=0){
-                                        /* Prefer variable value when identifier resolves in scope; otherwise keep as string literal. */
-                                        const char *ep=t; Val ev=eval_expr_p(rt,e,&ep); ep=ws(ep);
-                                        Bind *vb = env_find(e,t);
-                                        if(vb && rt->flow==FL_NONE && *ep==0){
-                                            v.a->v[v.a->n++]=ev;
+                                        /* Disambiguate using original source: quoted element => string literal; unquoted ident => var ref. */
+                                        int src_says_ident = 0;
+                                        if(__arr_src){
+                                            const char *as = strchr(__arr_src,'[');
+                                            if(as){
+                                                as++;
+                                                int ei=0;
+                                                while(*as && ei < __elem_idx){
+                                                    while(*as==' '||*as=='\t' || *as=='\n' || *as=='\r') as++;
+                                                    if(*as=='"' || *as==39){ char qc=*as++; while(*as && *as!=qc){ if(*as=='\\'&&as[1]) as++; as++; } if(*as==qc) as++; }
+                                                    else if(*as=='['){ int d=1; as++; while(*as&&d>0){ if(*as=='[') d++; else if(*as==']') d--; if(d>0) as++; } if(*as==']') as++; }
+                                                    else if(*as=='('){ int d=1; as++; while(*as&&d>0){ if(*as=='(') d++; else if(*as==')') d--; if(d>0) as++; } if(*as==')') as++; }
+                                                    else { while(*as && *as!=',' && *as!=']') as++; }
+                                                    while(*as==' '||*as=='\t' || *as=='\n' || *as=='\r') as++;
+                                                    if(*as==','){ as++; ei++; } else break;
+                                                }
+                                                while(*as==' '||*as=='\t' || *as=='\n' || *as=='\r') as++;
+                                                if(ei == __elem_idx){
+                                                    if(*as=='_'||isalpha((unsigned char)*as)){
+                                                        const char *is2=as; while(isalnum((unsigned char)*is2)||*is2=='_') is2++;
+                                                        size_t iln=(size_t)(is2-as);
+                                                        if(iln==strlen(t) && strncmp(as,t,iln)==0) src_says_ident = 1;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if(src_says_ident){
+                                            const char *ep=t; Val ev=eval_expr_p(rt,e,&ep); ep=ws(ep);
+                                            Bind *vb = env_find(e,t);
+                                            if(vb && rt->flow==FL_NONE && *ep==0){ v.a->v[v.a->n++]=ev; }
+                                            else { vfree(&ev); rt->flow=FL_NONE; rt->err[0]=0; v.a->v[v.a->n++]=Vstr(t); }
                                         } else {
-                                            vfree(&ev); rt->flow=FL_NONE; rt->err[0]=0;
                                             v.a->v[v.a->n++]=Vstr(t);
                                         }
                                     } else {
                                         const char *ep=t; Val ev=eval_expr_p(rt,e,&ep);
                                         ep=ws(ep);
                                         if(rt->flow==FL_NONE && *ep==0){ v.a->v[v.a->n++]=ev; }
-                                        else if(rt->flow==FL_ERR){ vfree(&ev); vfree(&v); free(tmp); return; }
-                                        else { vfree(&ev); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array literal element"); vfree(&v); free(tmp); return; }
+                                        else if(rt->flow==FL_ERR){ vfree(&ev); vfree(&v); free(tmp); if(__arr_src) free(__arr_src); return; }
+                                        else { vfree(&ev); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array literal element"); vfree(&v); free(tmp); if(__arr_src) free(__arr_src); return; }
                                     }
                                 }
                             }
                         }
                         tok=strtok_r(NULL,"|",&save);
+                        __elem_idx++;
                     }
                     free(tmp);
+                    if(__arr_src) free(__arr_src);
                 }
                 env_def(e, n->name, v, 0, 0);
                 break;
