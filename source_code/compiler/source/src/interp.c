@@ -617,6 +617,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     /* strip __ah->d */
                     char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
                     Bind *b=env_find(e,aname);
+                    if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
                     if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
                         long long n=b->v.a->n;
                         long long i0 = idx>0 ? idx-1 : n+idx;
@@ -1547,6 +1548,25 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 vfree(&bv); CLEAR_PARSE_FAIL(rt,args,argc);
             }
         }
+        /* array passed as _ltng_v_from_cstr(_ltng_ah_pack(name__ah->d,...)) */
+        if((strncmp(p2,"_ltng_v_from_cstr(",18)==0 || strncmp(p2,"_ltng_v_cstr(",13)==0 || strncmp(p2,"_ltng_v_from_cstr_dyn(",22)==0) && strstr(p2,"_ltng_ah_pack(")){
+            const char *ap = strstr(p2,"_ltng_ah_pack(");
+            if(ap){
+                const char *ap2 = ap + strlen("_ltng_ah_pack(");
+                ap2=ws(ap2);
+                const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
+                char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
+                char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+                /* find end of the outer wrapper */
+                int depth=0; const char *qe=p2;
+                while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+                if(qe>p2){
+                    Bind *b=env_find(e,aname);
+                    if(b && b->v.tag==V_ARR){ args[argc++]=vcopy(&b->v); p2=qe; continue; }
+                    if(b && b->v.tag==V_STR){ args[argc++]=vcopy(&b->v); p2=qe; continue; }
+                }
+            }
+        }
         if(strncmp(p2,"_ltng_v_string(",15)==0){
             const char *inner=p2+15; inner=ws(inner);
             if(*inner=='"'){
@@ -1766,9 +1786,17 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
             if(rt->flow==FL_UNSUP){ rt->flow=FL_NONE; rt->err[0]=0; vfree(&av); av=Vnull(); }
             else got=1;
         }
-        if(!got && strncmp(tmp,"_ltng_v_from_cstr(",18)==0){
-            const char *iq=tmp+18; iq=ws(iq);
-            if(*iq=='"'){ char buf[1024]; size_t bi=0; iq++; while(*iq&&*iq!='"'&&bi+1<sizeof(buf)){ if(*iq=='\\'&&iq[1]){iq++; char c=*iq++; if(c=='n')buf[bi++]='\n'; else if(c=='t')buf[bi++]='\t'; else buf[bi++]=c; } else buf[bi++]=*iq++; } buf[bi]=0; if(*iq=='"') iq++; iq=ws(iq); if(*iq==')'){ av=Vstr(buf); got=1; } }
+        if(!got && (strncmp(tmp,"_ltng_v_from_cstr(",18)==0 || strncmp(tmp,"_ltng_v_cstr(",13)==0 || strncmp(tmp,"_ltng_v_from_cstr_dyn(",22)==0)){
+            const char *iq = tmp + (strncmp(tmp,"_ltng_v_from_cstr_dyn(",22)==0 ? 22 : (strncmp(tmp,"_ltng_v_from_cstr(",18)==0 ? 18 : 13));
+            iq=ws(iq);
+            if(strncmp(iq,"_ltng_ah_pack(",14)==0){
+                const char *ap2=iq+14; ap2=ws(ap2);
+                const char *id0=ap2; while(isalnum((unsigned char)*ap2)||*ap2=='_') ap2++;
+                char aname[256]={0}; size_t an=(size_t)(ap2-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
+                char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+                Bind *b=env_find(e,aname);
+                if(b && (b->v.tag==V_ARR || b->v.tag==V_STR)){ av=vcopy(&b->v); got=1; }
+            } else if(*iq=='"'){ char buf[1024]; size_t bi=0; iq++; while(*iq&&*iq!='"'&&bi+1<sizeof(buf)){ if(*iq=='\\'&&iq[1]){iq++; char c=*iq++; if(c=='n')buf[bi++]='\n'; else if(c=='t')buf[bi++]='\t'; else buf[bi++]=c; } else buf[bi++]=*iq++; } buf[bi]=0; if(*iq=='"') iq++; iq=ws(iq); if(*iq==')'){ av=Vstr(buf); got=1; } }
             else { const char *id0=iq; while(isalnum((unsigned char)*iq)||*iq=='_') iq++; char vn[256]={0}; size_t vl=(size_t)(iq-id0); if(vl<sizeof(vn)){ memcpy(vn,id0,vl); vn[vl]=0; } iq=ws(iq); if(*iq==')' && vn[0]){ Bind *b=env_find(e,vn); av=b?vcopy(&b->v):Vnull(); got=1; } }
         }
         if(!got && strncmp(tmp,"_ltng_v_int(",12)==0){ const char *iq=tmp+12; while(*iq=='('||*iq==' ') { if(strncmp(iq,"(long long)",11)==0) iq+=11; else iq++; } char *endp=NULL; long long vv=strtoll(iq,&endp,10); if(endp&&endp!=iq){ av=Vint(vv); got=1; } }
@@ -1828,6 +1856,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     }
     if(n->type == NODE_ARRAY_ACCESS){
         Bind *b=env_find(e,n->name);
+        if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
         if(b && b->v.tag==V_ARR && b->v.a){
             long long idx=0;
             if(n->array_index && n->array_index[0]){ const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); idx=vtoi(&iv); vfree(&iv); }
