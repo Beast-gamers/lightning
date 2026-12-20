@@ -85,6 +85,14 @@ static int interp_is_num_str(const char *s){
     for(;*p;p++){ if(isdigit((unsigned char)*p)) had=1; else if(*p=='.'&&!dot) dot=1; else return 0; }
     return had;
 }
+/* Match _ltng_is_numstr in generated C: full-string strtod with trailing space. */
+static int interp_is_numstr_c(const char *s){
+    if(!s||!*s) return 0;
+    char *end=NULL; strtod(s,&end);
+    if(end==s) return 0;
+    while(*end && isspace((unsigned char)*end)) end++;
+    return *end==0;
+}
 static double vton(const Val*v){ if(!v) return 0; switch(v->tag){case V_INT:return (double)v->i;case V_FLOAT:return v->f;case V_NUM:return v->numf?v->f:(double)v->i;case V_BOOL:return v->i?1.0:0.0;case V_STR:return v->s?atof(v->s):0.0;default:return 0;} }
 static long long vtoi(const Val*v){ if(!v) return 0; if(v->tag==V_INT) return v->i; if(v->tag==V_NUM && !v->numf) return v->i; return (long long)vton(v); }
 static int vtruth(const Val*v){ if(!v) return 0; switch(v->tag){case V_BOOL:case V_INT:return v->i!=0;case V_FLOAT:return v->f!=0.0;case V_NUM:return v->numf?(v->f!=0.0):(v->i!=0);case V_STR:return v->s && v->s[0] && strcmp(v->s,"0")!=0 && strcmp(v->s,"false")!=0;case V_NULL:return 0;default:return 1;} }
@@ -325,6 +333,42 @@ static int eval_i0_from_body(R*rt, Env*e, const char *body, long long *out){
     return 1;
 }
 
+/* Statement-expression bodies include their closing '}'. Match an exact
+ * trailing statement before that brace. */
+static int stmt_tail_is(const char *s,const char *stmt){
+    size_t n;
+    if(!s||!stmt) return 0;
+    n=strlen(stmt);
+    if(strncmp(s,stmt,n)!=0) return 0;
+    s=ws(s+n);
+    if(*s=='}') s=ws(s+1);
+    if(*s==')') s=ws(s+1);
+    return *s==0;
+}
+
+/* Element assignment of a literal with a known container element type lowers
+ * to a temporary RHS followed by an explicit atoll/atof coercion. Evaluate
+ * only that exact two-statement form. */
+static int eval_typed_rhs_stmt_expr(R*rt, Env*e, const char *body, Val *out){
+    const char *marker="const char *__ltng_rhs = ";
+    const char *p=body?strstr(body,marker):NULL;
+    if(!p) return 0;
+    p=ws(p+strlen(marker));
+    if(!*p) return 0;
+    const char *ep=p; Val v=eval_expr_p(rt,e,&ep);
+    if(rt->flow==FL_ERR){ vfree(&v); return -1; }
+    if(rt->flow!=FL_NONE || ep==p){ vfree(&v); return 0; }
+    ep=ws(ep); if(*ep!=';'){ vfree(&v); return 0; }
+    ep=ws(ep+1);
+    if(stmt_tail_is(ep,"atoll(__ltng_rhs ? __ltng_rhs : \"\");")){
+        long long iv=vtoi(&v); vfree(&v); *out=Vint(iv); return 1;
+    }
+    if(stmt_tail_is(ep,"atof(__ltng_rhs ? __ltng_rhs : \"\");")){
+        double dv=vton(&v); vfree(&v); *out=Vfloat(dv); return 1;
+    }
+    vfree(&v); return 0;
+}
+
 /* A read-only array-get stmt-expr may contain only the get helper itself and
  * the explicit index-zero error throw. Any other runtime helper (writeback,
  * ds/obj/ah ops, indirect calls) is unsafe to interpret as a plain read. */
@@ -536,6 +580,11 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         else snprintf(outb,sizeof(outb),"%g", vton(&av));
                         vfree(&av); free(body); return Vstr(outb);
                     }
+                }
+                {
+                    Val cv=Vnull(); int cr=eval_typed_rhs_stmt_expr(rt,e,body,&cv);
+                    if(cr>0){ free(body); return cv; }
+                    if(cr<0){ free(body); return Vnull(); } /* preserve catchable error */
                 }
                 /* _ltng_arr_get(...) pattern: only pure, single-get reads are
                  * safe to evaluate here. The lowered __idx temporary is not
@@ -1150,6 +1199,15 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     /* builtin runtime helpers (from lowered C) */
     if(strcmp(name,"_ltng_ds_new")==0){ return Vstr(argc>0?vtos(&argv[0]):""); }
     if(strcmp(name,"_ltng_add_sn")==0){ char *a=argc>0?vtos(&argv[0]):Sdup(""); char *b=argc>1?vtos(&argv[1]):Sdup(""); char *r=(interp_is_num_str(a)&&interp_is_num_str(b))?_ltng_cfmt("%g",atof(a)+atof(b)):_ltng_cfmt("%s%s",a,b); Val v=Vstr(r?r:""); free(a); free(b); free(r); return v; }
+    if(strcmp(name,"_ltng_typeof_dynamic")==0){
+        if(argc<1) return Vstr("null");
+        char *s=vtos(&argv[0]);
+        const char *t;
+        if(strcmp(s,"true")==0 || strcmp(s,"false")==0) t="bool";
+        else if(interp_is_numstr_c(s)) t="num";
+        else t="string";
+        free(s); return Vstr(t);
+    }
     if(strcmp(name,"_ltng_concat_dyn")==0){
         /* (count, s1, s2, ...) */
         size_t total=1; for(int i=1;i<argc;i++){ char *t=vtos(&argv[i]); total+=strlen(t); free(t); }
@@ -2594,9 +2652,25 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE){ vfree(&v); break; }
             long long idx=0;
             if(n->array_index && n->array_index[0]){
-                const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); vfree(&v); break; } idx=vtoi(&iv); vfree(&iv);
+                /* Lowered assignment indices use __i0 for the source index and
+                 * return the normalized 0-based __idx. Recover the source index
+                 * here; ordinary source indices still use the normal parser. */
+                if(strstr(n->array_index,"__i0 = (int)(") && !strstr(n->array_index,"_ltng_arr_get(")){
+                    int ir=eval_i0_from_body(rt,e,n->array_index,&idx);
+                    if(ir<0){ vfree(&v); break; }
+                    if(!ir){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array assignment index"); break; }
+                } else {
+                    const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); vfree(&v); break; } idx=vtoi(&iv); vfree(&iv);
+                }
             }
             if(idx==0){ vfree(&v); rt->flow=FL_UNSUP; break; }
+            /* Lowered setters ignore out-of-range writes; don't emulate them by
+             * growing the array. */
+            if(n->array_index && strstr(n->array_index,"__i0 = (int)(")){
+                long long n0=b->v.a->n;
+                long long i0=idx>0?idx-1:n0+idx;
+                if(i0<0 || i0>=n0){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported out-of-range array assignment"); break; }
+            }
             long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
             if(i0<0){ vfree(&v); break; }
             while(i0>=b->v.a->n){ if(b->v.a->n>=b->v.a->cap){ int nc=b->v.a->cap?b->v.a->cap*2:8; Val*nv=(Val*)realloc(b->v.a->v,nc*sizeof(Val)); if(!nv){vfree(&v); rt->flow=FL_ERR; break;} b->v.a->v=nv; b->v.a->cap=nc; } b->v.a->v[b->v.a->n++]=Vnull(); }
