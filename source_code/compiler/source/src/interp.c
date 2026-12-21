@@ -336,10 +336,129 @@ static int stmt_expr_span(const char *expr,const char **endp){
  * expression raised a catchable runtime error. Reject lowered helper bodies,
  * nested stmt-exprs and partial parses: those must stay on the fallback path
  * instead of risking a wrong native value. */
+/* Coerce a value being stored into a homogeneous numeric array to match the
+ * array's existing element type (native arrays preserve homogeneous dtype). */
+static void coerce_arr_elem_store(Val *arr, Val *v){
+    if(!arr || arr->tag!=V_ARR || !arr->a || arr->a->n<=0 || !v) return;
+    int all_int=1, all_float=1, all_bool=1;
+    for(int i=0;i<arr->a->n;i++){
+        VTag t=arr->a->v[i].tag;
+        if(t!=V_INT) all_int=0;
+        if(t!=V_FLOAT) all_float=0;
+        if(t!=V_BOOL) all_bool=0;
+    }
+    if(all_int){
+        if(v->tag==V_INT) return;
+        if(v->tag==V_FLOAT){ long long n=(long long)v->f; vfree(v); *v=Vint(n); return; }
+        if(v->tag==V_STR){ long long n=atoll(v->s?v->s:"0"); vfree(v); *v=Vint(n); return; }
+        if(v->tag==V_BOOL){ long long n=v->i?1:0; vfree(v); *v=Vint(n); return; }
+    } else if(all_float){
+        if(v->tag==V_FLOAT) return;
+        if(v->tag==V_INT){ double d=(double)v->i; vfree(v); *v=Vfloat(d); return; }
+        if(v->tag==V_STR){ double d=atof(v->s?v->s:"0"); vfree(v); *v=Vfloat(d); return; }
+    } else if(all_bool){
+        if(v->tag==V_BOOL) return;
+        if(v->tag==V_INT || v->tag==V_FLOAT || v->tag==V_STR){ int b=vtruth(v); vfree(v); *v=Vbool(b); return; }
+    }
+}
+
+/* Evaluate a multi-dimensional flattened arr_get stmt-expr body.
+ * Nested arrays are stored flat in the interpreter (same as codegen flattening),
+ * so we compute the 0-based flat index and index into the flat V_ARR.
+ * Returns 1 and sets *outv on success, 0 if not handled, -1 on runtime error. */
+static int eval_multidim_arr_get(R*rt, Env*e, const char *body, Val *outv){
+    if(!body) return 0;
+    if(!strstr(body,"__i1")) return 0; /* only multi-dim */
+    long long idxs[8]; long long dims[8]; int nd=0;
+    for(int k=0;k<8;k++){
+        char key[24]; snprintf(key,sizeof(key),"__i%d = (int)(", k);
+        const char *m=strstr(body,key);
+        if(!m){ if(k==0) return 0; break; }
+        /* eval source index */
+        const char *q=ws(m+strlen(key));
+        int depth=1; const char *end=q;
+        while(*end){ if(*end=='(') depth++; else if(*end==')'){ depth--; if(depth==0) break; } else if(*end==';'||*end=='{'||*end=='}') return 0; end++; }
+        if(depth!=0||end==q) return 0;
+        char tmp[1024]; size_t n=(size_t)(end-q); if(n==0||n>=sizeof(tmp)) return 0;
+        memcpy(tmp,q,n); tmp[n]=0;
+        if(strstr(tmp,"_ltng_")||strstr(tmp,"({")||strchr(tmp,';')) return 0;
+        const char *ep=tmp; Val v=eval_expr_p(rt,e,&ep); ep=ws(ep);
+        if(rt->flow==FL_ERR){ vfree(&v); return -1; }
+        if(rt->flow!=FL_NONE || *ep!=0){ vfree(&v); rt->flow=FL_NONE; rt->err[0]=0; return 0; }
+        idxs[k]=vtoi(&v); vfree(&v);
+        /* find dim: "__iK = __iK > 0 ? __iK - 1 : __iK + (DIM);" */
+        char pat[96]; snprintf(pat,sizeof(pat),"__i%d > 0 ? __i%d - 1 : __i%d + (", k, k, k);
+        const char *dm=strstr(body,pat);
+        long long dim=0;
+        if(dm){
+            const char *dp=dm+strlen(pat);
+            char dtmp[256]; size_t dn=0; int dd=1;
+            while(*dp && dd>0 && dn+1<sizeof(dtmp)){
+                if(*dp=='(') dd++;
+                else if(*dp==')'){ dd--; if(dd==0) break; }
+                dtmp[dn++]=*dp++;
+            }
+            dtmp[dn]=0;
+            if(dd!=0) return 0;
+            char *endp=NULL; dim=strtoll(dtmp,&endp,10);
+            if(!(endp && *ws(endp)==0)){
+                const char *dep=dtmp; Val dv=eval_expr_p(rt,e,&dep); dep=ws(dep);
+                if(rt->flow!=FL_NONE || *dep!=0){ vfree(&dv); rt->flow=FL_NONE; rt->err[0]=0; return 0; }
+                dim=vtoi(&dv); vfree(&dv);
+            }
+        } else {
+            return 0;
+        }
+        if(dim<=0) return 0;
+        if(idxs[k]==0){
+            rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0);
+            return -1;
+        }
+        long long norm = idxs[k]>0 ? idxs[k]-1 : idxs[k]+dim;
+        idxs[k]=norm;
+        dims[k]=dim;
+        nd++;
+    }
+    if(nd<2) return 0;
+
+    /* compute flat 0-based index */
+    long long flat = idxs[0];
+    for(int k=1;k<nd;k++) flat = flat * dims[k] + idxs[k];
+
+    /* find array name from _ltng_arr_get(name__ah->d, ...) */
+    const char *ag=strstr(body,"_ltng_arr_get(");
+    if(!ag) return 0;
+    const char *ap=ag+strlen("_ltng_arr_get(");
+    ap=ws(ap);
+    const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
+    char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]='\0';
+    char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+    Bind *b=env_find(e,aname);
+    if(!b) return 0;
+    if(b->v.tag==V_STR) varr_ensure_pipe(&b->v);
+    if(b->v.tag!=V_ARR || !b->v.a) return 0;
+
+    if(flat<0 || flat>=b->v.a->n){
+        if(strstr(body,"atof(")) { *outv=Vfloat(0.0); return 1; }
+        if(strstr(body,"atoll(")) { *outv=Vint(0); return 1; }
+        *outv=Vstr(""); return 1;
+    }
+    *outv = vcopy(&b->v.a->v[flat]);
+    return 1;
+}
+
 static int eval_i0_from_body(R*rt, Env*e, const char *body, long long *out){
-    const char *marker=body?strstr(body,"__i0 = (int)("):NULL;
+    if(!body) return 0;
+    /* Multi-dimensional flattened accesses compute a combined __idx; a single
+     * __i0 extraction would be wrong. */
+    if(strstr(body,"__i1") || strstr(body,"__i2") || strstr(body,"__i3") ||
+       strstr(body,"__idx = __i0 *") || strstr(body,"__idx = __idx *"))
+        return 0;
+    const char *marker=strstr(body,"__i0 = (int)(");
+    const char *pfx="__i0 = (int)(";
+    if(!marker){ marker=strstr(body,"__ci0 = (int)("); pfx="__ci0 = (int)("; }
     if(!marker) return 0;
-    const char *q=ws(marker+strlen("__i0 = (int)("));
+    const char *q=ws(marker+strlen(pfx));
     if(!q || !*q) return 0;
     int depth=1; const char *end=q;
     while(*end){
@@ -406,6 +525,8 @@ static int pure_arr_get_body(const char *body){
     if(!body || count_substr(body,"_ltng_arr_get(")!=1) return 0;
     const char *scan=body;
     while((scan=strstr(scan,"_ltng_"))!=NULL){
+        /* Skip identifier names like __ltng_cur (underscore-prefixed temp). */
+        if(scan > body && scan[-1]=='_'){ scan += 6; continue; }
         if(strncmp(scan,"_ltng_arr_get(",14)==0){ scan+=14; continue; }
         if(strncmp(scan,"_ltng_throw_value(",18)==0){ scan+=18; continue; }
         return 0;
@@ -630,6 +751,9 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     int ir=eval_i0_from_body(rt,e,body,&idx);
                     if(ir<0){ free(body); return Vnull(); } /* preserve catchable error */
                     if(!ir){
+                        Val mv=Vnull(); int mr=eval_multidim_arr_get(rt,e,body,&mv);
+                        if(mr==-1){ free(body); return Vnull(); }
+                        if(mr==1){ free(body); return mv; }
                         free(body); rt->flow=FL_UNSUP;
                         snprintf(rt->err,sizeof(rt->err),"unsupported array index");
                         return Vnull();
@@ -653,6 +777,15 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         long long n=b->v.a->n;
                         long long i0 = idx>0 ? idx-1 : n+idx;
                         if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(body); return rv; }
+                        /* out of bounds: native arr_get returns ""/0 depending on context */
+                        if(strstr(body,"atoll(") || strstr(body,"atof(")){
+                            int isf = (strstr(body,"atof(")!=NULL);
+                            free(body); return isf?Vfloat(0.0):Vint(0);
+                        }
+                        free(body); return Vstr("");
+                    }
+                    if(idx==0 && b && b->v.tag==V_ARR){
+                        free(body); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull();
                     }
                     free(body); rt->flow=FL_UNSUP;
                     snprintf(rt->err,sizeof(rt->err),"unsupported array index");
@@ -772,6 +905,58 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         if(strcmp(id,"_ltng_v_bool")==0 && ws(*pp)[0]=='('){
             p=ws(*pp)+1; Val inner=eval_expr_p(rt,e,&p); p=ws(p); if(*p==')') p++; *pp=p; free(id); return Vbool(vtruth(&inner));
         }
+        if(strcmp(id,"_ltng_arr_get")==0 && ws(*pp)[0]=='('){
+            /* _ltng_arr_get(name__ah->d, name__ah->len, idx) */
+            const char *callp = ws(*pp)+1;
+            const char *p1 = ws(callp);
+            const char *id0p=p1; while(isalnum((unsigned char)*p1)||*p1=='_') p1++;
+            char aname[256]={0}; size_t anm=(size_t)(p1-id0p); if(anm<sizeof(aname)){ memcpy(aname,id0p,anm); aname[anm]=0; }
+            char *sfx2=strstr(aname,"__ah"); if(sfx2) *sfx2=0;
+            /* find 3rd arg */
+            int depth2=1, argn2=1; const char *cur2=ws(callp); const char *arg3=NULL;
+            while(*cur2 && depth2>0){
+                if(*cur2=='('){ depth2++; cur2++; continue; }
+                if(*cur2==')'){ depth2--; if(depth2==0) break; cur2++; continue; }
+                if(*cur2==',' && depth2==1){ argn2++; cur2=ws(cur2+1); if(argn2==3){ arg3=cur2; } continue; }
+                if(*cur2=='"'){ cur2++; while(*cur2 && *cur2!='"'){ if(*cur2=='\\'&&cur2[1]) cur2+=2; else cur2++; } if(*cur2=='"') cur2++; continue; }
+                cur2++;
+            }
+            if(arg3){
+                const char *ip=arg3; Val iv=eval_expr_p(rt,e,&ip);
+                long long idx=0;
+                if(rt->flow==FL_NONE){
+                    idx=vtoi(&iv); vfree(&iv);
+                } else {
+                    vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                    size_t alen2 = (cur2>arg3)?(size_t)(cur2-arg3):0;
+                    char *tmp=(char*)malloc(alen2+1);
+                    int okidx=0;
+                    if(tmp){ memcpy(tmp,arg3,alen2); tmp[alen2]=0; okidx = (eval_i0_from_body(rt,e,tmp,&idx)==1); free(tmp); }
+                    if(!okidx){
+                        if(*cur2==')') cur2++;
+                        *pp=cur2; free(id);
+                        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported arr_get index");
+                        return Vnull();
+                    }
+                }
+                if(*cur2==')') cur2++;
+                *pp=cur2; free(id);
+                Bind *b=env_find(e,aname);
+                if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
+                if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
+                    long long n=b->v.a->n; long long i0=idx>0?idx-1:n+idx;
+                    if(i0>=0 && i0<n) return vcopy(&b->v.a->v[i0]);
+                    /* OOB: match context - caller (atoll/atof) will convert; return "" as safe default */
+                    return Vstr("");
+                }
+                if(idx==0 && b && b->v.tag==V_ARR){ rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
+                return Vstr("");
+            }
+            /* fallback: skip */
+            depth2=1; cur2=ws(callp); while(*cur2&&depth2>0){ if(*cur2=='(') depth2++; else if(*cur2==')'){ depth2--; if(depth2==0) break; } cur2++; }
+            if(*cur2==')') cur2++;
+            *pp=cur2; free(id); return Vstr("");
+        }
         if(strcmp(id,"_ltng_ah_pack")==0 && ws(*pp)[0]=='('){
             /* _ltng_ah_pack(name__ah->d, name__ah->len, name__ah->cap) */
             p=ws(*pp)+1;
@@ -847,8 +1032,9 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                 p=ws(p); if(*p==')') p++; *pp=p;
                 const char *t="null";
                 switch(inner.tag){
-                    case V_INT: t="num"; break;
+                    case V_INT: t="int"; break;
                     case V_FLOAT: t="float"; break;
+                    case V_NUM: t="num"; break;
                     case V_BOOL: t="bool"; break;
                     case V_STR: t="string"; break;
                     case V_ARR: t="array"; break;
@@ -1204,8 +1390,9 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         if(argc<1) return Vstr("null");
         const char *t="null";
         switch(argv[0].tag){
-            case V_INT: t="num"; break;
+            case V_INT: t="int"; break;
             case V_FLOAT: t="float"; break;
+            case V_NUM: t="num"; break;
             case V_BOOL: t="bool"; break;
             case V_STR: t="string"; break;
             case V_ARR: t="array"; break;
@@ -2109,7 +2296,14 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             if(idx==0){ free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
                             long long i0 = idx>0 ? idx-1 : n+idx;
                             if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(src); return rv; }
+                            /* out of bounds: native arr_get returns ""/0 depending on context */
+                            if(lowered && (strstr(lowered,"atoll(") || strstr(lowered,"atof("))){
+                                int isf = (strstr(lowered,"atof(")!=NULL);
+                                free(src); return isf?Vfloat(0.0):Vint(0);
+                            }
+                            free(src); return Vstr("");
                         }
+                        { Val mv=Vnull(); int mr=eval_multidim_arr_get(rt,e,lowered,&mv); if(mr==-1){ free(src); return Vnull(); } if(mr==1){ free(src); return mv; } }
                     }
                 }
             }
@@ -2367,7 +2561,20 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         long long n=b->v.a->n;
                         long long i0 = idx>0?idx-1:n+idx;
                         if(i0>=0 && i0<n){ free(src); return vcopy(&b->v.a->v[i0]); }
+                        /* out of bounds: native arr_get returns ""/0 depending on context */
+                        if(lowered && (strstr(lowered,"atoll(") || strstr(lowered,"atof("))){
+                            int isf = (strstr(lowered,"atof(")!=NULL);
+                            free(src); return isf?Vfloat(0.0):Vint(0);
+                        }
+                        free(src); return Vstr("");
                     }
+                    if(idx==0 && b && b->v.tag==V_ARR){
+                        free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull();
+                    }
+                } else {
+                    Val mv=Vnull(); int mr=eval_multidim_arr_get(rt,e,lowered,&mv);
+                    if(mr==-1){ free(src); return Vnull(); }
+                    if(mr==1){ free(src); return mv; }
                 }
             }
             /* tochar stmt-expr: _ltng_ds_fmt("%c", (char)(int)(...)) */
@@ -2932,12 +3139,13 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(n->array_index && strstr(n->array_index,"__i0 = (int)(")){
                 long long n0=b->v.a->n;
                 long long i0=idx>0?idx-1:n0+idx;
-                if(i0<0 || i0>=n0){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported out-of-range array assignment"); break; }
+                if(i0<0 || i0>=n0){ vfree(&v); break; }
             }
             long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
             if(i0<0){ vfree(&v); break; }
             while(i0>=b->v.a->n){ if(b->v.a->n>=b->v.a->cap){ int nc=b->v.a->cap?b->v.a->cap*2:8; Val*nv=(Val*)realloc(b->v.a->v,nc*sizeof(Val)); if(!nv){vfree(&v); rt->flow=FL_ERR; break;} b->v.a->v=nv; b->v.a->cap=nc; } b->v.a->v[b->v.a->n++]=Vnull(); }
             if(rt->flow!=FL_NONE){ vfree(&v); break; }
+            coerce_arr_elem_store(&b->v, &v);
             vfree(&b->v.a->v[i0]); b->v.a->v[i0]=v; break;
         }
         case NODE_ARRAY_FIELD_SET: {
