@@ -362,6 +362,162 @@ static void coerce_arr_elem_store(Val *arr, Val *v){
     }
 }
 
+/* Build an object value from the schema registered for NAME and bind
+ * flattened NAME__FIELD entries so lowered field reads resolve. */
+static Val schema_object_val(R*rt, Env*e, const char *name){
+    (void)rt;
+    Val obj=Vobj();
+    ObjSchema *sc=obj_lookup(name);
+    if(!sc) return obj;
+    for(int i=0;i<sc->count;i++){
+        const char *fv = sc->fields[i].value ? sc->fields[i].value : "";
+        Val vv=Vnull();
+        if(sc->fields[i].type==TYPE_INT) vv=Vint(atoll(fv));
+        else if(sc->fields[i].type==TYPE_FLOAT) vv=Vfloat(atof(fv));
+        else if(sc->fields[i].type==TYPE_NUM) vv=strchr(fv,'.')?Vfloat(atof(fv)):Vint(atoll(fv));
+        else if(sc->fields[i].type==TYPE_BOOL) vv=Vbool(strcmp(fv,"true")==0||strcmp(fv,"1")==0);
+        else if(sc->fields[i].type==TYPE_ARRAY){
+            vv=Varr();
+            char *tmp=Sdup(fv); char *save=NULL; char *tok=strtok_r(tmp,"|",&save);
+            while(tok){
+                while(*tok==' '||*tok=='\t') tok++;
+                char *ep=tok+strlen(tok);
+                while(ep>tok && (ep[-1]==' '||ep[-1]=='\t'||ep[-1]=='\r'||ep[-1]=='\n')) ep--;
+                *ep=0;
+                if(*tok){
+                    int isnum=1; const char *q=tok; if(*q=='-'||*q=='+') q++;
+                    if(!*q) isnum=0;
+                    for(const char *z=q; *z; z++){ if(!(isdigit((unsigned char)*z)||*z=='.')){ isnum=0; break; } }
+                    if(isnum){ if(strchr(tok,'.')) varr_push(&vv,Vfloat(atof(tok))); else varr_push(&vv,Vint(atoll(tok))); }
+                    else if(strcmp(tok,"true")==0) varr_push(&vv,Vbool(1));
+                    else if(strcmp(tok,"false")==0) varr_push(&vv,Vbool(0));
+                    else varr_push(&vv,Vstr(tok));
+                }
+                tok=strtok_r(NULL,"|",&save);
+            }
+            free(tmp);
+        } else {
+            size_t fl=strlen(fv);
+            if(fl>=2 && fv[0]=='"' && fv[fl-1]=='"'){
+                char *u=(char*)malloc(fl-1);
+                if(u){ memcpy(u,fv+1,fl-2); u[fl-2]=0; vv=Vstr(u); free(u); }
+                else vv=Vstr(fv);
+            } else vv=Vstr(fv);
+        }
+        obj_set(&obj, sc->fields[i].name, vcopy(&vv));
+        {
+            char fnm[512]; snprintf(fnm,sizeof(fnm),"%s__%s", name, sc->fields[i].name);
+            env_def(e, fnm, vcopy(&vv), 0, 0);
+        }
+        vfree(&vv);
+    }
+    return obj;
+}
+
+/* Resolve a lowered flattened identifier to its bound array value.
+ * Handles a plain env name (NAME) and flattened object fields (OBJ__FIELD,
+ * bound during object-schema assignment). */
+static Val* lowered_array_ref(R*rt, Env*e, const char *name){
+    (void)rt;
+    if(!name || !name[0]) return NULL;
+    Bind *b=env_find(e,name);
+    if(b) return &b->v;
+    char obuf[256]; size_t nl=strlen(name);
+    if(nl>=sizeof(obuf)) return NULL;
+    for(size_t i=1;i+2<nl;i++){
+        if(name[i]=='_' && name[i+1]=='_'){
+            memcpy(obuf,name,i); obuf[i]=0;
+            Bind *ob=env_find(e,obuf);
+            if(ob && ob->v.tag==V_OBJ){
+                Val *fv=obj_get_ref(&ob->v, name+i+2);
+                if(fv) return fv;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Handle stmt-expr: length of an unboxed array value.
+ * Pattern: ({ _ltng_ah *__ah=_ltng_ah_unbox(NAME); int __l=__ah?__ah->len:0; __l; }) */
+static int eval_unbox_len_read(R*rt, Env*e, const char *body, Val *outv){
+    (void)rt;
+    if(!body || !strstr(body,"_ltng_ah_unbox(") || !strstr(body,"int __l=") || !strstr(body,"__ah->len")) return 0;
+    if(strstr(body,"_ltng_arr_get(") || strstr(body,"__ah->d[") || strstr(body,"__ah0->d[")) return 0;
+    const char *ub=strstr(body,"_ltng_ah_unbox(");
+    const char *p=ws(ub+strlen("_ltng_ah_unbox("));
+    if(strncmp(p,"_ltng_",6)==0) return 0; /* compiler temp */
+    const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+    char vname[256]={0}; size_t vn=(size_t)(p-id0);
+    if(vn==0||vn>=sizeof(vname)) return 0;
+    memcpy(vname,id0,vn); vname[vn]=0;
+    Val *arr=lowered_array_ref(rt,e,vname);
+    if(!arr) return 0;
+    if(arr->tag==V_STR) varr_ensure_pipe(arr);
+    if(arr->tag!=V_ARR || !arr->a) return 0;
+    *outv=Vint(arr->a->n);
+    return 1;
+}
+
+/* Handle stmt-expr: unbox a boxed-array value and read a single element.
+ * Patterns:
+ *   ({ char *__cur=_ltng_ds_new(x ? x : ""); _ltng_ah *__ah0=_ltng_ah_unbox(__cur); ... __ii=(int)(IDX) ... })
+ *   ({ _ltng_ah *__ah=_ltng_ah_unbox(x__bye); ... __i=(int)(IDX) ... __ah->d[__i] ... })
+ * Only pure, read-only element reads are handled; 0 means not handled. */
+static int eval_unbox_elem_read(R*rt, Env*e, const char *body, Val *outv){
+    if(!body || !strstr(body,"_ltng_ah_unbox(")) return 0;
+    if(!strstr(body,"_ltng_arr_get(") && !strstr(body,"__ah0->d[") && !strstr(body,"__ah->d[")) return 0;
+    if(strstr(body,"_ltng_ah_pack(") || strstr(body,"_ltng_arr_set(") || strstr(body,"_ltng_obj_set(")) return 0;
+
+    char vname[256]={0};
+    const char *dn=strstr(body,"_ltng_ds_new(");
+    if(dn){
+        const char *p=ws(dn+strlen("_ltng_ds_new("));
+        if(*p=='"') return 0;
+        const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+        size_t vn=(size_t)(p-id0);
+        if(vn==0||vn>=sizeof(vname)) return 0;
+        memcpy(vname,id0,vn); vname[vn]=0;
+    } else {
+        const char *ub=strstr(body,"_ltng_ah_unbox(");
+        const char *p=ws(ub+strlen("_ltng_ah_unbox("));
+        if(strncmp(p,"_ltng_",6)==0) return 0; /* compiler temp, not a source var */
+        const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+        size_t vn=(size_t)(p-id0);
+        if(vn==0||vn>=sizeof(vname)) return 0;
+        memcpy(vname,id0,vn); vname[vn]=0;
+    }
+    if(!vname[0]) return 0;
+
+    /* index init: __i/__ii/__ci0 = (int)(EXPR); spaces around '=' optional */
+    static const char *keys[]={ "__ii=(int)(", "__ii = (int)(", "__i=(int)(", "__i = (int)(", "__ci0=(int)(", "__ci0 = (int)(" };
+    const char *im=NULL;
+    for(size_t k=0;k<sizeof(keys)/sizeof(keys[0]);k++){ im=strstr(body,keys[k]); if(im) break; }
+    if(!im) return 0;
+    const char *q=strstr(im,"(int)(");
+    if(!q) return 0;
+    q+=strlen("(int)("); q=ws(q);
+    int depth=1; const char *end=q;
+    while(*end){ if(*end=='(') depth++; else if(*end==')'){ depth--; if(depth==0) break; } else if(*end==';'||*end=='{'||*end=='}') return 0; end++; }
+    if(depth!=0||end==q) return 0;
+    char ibuf[512]; size_t in=(size_t)(end-q);
+    if(in==0||in>=sizeof(ibuf)) return 0;
+    memcpy(ibuf,q,in); ibuf[in]=0;
+    if(strstr(ibuf,"_ltng_")||strstr(ibuf,"({")) return 0;
+    const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep); ep=ws(ep);
+    if(rt->flow!=FL_NONE || *ep!=0){ vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; return 0; }
+    long long idx=vtoi(&iv); vfree(&iv);
+
+    Val *arr=lowered_array_ref(rt,e,vname);
+    if(!arr) return 0;
+    if(arr->tag==V_STR) varr_ensure_pipe(arr);
+    if(arr->tag!=V_ARR || !arr->a) return 0;
+    if(idx==0){ rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return -1; }
+    long long i0 = idx>0?idx-1:(long long)arr->a->n+idx;
+    if(i0<0 || i0>=arr->a->n){ *outv=Vstr(""); return 1; }
+    *outv=vcopy(&arr->a->v[i0]);
+    return 1;
+}
+
 /* Evaluate a multi-dimensional flattened arr_get stmt-expr body.
  * Nested arrays are stored flat in the interpreter (same as codegen flattening),
  * so we compute the 0-based flat index and index into the flat V_ARR.
@@ -2540,6 +2696,17 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* unbox a boxed array (var or flattened object field) and read its length */
+            if(strstr(lowered,"_ltng_ah_unbox(") && strstr(lowered,"__ah->len")){
+                Val mv=Vnull(); int mr=eval_unbox_len_read(rt,e,lowered,&mv);
+                if(mr==1){ free(src); return mv; }
+            }
+            /* unbox a boxed array (var or flattened object field) and read one element */
+            if(strstr(lowered,"_ltng_ah_unbox(")){
+                Val mv=Vnull(); int mr=eval_unbox_elem_read(rt,e,lowered,&mv);
+                if(mr==-1){ free(src); return Vnull(); }
+                if(mr==1){ free(src); return mv; }
+            }
             /* plain array get: a single, pure stmt-expr that is the whole
              * lowered expression. Embedded/larger expressions (for example
              * _ltng_add_sn(out, ({...})) or compound arithmetic) are left to
@@ -2778,7 +2945,10 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_SET: {
-            Val v = eval_node(rt,e,n);
+            /* Object-literal assignment is lowered to a placeholder value by
+             * codegen; materialize it from the parser schema so flattened
+             * field reads (name__field) resolve in the interpreter. */
+            Val v = (n->var_type==TYPE_OBJECT && obj_lookup(n->name)) ? schema_object_val(rt,e,n->name) : eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
             env_set(e, n->name, v);
             break;
