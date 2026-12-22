@@ -2432,6 +2432,9 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
 
 static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(!n) return Vnull();
+    if(n->type == NODE_ARRAY_PUSH || n->type == NODE_ARRAY_SET || n->type == NODE_ARRAY_INSERT){
+        return eval_expr(rt,e, n->value ? n->value : "0");
+    }
     if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[interp] node type=%d name=%s value=%s src=%s is_expr=%d is_var=%d vt=%d vspan=%d:%d-%d:%d\n", (int)n->type, n->name?n->name:"", n->value?n->value:"", n->src_expr?n->src_expr:"(null)", n->is_expr, n->is_variable, (int)n->var_type, n->v_sl,n->v_sc,n->v_el,n->v_ec);
     if(n->type == NODE_CALL){
         return call_func_node(rt,e,n);
@@ -3546,7 +3549,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             Bind *b=env_find(e,n->name);
             if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"push on non-array"); break; }
-            Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE){ vfree(&v); break; }
+            Val v = eval_expr(rt,e, n->value ? n->value : "0"); if(rt->flow!=FL_NONE){ vfree(&v); break; }
             if(b->v.a->n>=b->v.a->cap){ int nc=b->v.a->cap?b->v.a->cap*2:8; Val*nv=(Val*)realloc(b->v.a->v,nc*sizeof(Val)); if(!nv){vfree(&v); rt->flow=FL_ERR; break;} b->v.a->v=nv; b->v.a->cap=nc; }
             b->v.a->v[b->v.a->n++]=v; break;
         }
@@ -3562,7 +3565,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             Bind *b=env_find(e,n->name);
             if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"set on non-array"); break; }
-            Val v=eval_node(rt,e,n); if(rt->flow!=FL_NONE){ vfree(&v); break; }
+            Val v = eval_expr(rt,e, n->value ? n->value : "0"); if(rt->flow!=FL_NONE){ vfree(&v); break; }
             long long idx=0;
             if(n->array_index && n->array_index[0]){
                 /* Lowered assignment indices use __i0 for the source index and
