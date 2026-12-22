@@ -1412,6 +1412,7 @@ static int fn_return_hint(ASTNode*fn){
 /* Mirror native box_ret tagging for dynamic/numeric returns. */
 static void box_like_native(Val *out, int type_hint){
     if(!out) return;
+    if(type_hint==8){ if(out->tag==V_STR) varr_ensure_pipe(out); return; }
     if(type_hint==0){ long long iv=vtoi(out); vfree(out); *out=Vint(iv); return; }
     if(type_hint==1){ double fv=vton(out); vfree(out); *out=Vfloat(fv); return; }
     if(type_hint==2){ double fv=vton(out); vfree(out); out->tag=V_NUM; out->numf=1; out->f=fv; out->i=(long long)fv; if(out->s) free(out->s); out->s=Sdup(""); return; }
@@ -1920,6 +1921,23 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 const char *ep=tmp; Val bv=eval_expr_p(rt,e,&ep);
                 if(rt->flow==FL_NONE){ p2=qe+1; args[argc++]=Vbool(vtruth(&bv)); vfree(&bv); continue; }
                 vfree(&bv); CLEAR_PARSE_FAIL(rt,args,argc);
+            }
+        }
+        /* array passed as _ltng_v_array(_ltng_ah_unbox(_ltng_ah_pack(name__ah->d,...))) */
+        if(strncmp(p2,"_ltng_v_array(",14)==0 && strstr(p2,"_ltng_ah_pack(")){
+            const char *ap = strstr(p2,"_ltng_ah_pack(") + strlen("_ltng_ah_pack(");
+            ap=ws(ap);
+            const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
+            char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
+            char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+            int depth=0; const char *qe=p2;
+            while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+            if(qe>p2){
+                Bind *b=env_find(e,aname);
+                if(b && (b->v.tag==V_ARR || b->v.tag==V_STR)){
+                    Val av=vcopy(&b->v); if(av.tag==V_STR) varr_ensure_pipe(&av);
+                    args[argc++]=av; p2=qe; continue;
+                }
             }
         }
         /* array passed as _ltng_v_from_cstr(_ltng_ah_pack(name__ah->d,...)) */
@@ -2493,8 +2511,10 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 if(b && b->v.tag==V_STR){ free(src); return Vint((long long)strlen(b->v.s?b->v.s:"")); }
             }
         }
-        /* _ltng_ah_pack(name__ah->d, name__ah->len, name__ah->cap) */
-        if(lowered && strstr(lowered, "_ltng_ah_pack(") && !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_")){
+        /* _ltng_ah_pack(name__ah->d, name__ah->len, name__ah->cap) -- only when
+         * the whole lowered expression is a pack/unbox wrapper, not an argument
+         * inside a larger function call. */
+        if(lowered && strstr(lowered, "_ltng_ah_pack(") && !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_v_null()")){
             const char *ap = strstr(lowered, "_ltng_ah_pack(") + strlen("_ltng_ah_pack(");
             ap=ws(ap);
             const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
@@ -3388,12 +3408,20 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             /* copy src (n->value holds src cname/name) into dest (n->name) */
             Bind *src=env_find(e,n->value);
             if(!src) src=env_find(e,n->name); /* fallback */
-            if(!src || src->v.tag!=V_ARR || !src->v.a){ rt->flow=FL_UNSUP; break; }
-            Val dst=Varr();
-            for(int i=0;i<src->v.a->n;i++){
-                if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
-                dst.a->v[dst.a->n++]=vcopy(&src->v.a->v[i]);
+            Val tmp_arr; memset(&tmp_arr,0,sizeof(tmp_arr)); int tmp_arr_used=0;
+            const Val *srcv = src ? &src->v : NULL;
+            if(srcv && srcv->tag==V_STR){
+                tmp_arr = vcopy(srcv);
+                varr_ensure_pipe(&tmp_arr);
+                if(tmp_arr.tag==V_ARR) { srcv=&tmp_arr; tmp_arr_used=1; }
             }
+            if(!srcv || srcv->tag!=V_ARR || !srcv->a){ if(tmp_arr_used) vfree(&tmp_arr); rt->flow=FL_UNSUP; break; }
+            Val dst=Varr();
+            for(int i=0;i<srcv->a->n;i++){
+                if(dst.a->n>=dst.a->cap){ int nc=dst.a->cap?dst.a->cap*2:8; Val*nv=(Val*)realloc(dst.a->v,nc*sizeof(Val)); if(!nv) break; dst.a->v=nv; dst.a->cap=nc; }
+                dst.a->v[dst.a->n++]=vcopy(&srcv->a->v[i]);
+            }
+            if(tmp_arr_used) vfree(&tmp_arr);
             env_def(e,n->name,dst,0,0);
             break;
         }
