@@ -813,9 +813,12 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         const char *fname2 = callee;
                         Bind *cb = env_find(e, callee);
                         if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
+                        char fnbase2[256]; memset(fnbase2,0,sizeof(fnbase2)); const char *capseg2=NULL;
+                        { const char *sep=fname2?strchr(fname2,'\001'):NULL; if(sep){ size_t bl=(size_t)(sep-fname2); if(bl>=sizeof(fnbase2)) bl=sizeof(fnbase2)-1; memcpy(fnbase2,fname2,bl); fnbase2[bl]=0; capseg2=sep+1; fname2=fnbase2; } }
                         ASTNode *fn = find_func(rt,fname2);
                         if(fn){
                             Env *local=env_new(e);
+                            if(capseg2){ const char *cp=capseg2; while(*cp){ const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++; char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0; char cvv[1024]={0}; if(*cp=='\002'){ cp++; const char *v0=cp; while(*cp && *cp!='\001') cp++; size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0; } if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0); if(*cp=='\001') cp++; } }
                             int pi=0;
                             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -1032,6 +1035,54 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                     }
                                 }
                                 for(int i=0;i<vargc;i++) vfree(&vargs[i]);
+                            }
+                        }
+                    }
+                }
+                /* narrow: numeric string-backed pre/post inc/dec stmt-expr
+                 * pre:  ({ long long _n = (long long)(atoll(VAR) +/- 1); snprintf(VAR, sizeof(VAR), "%lld", _n); _n; })
+                 * post: ({ long long _o = (long long)atoll(VAR); snprintf(VAR, sizeof(VAR), "%lld", (long long)(_o +/- 1)); _o; }) */
+                {
+                    const char *at = strstr(body, "atoll(");
+                    const char *sn = strstr(body, "snprintf(");
+                    if(at && sn){
+                        /* extract var name from atoll(VAR) */
+                        const char *vn0 = at + 6;
+                        while(*vn0==' '||*vn0=='\t') vn0++;
+                        const char *vn1 = vn0;
+                        while(isalnum((unsigned char)*vn1)||*vn1=='_') vn1++;
+                        char vname[256]={0}; size_t vnl=(size_t)(vn1-vn0);
+                        /* extract var name from snprintf(VAR, */
+                        const char *sn0 = sn + 9;
+                        while(*sn0==' '||*sn0=='\t') sn0++;
+                        const char *sn1 = sn0;
+                        while(isalnum((unsigned char)*sn1)||*sn1=='_') sn1++;
+                        char sname[256]={0}; size_t snl=(size_t)(sn1-sn0);
+                        if(vnl>0 && vnl<sizeof(vname) && snl>0 && snl<sizeof(sname)){
+                            memcpy(vname,vn0,vnl); vname[vnl]=0;
+                            memcpy(sname,sn0,snl); sname[snl]=0;
+                            if(strcmp(vname,sname)==0){
+                                /* determine delta */
+                                int delta = 0;
+                                const char *plus = strstr(at, "+ 1");
+                                const char *minus = strstr(at, "- 1");
+                                /* prefer the one closest to atoll */
+                                if(plus && (!minus || plus < minus)) delta = 1;
+                                else if(minus) delta = -1;
+                                /* pre vs post: pre has "_n = (long long)(atoll..." and returns _n; post has "_o = (long long)atoll..." and returns _o */
+                                int is_post = (strstr(body, "_o =") != NULL && strstr(body, "); _o;") != NULL);
+                                int is_pre = (strstr(body, "_n =") != NULL && strstr(body, "); _n;") != NULL);
+                                if(delta != 0 && (is_pre || is_post)){
+                                    Bind *b = env_find(e, vname);
+                                    if(b){
+                                        long long oldv = vtoi(&b->v);
+                                        long long newv = oldv + delta;
+                                        char nb[64]; snprintf(nb,sizeof(nb),"%lld", newv);
+                                        vfree(&b->v); b->v = Vstr(nb);
+                                        free(body);
+                                        return Vint(is_post ? oldv : newv);
+                                    }
+                                }
                             }
                         }
                     }
@@ -2393,9 +2444,32 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
         const char *fname2 = callee;
         Bind *cb = env_find(e, callee);
         if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
+        /* closure string: fnname\001name\002value... */
+        char fnbase[256]; memset(fnbase,0,sizeof(fnbase));
+        const char *capseg = NULL;
+        {
+            const char *sep = fname2 ? strchr(fname2,'\001') : NULL;
+            if(sep){ size_t bl=(size_t)(sep-fname2); if(bl>=sizeof(fnbase)) bl=sizeof(fnbase)-1; memcpy(fnbase,fname2,bl); fnbase[bl]=0; capseg=sep+1; fname2=fnbase; }
+        }
         ASTNode *fn = find_func(rt,fname2);
         if(fn){
             Env *local=env_new(e);
+            /* bind captured vars (read-only snapshot) */
+            if(capseg){
+                const char *cp=capseg;
+                while(*cp){
+                    const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++;
+                    char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0;
+                    char cvv[1024]={0};
+                    if(*cp=='\002'){
+                        cp++;
+                        const char *v0=cp; while(*cp && *cp!='\001') cp++;
+                        size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0;
+                    }
+                    if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0);
+                    if(*cp=='\001') cp++;
+                }
+            }
             int pi=0;
             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -2649,6 +2723,66 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
     }
     if (lowered && strstr(lowered, "_ltng_")) {
+        /* Closure construction: build closure string "fn\001name=value..." with captured values.
+         * Only safe for read-only captures (mutable captures need shared box semantics). */
+        if(strstr(lowered, "_ltng_cap_mkbox(&")){
+            const char *q = strchr(lowered,'"');
+            if(q){
+                q++; const char *qe=q; while(*qe && *qe!='"') qe++;
+                char fnname[256]={0}; size_t fnl=(size_t)(qe-q); if(fnl<sizeof(fnname)){ memcpy(fnname,q,fnl); fnname[fnl]=0; }
+                /* collect capture names and check mutability */
+                char capnames[16][256]; int capcount=0; int cap_mut=0;
+                const char *p2=lowered;
+                while((p2=strstr(p2,"_ltng_cap_mkbox(&"))!=NULL){
+                    p2 += strlen("_ltng_cap_mkbox(&");
+                    const char *id0=p2; while(isalnum((unsigned char)*p2)||*p2=='_') p2++;
+                    size_t vl=(size_t)(p2-id0);
+                    if(capcount<16 && vl<256){ memcpy(capnames[capcount],id0,vl); capnames[capcount][vl]=0; capcount++; }
+                }
+                ASTNode *cfn = fnname[0] ? find_func(rt, fnname) : NULL;
+                if(cfn){
+                    /* reject if closure body mutates a captured name (set/push/pop/insert/remove etc.) */
+                    /* conservative scan over AST nodes in body */
+                    /* walk a small stack manually */
+                    ASTNode *stack[256]; int sp=0; stack[sp++]=cfn->body;
+                    while(sp>0 && !cap_mut){
+                        ASTNode *cur=stack[--sp];
+                        for(ASTNode *x=cur; x && !cap_mut; x=x->next){
+                            if(x->name){
+                                for(int ci=0; ci<capcount; ci++){
+                                    if(strcmp(x->name, capnames[ci])==0){
+                                        if(x->type==NODE_SET || x->type==NODE_ARRAY_PUSH || x->type==NODE_ARRAY_POP || x->type==NODE_ARRAY_SET || x->type==NODE_ARRAY_INSERT || x->type==NODE_ARRAY_REMOVE || x->type==NODE_ARRAY_SORT || x->type==NODE_ARRAY_REVERSE || x->type==NODE_ARRAY_FIELD_SET) { cap_mut=1; break; }
+                                    }
+                                }
+                            }
+                            if(x->body && sp<256) stack[sp++]=x->body;
+                            if(x->else_body && sp<256) stack[sp++]=x->else_body;
+                            if(x->args && sp<256) stack[sp++]=x->args;
+                        }
+                    }
+                } else {
+                    cap_mut=1; /* unknown function: be safe */
+                }
+                if(!cap_mut && fnname[0]){
+                    char capbuf[1024]; size_t capn=0; capbuf[0]=0;
+                    for(int ci=0; ci<capcount; ci++){
+                        Bind *bb=env_find(e,capnames[ci]);
+                        char *vs = bb?vtos(&bb->v):Sdup("");
+                        size_t vsn=strlen(vs); size_t vl=strlen(capnames[ci]);
+                        if(capn+1+vl+1+vsn+1 < sizeof(capbuf)){
+                            capbuf[capn++]='\001';
+                            memcpy(capbuf+capn,capnames[ci],vl); capn+=vl;
+                            capbuf[capn++]='\002';
+                            memcpy(capbuf+capn,vs,vsn); capn+=vsn;
+                            capbuf[capn]=0;
+                        }
+                        free(vs);
+                    }
+                    char out[1536]; snprintf(out,sizeof(out),"%s%s", fnname, capbuf); free(src); return Vstr(out);
+                }
+                /* mutable/unknown: fall through to normal lowered-expr unsup */
+            }
+        }
         /* recognize only a single, pure array-get stmt-expr that is the whole
          * lowered expression. Embedded/larger expressions must not be reduced
          * to just the array element here. */
@@ -2791,10 +2925,13 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     const char *fname2 = callee;
                     Bind *cb = env_find(e, callee);
                     if(cb && cb->v.tag==V_STR && cb->v.s) fname2 = cb->v.s;
+                    char fnbase2[256]; memset(fnbase2,0,sizeof(fnbase2)); const char *capseg2=NULL;
+                    { const char *sep=fname2?strchr(fname2,'\001'):NULL; if(sep){ size_t bl=(size_t)(sep-fname2); if(bl>=sizeof(fnbase2)) bl=sizeof(fnbase2)-1; memcpy(fnbase2,fname2,bl); fnbase2[bl]=0; capseg2=sep+1; fname2=fnbase2; } }
                     /* call function */
                     ASTNode *fn = find_func(rt,fname2);
                     if(fn){
                         Env *local=env_new(e);
+                        if(capseg2){ const char *cp=capseg2; while(*cp){ const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++; char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0; char cvv[1024]={0}; if(*cp=='\002'){ cp++; const char *v0=cp; while(*cp && *cp!='\001') cp++; size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0; } if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0); if(*cp=='\001') cp++; } }
                         int pi=0;
                         for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -3206,7 +3343,13 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             Val v = eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
             /* type coercion by declared type */
-            if(n->var_type==TYPE_STRING && v.tag!=V_STR){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
+            if(n->var_type==TYPE_STRING && v.tag!=V_STR){
+                /* Preserve numeric results from cstr-wrapped indirect calls (lowering artifact;
+                 * native stores as char* but _ltng_v_from_cstr preserves numeric semantics). */
+                int keep_num = 0;
+                if((v.tag==V_INT||v.tag==V_FLOAT||v.tag==V_NUM) && n->value && strncmp(n->value,"_ltng_v_cstr(__ltng_call_indirect(",34)==0) keep_num=1;
+                if(!keep_num){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
+            }
             else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
             else if(n->var_type==TYPE_NUM && n->is_expr){ double dv=vton(&v); vfree(&v); Val nv; memset(&nv,0,sizeof(nv)); nv.tag=V_NUM; nv.numf=1; nv.f=dv; nv.s=Sdup(""); v=nv; }
