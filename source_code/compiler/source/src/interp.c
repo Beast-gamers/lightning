@@ -3238,6 +3238,89 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* Narrow: obj-field array pop() as expression (mutates unboxed ah). */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"_ltng_ah_unbox(") && strstr(lowered,"_ltng_arr_pop(") && !strstr(lowered,"_ltng_arr_pop_index(") &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_sort") && !strstr(lowered,"_ltng_arr_reverse")){
+                const char *unb = strstr(lowered,"_ltng_ah_unbox(");
+                if(unb){
+                    unb += strlen("_ltng_ah_unbox(");
+                    char aname[256]={0}; size_t ai=0; while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    if(b && b->v.tag==V_ARR && b->v.a){
+                        Val rv = Vnull();
+                        if(b->v.a->n>0){ b->v.a->n--; rv = b->v.a->v[b->v.a->n]; b->v.a->v[b->v.a->n]=Vnull(); }
+                        free(src);
+                        return rv;
+                    }
+                }
+            }
+            /* Narrow: obj-field array pop(index) as expression (mutates unboxed ah). */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"_ltng_ah_unbox(") && strstr(lowered,"_ltng_arr_pop_index(") &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_sort") && !strstr(lowered,"_ltng_arr_reverse")){
+                const char *unb = strstr(lowered,"_ltng_ah_unbox(");
+                const char *popi = strstr(lowered,"_ltng_arr_pop_index(");
+                if(unb && popi){
+                    unb += strlen("_ltng_ah_unbox(");
+                    char aname[256]={0}; size_t ai=0; while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    /* parse 3rd arg of pop_index(d,&len, IDX) */
+                    const char *ap = popi + strlen("_ltng_arr_pop_index(");
+                    int depth=0, argi=0; const char *arg2=NULL;
+                    for(const char *q=ap; *q; q++){ if(*q=='(') depth++; else if(*q==')'){ if(depth==0) break; depth--; } else if(*q==',' && depth==0){ argi++; if(argi==2){ arg2=q+1; break; } } }
+                    if(b && b->v.tag==V_ARR && b->v.a && arg2){
+                        const char *ep=ws(arg2); Val iv=eval_expr_p(rt,e,&ep);
+                        if(rt->flow==FL_NONE){
+                            long long idx=vtoi(&iv); vfree(&iv);
+                            long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                            if(idx!=0 && i0>=0 && i0<b->v.a->n){
+                                Val rv = b->v.a->v[i0];
+                                memmove(&b->v.a->v[i0], &b->v.a->v[i0+1], (size_t)(b->v.a->n-i0-1)*sizeof(Val));
+                                b->v.a->n--; b->v.a->v[b->v.a->n]=Vnull();
+                                free(src); return rv;
+                            }
+                            /* out of range -> empty string like native */
+                            free(src); return Vstr("");
+                        } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+                    }
+                }
+            }
+            /* Narrow: obj-field array contains/indexof as expression. */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"_ltng_ah_unbox(") && (strstr(lowered,"_ltng_arr_contains(") || strstr(lowered,"_ltng_arr_indexof(")) &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_pop(") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_sort") && !strstr(lowered,"_ltng_arr_reverse")){
+                const char *unb = strstr(lowered,"_ltng_ah_unbox(");
+                const char *cf = strstr(lowered,"_ltng_arr_contains(");
+                const char *ixf = strstr(lowered,"_ltng_arr_indexof(");
+                const char *fn = cf ? cf : ixf;
+                int is_contains = (cf && (!ixf || cf < ixf));
+                if(!is_contains && ixf) fn = ixf;
+                if(unb && fn){
+                    unb += strlen("_ltng_ah_unbox(");
+                    char aname[256]={0}; size_t ai=0; while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    /* extract search value from common fmt patterns */
+                    char needle[256]={0}; int gotneedle=0;
+                    const char *fmt = strstr(lowered,"_ltng_ds_fmt(");
+                    if(fmt){
+                        if(strstr(fmt,"\"%lld\"")){
+                            const char *ll = strstr(fmt,"(long long)(");
+                            if(ll){ ll += strlen("(long long)("); const char *ep=ll; Val vv=eval_expr_p(rt,e,&ep); if(rt->flow==FL_NONE){ char *s=vtos(&vv); snprintf(needle,sizeof(needle),"%s",s?s:""); free(s); vfree(&vv); gotneedle=1; } else { vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0; } }
+                        } else if(strstr(fmt,"\"%g\"")){
+                            const char *db = strstr(fmt,"(double)(");
+                            if(db){ db += strlen("(double)("); const char *ep=db; Val vv=eval_expr_p(rt,e,&ep); if(rt->flow==FL_NONE){ char *s=vtos(&vv); snprintf(needle,sizeof(needle),"%s",s?s:""); free(s); vfree(&vv); gotneedle=1; } else { vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0; } }
+                        } else if(strstr(fmt,"\"%s\"")){
+                            const char *sp = strstr(fmt,"\"%s\",");
+                            if(sp){ sp += 5; sp=ws(sp); Val vv=eval_expr_p(rt,e,&sp); if(rt->flow==FL_NONE){ char *s=vtos(&vv); snprintf(needle,sizeof(needle),"%s",s?s:""); free(s); vfree(&vv); gotneedle=1; } else { vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0; } }
+                        }
+                    }
+                    if(b && b->v.tag==V_ARR && b->v.a && gotneedle){
+                        int found = 0; long long idx0 = -1;
+                        for(int i=0;i<b->v.a->n;i++){ char *sv=vtos(&b->v.a->v[i]); int eq=(sv && strcmp(sv,needle)==0); free(sv); if(eq){ found=1; idx0=i; break; } }
+                        free(src);
+                        if(is_contains) return Vbool(found);
+                        return Vint(found ? (idx0+1) : -1);
+                    }
+                }
+            }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
              * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
             if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
