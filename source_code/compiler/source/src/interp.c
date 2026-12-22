@@ -1610,6 +1610,14 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     }
     /* builtin runtime helpers (from lowered C) */
     if(strcmp(name,"_ltng_ds_new")==0){ return Vstr(argc>0?vtos(&argv[0]):""); }
+    if(strcmp(name,"_ltng_objh_field")==0){
+        if(argc>=2){
+            char *k = vtos(&argv[1]);
+            if(argv[0].tag==V_OBJ){ Val *fv=obj_get_ref(&argv[0],k?k:""); if(fv){ Val r=vcopy(fv); free(k); return r; } free(k); return Vstr(""); }
+            free(k);
+        }
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported call: %s", name); return Vnull();
+    }
     if(strcmp(name,"_ltng_add_sn")==0){ char *a=argc>0?vtos(&argv[0]):Sdup(""); char *b=argc>1?vtos(&argv[1]):Sdup(""); char *r=(interp_is_num_str(a)&&interp_is_num_str(b))?_ltng_cfmt("%g",atof(a)+atof(b)):_ltng_cfmt("%s%s",a,b); Val v=Vstr(r?r:""); free(a); free(b); free(r); return v; }
     if(strcmp(name,"_ltng_typeof_dynamic")==0){
         if(argc<1) return Vstr("null");
@@ -1825,12 +1833,13 @@ static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out){
     if(plen==0 || plen>=2048) return 0;
     char inner[2048]; memcpy(inner,p,plen); inner[plen]=0;
     const char *q=ws(inner);
-    /* Pure copy stmt-expr: ({ ... _ltng_ds_new(<src>) ... _ltng_arr_copy ... _ltng_ah_pack(__td*,...) ... }) 
-     * Semantically returns a copy of <src> array. Safe only when there are no
-     * other mutating helpers (push/sort/reverse/set/slice/filter/...). */
+    /* Pure copy (and optional slice) stmt-expr:
+     * ({ ... _ltng_ds_new(<src>) ... _ltng_arr_copy ... [_ltng_arr_slice ...] _ltng_ah_pack(__td*,...) ... })
+     * Semantically returns a copy (optionally sliced) of <src> array. Safe only when
+     * no other mutating helpers are present. */
     if(q[0]=='(' && q[1]=='{' && strstr(q,"_ltng_arr_copy(") && strstr(q,"_ltng_ah_pack(") &&
        !strstr(q,"_ltng_arr_push(") && !strstr(q,"_ltng_arr_sort(") && !strstr(q,"_ltng_arr_reverse(") &&
-       !strstr(q,"_ltng_arr_set(") && !strstr(q,"_ltng_arr_slice(") && !strstr(q,"_ltng_arr_filter(") &&
+       !strstr(q,"_ltng_arr_set(") && !strstr(q,"_ltng_arr_filter(") &&
        !strstr(q,"_ltng_arr_map(") && !strstr(q,"_ltng_arr_remove(") && !strstr(q,"_ltng_arr_insert(")){
         const char *ds = strstr(q, "_ltng_ds_new(");
         if(ds){
@@ -1841,17 +1850,69 @@ static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out){
                 size_t n=(size_t)(ae-ap);
                 if(n>0 && n<4096){
                     char tmp2[4096]; memcpy(tmp2,ap,n); tmp2[n]=0;
-                    Val srcv; memset(&srcv,0,sizeof(srcv));
-                    if(eval_wrapped_array_arg(rt,e,tmp2,&srcv)){
-                        /* srcv is V_ARR already */
-                        *out=srcv; return 1;
+                    Val srcv; memset(&srcv,0,sizeof(srcv)); int got=0;
+                    if(eval_wrapped_array_arg(rt,e,tmp2,&srcv)){ got=1; }
+                    else {
+                        const char *sq=ws(tmp2);
+                        if(strstr(sq,"_ltng_v_null()") && is_direct_lowered_call(sq)){
+                            srcv=try_eval_lowered_call(rt,e,sq);
+                            if(rt->flow==FL_NONE){ if(srcv.tag==V_STR) varr_ensure_pipe(&srcv); if(srcv.tag==V_ARR) got=1; else vfree(&srcv); }
+                            else { vfree(&srcv); rt->flow=FL_NONE; rt->err[0]=0; }
+                        }
                     }
-                    /* maybe direct call */
-                    const char *sq=ws(tmp2);
-                    if(strstr(sq,"_ltng_v_null()") && is_direct_lowered_call(sq)){
-                        Val rv=try_eval_lowered_call(rt,e,sq);
-                        if(rt->flow==FL_NONE){ if(rv.tag==V_STR) varr_ensure_pipe(&rv); if(rv.tag==V_ARR){ *out=rv; return 1; } vfree(&rv); }
-                        else { vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                    if(got && srcv.tag==V_ARR){
+                        /* optional pure slice: _ltng_arr_slice(__tdX,__tlX,(int)(S),(int)(E),...) */
+                        const char *sl = strstr(q, "_ltng_arr_slice(");
+                        if(sl){
+                            /* parse 3rd and 4th args (start,end) - they are simple ints in this pattern */
+                            const char *sp = sl + strlen("_ltng_arr_slice(");
+                            /* skip first 2 args: __tdX,__tlX, */
+                            int commas=0; int d2=0;
+                            while(*sp && commas<2){ if(*sp=='(') d2++; else if(*sp==')') { if(d2==0) break; d2--; } else if(*sp==',' && d2==0) commas++; sp++; }
+                            long long sidx=0,eidx=0; int sok=0,eok=0;
+                            if(commas==2){
+                                char *ep=NULL;
+                                sp=ws(sp);
+                                while(strncmp(sp,"(int)",5)==0) sp=ws(sp+5);
+                                while(strncmp(sp,"(long long)",11)==0) sp=ws(sp+11);
+                                if(*sp=='(') { sp++; sp=ws(sp); }
+                                sidx=strtoll(sp,&ep,10);
+                                if(ep&&ep!=sp){ sok=1; sp=ep; }
+                                while(*sp==')') sp++;
+                                sp=ws(sp); if(*sp==','){ sp++; sp=ws(sp); }
+                                while(strncmp(sp,"(int)",5)==0) sp=ws(sp+5);
+                                while(strncmp(sp,"(long long)",11)==0) sp=ws(sp+11);
+                                if(*sp=='(') { sp++; sp=ws(sp); }
+                                ep=NULL; eidx=strtoll(sp,&ep,10);
+                                if(ep&&ep!=sp){ eok=1; }
+                            }
+                            if(sok && eok && srcv.a){
+                                /* Match codegen _ltng_arr_slice: 1-based indices; end is converted
+                                 * with same rule as start, then count = end0-start0 (end-exclusive). */
+                                long long sln = srcv.a->n;
+                                long long s0 = sidx>0 ? sidx-1 : sln + sidx;
+                                long long e0 = eidx>0 ? eidx-1 : sln + eidx;
+                                if(s0<0) s0=0;
+                                if(e0<0) e0=0;
+                                if(e0>sln) e0=sln;
+                                if(s0>sln) s0=sln;
+                                if(s0>e0) s0=e0;
+                                long long ncopy = e0-s0;
+                                Val sliced=Varr();
+                                for(long long i=0; i<ncopy; i++){
+                                    long long idx=s0+i;
+                                    if(idx<0 || idx>=sln) break;
+                                    if(sliced.a->n>=sliced.a->cap){ int nc=sliced.a->cap?sliced.a->cap*2:8; Val*nv=(Val*)realloc(sliced.a->v,nc*sizeof(Val)); if(!nv) break; sliced.a->v=nv; sliced.a->cap=nc; }
+                                    sliced.a->v[sliced.a->n++]=vcopy(&srcv.a->v[idx]);
+                                }
+                                vfree(&srcv);
+                                *out=sliced; return 1;
+                            }
+                            /* couldn't parse slice safely */
+                            vfree(&srcv);
+                            return 0;
+                        }
+                        *out=srcv; return 1;
                     }
                 }
             }
