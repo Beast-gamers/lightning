@@ -2259,6 +2259,14 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(src_simple && strcmp(src, lowered)!=0){ free(src); src=NULL; expr=lowered; }
         else if(strstr(lowered,"_ltng_strict_") || strstr(lowered,"_ltng_str_truthy") || strstr(lowered,"_ltng_to_")){
             free(src); src=NULL; expr=lowered;
+        } else {
+            /* Mismatched span can point at a different expression (e.g. "a / b"
+             * when lowered is a comparison). Prefer lowered when comparison shape disagrees. */
+            int lcmp = (strstr(lowered,"==")||strstr(lowered,"!=")||strstr(lowered,"<=")||strstr(lowered,">=")||
+                        (strchr(lowered,'<')!=NULL) || (strchr(lowered,'>')!=NULL));
+            int scmp = (strstr(src,"==")||strstr(src,"!=")||strstr(src,"<=")||strstr(src,">=")||
+                        (strchr(src,'<')!=NULL) || (strchr(src,'>')!=NULL));
+            if(lcmp != scmp){ free(src); src=NULL; expr=lowered; }
         }
     }
     if(expr!=lowered && lowered && lowered[0] &&
@@ -2823,7 +2831,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                             if(v.a->n>=v.a->cap){ int nc=v.a->cap?v.a->cap*2:8; Val*nv=(Val*)realloc(v.a->v,nc*sizeof(Val)); if(nv){v.a->v=nv; v.a->cap=nc;} }
                             if(v.a->n < v.a->cap){
                                 /* strip leading marker byte \x01 if present */
-                                const char *t=tok; while(*t==1) t++;
+                                const char *t=tok; int had_marker=0; while(*t==1){ had_marker=1; t++; }
                                 int simple_num=1;
                                 const char *q=t; if(*q=='-'||*q=='+') q++; if(!*q) simple_num=0;
                                 for(const char *qq=q; *qq; qq++){ if(!(isdigit((unsigned char)*qq)||*qq=='.')) { simple_num=0; break; } }
@@ -2835,8 +2843,9 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                                     int bare_ident=(*t=='_'||isalpha((unsigned char)*t));
                                     if(bare_ident){ for(const char *qq=t; *qq; qq++){ if(!(isalnum((unsigned char)*qq)||*qq=='_')){ bare_ident=0; break; } } }
                                     if(bare_ident && strcmp(t,"true")!=0 && strcmp(t,"false")!=0 && strcmp(t,"null")!=0){
-                                        /* Disambiguate using original source: quoted element => string literal; unquoted ident => var ref. */
-                                        int src_says_ident = 0;
+                                        /* Disambiguate using original source: quoted element => string literal; unquoted ident => var ref.
+                                         * Parser marker byte (\x01) also indicates an identifier/expr element. */
+                                        int src_says_ident = had_marker ? 1 : 0;
                                         if(__arr_src){
                                             const char *as = strchr(__arr_src,'[');
                                             if(as){
@@ -2853,7 +2862,8 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                                                 }
                                                 while(*as==' '||*as=='\t' || *as=='\n' || *as=='\r') as++;
                                                 if(ei == __elem_idx){
-                                                    if(*as=='_'||isalpha((unsigned char)*as)){
+                                                    if(*as=='"' || *as==39) src_says_ident = 0;
+                                                    else if(*as=='_'||isalpha((unsigned char)*as)){
                                                         const char *is2=as; while(isalnum((unsigned char)*is2)||*is2=='_') is2++;
                                                         size_t iln=(size_t)(is2-as);
                                                         if(iln==strlen(t) && strncmp(as,t,iln)==0) src_says_ident = 1;
@@ -2864,7 +2874,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                                         if(src_says_ident){
                                             const char *ep=t; Val ev=eval_expr_p(rt,e,&ep); ep=ws(ep);
                                             Bind *vb = env_find(e,t);
-                                            if(vb && rt->flow==FL_NONE && *ep==0){ v.a->v[v.a->n++]=ev; }
+                                            if((vb || had_marker) && rt->flow==FL_NONE && *ep==0){ v.a->v[v.a->n++]=ev; }
                                             else { vfree(&ev); rt->flow=FL_NONE; rt->err[0]=0; v.a->v[v.a->n++]=Vstr(t); }
                                         } else {
                                             v.a->v[v.a->n++]=Vstr(t);
