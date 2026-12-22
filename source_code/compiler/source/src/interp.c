@@ -2973,6 +2973,58 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 if(rt->flow==FL_NONE){ char outc[2]={(char)vtoi(&vv),0}; vfree(&vv); free(src); return Vstr(outc); }
                 vfree(&vv); rt->flow=FL_NONE; rt->err[0]=0;
             }
+            /* Narrow: stmt-expr that computes a callee name via a direct lowered call,
+             * then performs a single indirect call with that callee and returns cstr result.
+             * Pattern: ({ ... __ctN = _ltng_ds_fmt("%s",_ltng_v_cstr(CALL(...))); ... __ltng_call_indirect(__ctN, _ltng_v_null(), l,c,nargs, ...) ... }) */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"__ltng_call_indirect(") &&
+               !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ah_") && !strstr(lowered,"_ltng_obj_") &&
+               count_substr(lowered,"__ltng_call_indirect(")==1){
+                const char *ctas = strstr(lowered, "_ltng_v_cstr(");
+                /* find the callee-producing call: _ltng_v_cstr(mk(_ltng_v_null(), ...)) */
+                Val calleev=Vnull(); int gotcallee=0;
+                while(ctas){
+                    /* try to parse a direct lowered call inside this _ltng_v_cstr */
+                    const char *inner = ctas + strlen("_ltng_v_cstr(");
+                    inner = ws(inner);
+                    if(strstr(inner,"_ltng_v_null()") && is_direct_lowered_call(inner)){
+                        Val rv = try_eval_lowered_call(rt,e,inner);
+                        if(rt->flow==FL_NONE){
+                            calleev = rv; gotcallee=1; break;
+                        }
+                        vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0;
+                    }
+                    ctas = strstr(ctas+1, "_ltng_v_cstr(");
+                }
+                if(gotcallee){
+                    char *callee_name = vtos(&calleev); vfree(&calleev);
+                    /* build indirect call string with literal callee */
+                    const char *ic = strstr(lowered, "__ltng_call_indirect(");
+                    /* parse the indirect call by replacing first arg token with "callee_name" */
+                    if(ic && callee_name){
+                        /* extract args after callee ident/expr */
+                        const char *p2 = ic + strlen("__ltng_call_indirect(");
+                        p2 = ws(p2);
+                        /* skip existing callee arg (identifier like __ct0) */
+                        if(*p2=='"'){ p2++; while(*p2 && *p2!='"'){ if(*p2=='\\'&&p2[1]) p2+=2; else p2++; } if(*p2=='"') p2++; }
+                        else { while(*p2 && (isalnum((unsigned char)*p2)||*p2=='_')) p2++; }
+                        /* p2 now at comma before _ltng_v_null() */
+                        char callbuf[4096];
+                        snprintf(callbuf,sizeof(callbuf),"__ltng_call_indirect(\"%s\"%s", callee_name, p2);
+                        /* trim trailing stmt-expr junk after closing paren of indirect call */
+                        /* find matching close paren */
+                        int depth=0; char *qe=callbuf;
+                        while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe[1]=0; break; } } qe++; }
+                        Val rv2=Vnull(); ASTNode *cfn=NULL;
+                        int irc = try_eval_indirect_call_expr(rt,e,callbuf,&rv2,&cfn);
+                        if(irc==1){ box_like_native(&rv2, fn_return_hint(cfn)); free(callee_name); free(src); return rv2; }
+                        if(irc<0){ free(callee_name); free(src); return Vnull(); }
+                        vfree(&rv2);
+                    }
+                    free(callee_name);
+                } else {
+                    vfree(&calleev);
+                }
+            }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
              * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
             if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
