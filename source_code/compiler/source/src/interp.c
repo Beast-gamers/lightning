@@ -3192,6 +3192,52 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     vfree(&calleev);
                 }
             }
+            /* Narrow: length/element read of an array-returning lowered call via ah unpack.
+             * Pattern: ({ ... _ltng_ah_box(_ltng_v_ah(CALL(...))) ... _ltng_ah_unpack(...) ... }) */
+            if(strstr(lowered,"_ltng_ah_unpack(") && strstr(lowered,"_ltng_v_ah(") && strstr(lowered,"_ltng_ah_box(")){
+                const char *vah = strstr(lowered,"_ltng_v_ah(");
+                if(vah){
+                    const char *inner = vah + strlen("_ltng_v_ah(");
+                    if(is_direct_lowered_call(inner)){
+                        Val rv = try_eval_lowered_call(rt,e,inner);
+                        if(rt->flow==FL_NONE){
+                            int has_get = !!strstr(lowered,"_ltng_arr_get(");
+                            int has_mut = !!(strstr(lowered,"_ltng_arr_push") || strstr(lowered,"_ltng_arr_set") || strstr(lowered,"_ltng_arr_remove") || strstr(lowered,"_ltng_arr_insert") || strstr(lowered,"_ltng_arr_sort") || strstr(lowered,"_ltng_arr_reverse"));
+                            int has_slice = !!strstr(lowered,"_ltng_arr_slice(");
+                            int has_copy = !!strstr(lowered,"_ltng_arr_copy(");
+                            /* length result: copy-to-temp then retbuf_fmt("%d", __tlN) or direct ->len */
+                            if(!has_get && !has_mut && !has_slice && (strstr(lowered,"->len") || strstr(lowered,"__tl")) && (strstr(lowered,"_ltng_retbuf_fmt(\"%d\"") || strstr(lowered,"->len"))){
+                                long long nlen = (rv.tag==V_ARR && rv.a) ? (long long)rv.a->n : 0;
+                                vfree(&rv); free(src); return Vint(nlen);
+                            }
+                            /* element read: _ltng_arr_get(__ah0->d, __ah0->len, IDX) */
+                            if(has_get && !has_mut && !has_slice && !has_copy && rv.tag==V_ARR && rv.a){
+                                const char *ag = strstr(lowered,"_ltng_arr_get(");
+                                if(ag){
+                                    /* args: (d, len, idx) - skip first two args */
+                                    const char *ap = ag + strlen("_ltng_arr_get(");
+                                    int depth=0; int argi=0; const char *arg2=NULL;
+                                    for(const char *q=ap; *q; q++){
+                                        if(*q=='(') depth++;
+                                        else if(*q==')'){ if(depth==0) break; depth--; }
+                                        else if(*q==',' && depth==0){ argi++; if(argi==2){ arg2=q+1; break; } }
+                                    }
+                                    if(arg2){
+                                        const char *ep=ws(arg2);
+                                        Val iv = eval_expr_p(rt,e,&ep);
+                                        if(rt->flow==FL_NONE){
+                                            long long idx=vtoi(&iv); vfree(&iv);
+                                            long long i0 = idx>0?idx-1:(long long)rv.a->n+idx;
+                                            if(idx!=0 && i0>=0 && i0<rv.a->n){ Val outv=vcopy(&rv.a->v[i0]); vfree(&rv); free(src); return outv; }
+                                        } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+                                    }
+                                }
+                            }
+                            vfree(&rv);
+                        } else { vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                    }
+                }
+            }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
              * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
             if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
