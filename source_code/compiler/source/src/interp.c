@@ -1745,6 +1745,33 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     if(!call) return Vnull();
     const char *name = call->name;
     if(!name) return Vnull();
+    if(!name[0]){
+        /* lowered writeback stmt-expr (obj-field array mutation): copy temp array back to field */
+        const char *v = call->value;
+        if(v && strstr(v, "_ltng_ah_unbox(") && strstr(v, "_ltng_arr_copy(")){
+            const char *unb = strstr(v, "_ltng_ah_unbox(");
+            if(unb){
+                unb += strlen("_ltng_ah_unbox(");
+                char dest[256]={0}; size_t di=0; while(unb[di] && unb[di]!=')' && di+1<sizeof(dest)){ dest[di]=unb[di]; di++; } dest[di]=0;
+                const char *ne = strstr(v, "!=");
+                char tmpah[256]={0};
+                if(ne){ ne+=2; while(*ne==' ') ne++; size_t ti=0; while(ne[ti] && ne[ti]!=')' && ne[ti]!=' ' && ti+1<sizeof(tmpah)){ tmpah[ti]=ne[ti]; ti++; } tmpah[ti]=0; }
+                char tmpname[256]={0}; size_t tl=strlen(tmpah);
+                if(tl>4 && strcmp(tmpah+tl-4,"__ah")==0){ memcpy(tmpname,tmpah,tl-4); tmpname[tl-4]=0; }
+                Bind *srcb = tmpname[0]?env_find(global_parent,tmpname):NULL;
+                Bind *dstb = dest[0]?env_find(global_parent,dest):NULL;
+                if(srcb && dstb && srcb->v.tag==V_ARR){ vfree(&dstb->v); dstb->v = vcopy(&srcb->v); return Vnull(); }
+            }
+        }
+        /* generic: try evaluating lowered value as expression */
+        if(v && v[0]){
+            const char *pp = v;
+            Val rv = eval_expr_p(rt, global_parent, &pp);
+            if(rt->flow==FL_NONE) return rv;
+            vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0;
+        }
+        rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported empty call"); return Vnull();
+    }
     /* builtin: islocked(var) */
     if(strcmp(name,"islocked")==0){
         ASTNode *a0=call->args;
