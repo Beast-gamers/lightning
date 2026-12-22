@@ -275,6 +275,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv);
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
+static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out);
 static void coerce_param_type(ASTNode*param, Val*inout);
 static int fn_return_hint(ASTNode*fn);
 static void box_like_native(Val *out, int type_hint);
@@ -466,25 +467,56 @@ static int eval_unbox_len_read(R*rt, Env*e, const char *body, Val *outv){
 static int eval_unbox_elem_read(R*rt, Env*e, const char *body, Val *outv){
     if(!body || !strstr(body,"_ltng_ah_unbox(")) return 0;
     if(!strstr(body,"_ltng_arr_get(") && !strstr(body,"__ah0->d[") && !strstr(body,"__ah->d[")) return 0;
-    if(strstr(body,"_ltng_ah_pack(") || strstr(body,"_ltng_arr_set(") || strstr(body,"_ltng_obj_set(")) return 0;
+    if(strstr(body,"_ltng_arr_set(") || strstr(body,"_ltng_obj_set(")) return 0;
+    /* Allow only the pure read-only pack/unbox roundtrip form. */
+    if(strstr(body,"_ltng_ah_pack(")){
+        if(!strstr(body,"_ltng_ah_unbox(_ltng_ah_pack(")) return 0;
+        if(strstr(body,"_ltng_arr_push(") || strstr(body,"_ltng_arr_sort(") || strstr(body,"_ltng_arr_reverse(") ||
+           strstr(body,"_ltng_arr_insert(") || strstr(body,"_ltng_arr_remove(") || strstr(body,"_ltng_arr_filter(") ||
+           strstr(body,"_ltng_arr_map(")) return 0;
+    }
 
     char vname[256]={0};
-    const char *dn=strstr(body,"_ltng_ds_new(");
-    if(dn){
-        const char *p=ws(dn+strlen("_ltng_ds_new("));
-        if(*p=='"') return 0;
+    /* pack/unbox roundtrip: _ltng_ah_unbox(_ltng_ah_pack(NAME__ah->d, ...)) */
+    const char *pack = strstr(body,"_ltng_ah_unbox(_ltng_ah_pack(");
+    if(pack){
+        const char *p=ws(pack + strlen("_ltng_ah_unbox(_ltng_ah_pack("));
         const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
         size_t vn=(size_t)(p-id0);
         if(vn==0||vn>=sizeof(vname)) return 0;
         memcpy(vname,id0,vn); vname[vn]=0;
+        char *sfx=strstr(vname,"__ah"); if(sfx) *sfx=0;
     } else {
-        const char *ub=strstr(body,"_ltng_ah_unbox(");
-        const char *p=ws(ub+strlen("_ltng_ah_unbox("));
-        if(strncmp(p,"_ltng_",6)==0) return 0; /* compiler temp, not a source var */
-        const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
-        size_t vn=(size_t)(p-id0);
-        if(vn==0||vn>=sizeof(vname)) return 0;
-        memcpy(vname,id0,vn); vname[vn]=0;
+        const char *dn=strstr(body,"_ltng_ah_unbox(_ltng_ds_new(");
+        if(!dn) dn=NULL;
+        if(dn){
+            const char *p=ws(dn+strlen("_ltng_ah_unbox(_ltng_ds_new("));
+            if(*p=='"') return 0;
+            const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+            size_t vn=(size_t)(p-id0);
+            if(vn==0||vn>=sizeof(vname)) return 0;
+            memcpy(vname,id0,vn); vname[vn]=0;
+        } else {
+            /* fallback: _ltng_ds_new(var ? var : "") pattern, but avoid ds_new("") literals */
+            const char *dn2=body;
+            while((dn2=strstr(dn2,"_ltng_ds_new("))!=NULL){
+                const char *p=ws(dn2+strlen("_ltng_ds_new("));
+                if(*p=='"'){ dn2+=13; continue; }
+                const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+                size_t vn=(size_t)(p-id0);
+                if(vn>0 && vn<sizeof(vname)){ memcpy(vname,id0,vn); vname[vn]=0; break; }
+                dn2+=13;
+            }
+            if(!vname[0]){
+                const char *ub=strstr(body,"_ltng_ah_unbox(");
+                const char *p=ws(ub+strlen("_ltng_ah_unbox("));
+                if(strncmp(p,"_ltng_",6)==0) return 0; /* compiler temp, not a source var */
+                const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+                size_t vn=(size_t)(p-id0);
+                if(vn==0||vn>=sizeof(vname)) return 0;
+                memcpy(vname,id0,vn); vname[vn]=0;
+            }
+        }
     }
     if(!vname[0]) return 0;
 
@@ -1146,6 +1178,11 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[hook-meta] try %s\n", id);
                             Val r=try_eval_lowered_call(rt,e,tmp);
                             if(rt->flow!=FL_UNSUP){ free(tmp); *pp=qe; free(id); return r; }
+                            /* If call was recognized but args couldn't be safely lowered-parsed,
+                             * normal arg parsing would misread lowered runtime args and pass wrong values. */
+                            if(rt->err[0] && strncmp(rt->err,"unsupported lowered call args",28)==0){
+                                free(tmp); free(id); vfree(&r); return Vnull(); /* keep FL_UNSUP */
+                            }
                             if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[hook-meta] unsup %s err=%s\n", id, rt->err);
                             vfree(&r); rt->flow=FL_NONE; rt->err[0]=0; free(tmp);
                         }
@@ -1762,6 +1799,89 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     return src;
 }
 
+/* Evaluate a boxed-array argument wrapper around a lowered call or array var.
+ * Native lowers array arguments through nested _ltng_v_array/_ltng_ah_unbox/
+ * _ltng_ah_box/_ltng_v_ah wrappers; unwrap only these exact wrappers and keep
+ * the interpreter's native V_ARR value. */
+static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out){
+    if(!arg || !out) return 0;
+    const char *p=ws(arg);
+    static const char *prefixes[]={
+        "_ltng_v_array(","_ltng_v_ah(","_ltng_ah_box(","_ltng_ah_unbox(",
+        "_ltng_v_from_cstr(","_ltng_v_cstr(","_ltng_ah_pack("
+    };
+    for(;;){
+        const char *w=NULL;
+        for(size_t i=0;i<sizeof(prefixes)/sizeof(prefixes[0]);i++){
+            size_t wl=strlen(prefixes[i]);
+            if(strncmp(p,prefixes[i],wl)==0){ w=p+wl; break; }
+        }
+        if(!w) break;
+        p=ws(w);
+    }
+    size_t plen=strlen(p);
+    while(plen>0 && p[plen-1]==')') plen--;
+    while(plen>0 && (p[plen-1]==' '||p[plen-1]=='\t')) plen--;
+    if(plen==0 || plen>=2048) return 0;
+    char inner[2048]; memcpy(inner,p,plen); inner[plen]=0;
+    const char *q=ws(inner);
+    /* Pure copy stmt-expr: ({ ... _ltng_ds_new(<src>) ... _ltng_arr_copy ... _ltng_ah_pack(__td*,...) ... }) 
+     * Semantically returns a copy of <src> array. Safe only when there are no
+     * other mutating helpers (push/sort/reverse/set/slice/filter/...). */
+    if(q[0]=='(' && q[1]=='{' && strstr(q,"_ltng_arr_copy(") && strstr(q,"_ltng_ah_pack(") &&
+       !strstr(q,"_ltng_arr_push(") && !strstr(q,"_ltng_arr_sort(") && !strstr(q,"_ltng_arr_reverse(") &&
+       !strstr(q,"_ltng_arr_set(") && !strstr(q,"_ltng_arr_slice(") && !strstr(q,"_ltng_arr_filter(") &&
+       !strstr(q,"_ltng_arr_map(") && !strstr(q,"_ltng_arr_remove(") && !strstr(q,"_ltng_arr_insert(")){
+        const char *ds = strstr(q, "_ltng_ds_new(");
+        if(ds){
+            const char *ap = ds + strlen("_ltng_ds_new(");
+            int depth=0; const char *ae=ap;
+            while(*ae){ if(*ae=='(') depth++; else if(*ae==')'){ if(depth==0) break; depth--; } ae++; }
+            if(*ae==')' && ae>ap){
+                size_t n=(size_t)(ae-ap);
+                if(n>0 && n<4096){
+                    char tmp2[4096]; memcpy(tmp2,ap,n); tmp2[n]=0;
+                    Val srcv; memset(&srcv,0,sizeof(srcv));
+                    if(eval_wrapped_array_arg(rt,e,tmp2,&srcv)){
+                        /* srcv is V_ARR already */
+                        *out=srcv; return 1;
+                    }
+                    /* maybe direct call */
+                    const char *sq=ws(tmp2);
+                    if(strstr(sq,"_ltng_v_null()") && is_direct_lowered_call(sq)){
+                        Val rv=try_eval_lowered_call(rt,e,sq);
+                        if(rt->flow==FL_NONE){ if(rv.tag==V_STR) varr_ensure_pipe(&rv); if(rv.tag==V_ARR){ *out=rv; return 1; } vfree(&rv); }
+                        else { vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                    }
+                }
+            }
+        }
+    }
+    if(strstr(q,"_ltng_v_null()")){
+        if(!is_direct_lowered_call(q)) return 0;
+        Val rv=try_eval_lowered_call(rt,e,q);
+        int ok=(rt->flow==FL_NONE);
+        if(!ok){ rt->flow=FL_NONE; rt->err[0]=0; vfree(&rv); return 0; }
+        if(rv.tag==V_STR) varr_ensure_pipe(&rv);
+        if(rv.tag==V_ARR){ *out=rv; return 1; }
+        vfree(&rv);
+        return 0;
+    }
+    const char *id0=q; while(isalnum((unsigned char)*id0)||*id0=='_') id0++;
+    if(id0>q && *ws(id0)==0){
+        char aname[256]={0}; size_t an=(size_t)(id0-q); if(an>=sizeof(aname)) an=sizeof(aname)-1;
+        memcpy(aname,q,an); aname[an]=0;
+        char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+        Bind *b=env_find(e,aname);
+        if(b && (b->v.tag==V_ARR || b->v.tag==V_STR)){
+            Val av=vcopy(&b->v); if(av.tag==V_STR) varr_ensure_pipe(&av);
+            if(av.tag==V_ARR){ *out=av; return 1; }
+            vfree(&av);
+        }
+    }
+    return 0;
+}
+
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     if(!lowered) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: null"); return Vnull(); }
     const char *p = lowered;
@@ -2073,14 +2193,23 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             char tmp[2048]; size_t n=(size_t)(qe-p2); if(n>0 && n<sizeof(tmp)){
                 memcpy(tmp,p2,n); tmp[n]=0;
                 Val av = Vnull();
+                if(strncmp(tmp,"_ltng_v_array(",14)==0 || strncmp(tmp,"_ltng_v_ah(",11)==0 ||
+                   strncmp(tmp,"_ltng_ah_box(",13)==0 || strncmp(tmp,"_ltng_ah_unbox(",15)==0){
+                    if(eval_wrapped_array_arg(rt,e,tmp,&av)){ p2=qe; args[argc++]=av; continue; }
+                    rt->flow=FL_NONE; rt->err[0]=0;
+                }
                 if(strstr(tmp,"_ltng_v_null()")){
                     av = try_eval_lowered_call(rt,e,tmp);
                     if(rt->flow!=FL_UNSUP){ p2=qe; args[argc++]=av; continue; }
                     rt->flow=FL_NONE; rt->err[0]=0; vfree(&av); av=Vnull();
                     /* contains lowered call but can't unwrap safely */
-                    break;
+                    for(int i=0;i<argc;i++) vfree(&args[i]);
+                    rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call args: %s", fname); return Vnull();
                 }
-                if(strstr(tmp,"_ltng_")){ /* lowered runtime helper - unsafe to eval as plain expr */ break; }
+                if(strstr(tmp,"_ltng_")){ /* lowered runtime helper - unsafe to eval as plain expr */
+                    for(int i=0;i<argc;i++) vfree(&args[i]);
+                    rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call args: %s", fname); return Vnull();
+                }
                 const char *ep=tmp; av=eval_expr_p(rt,e,&ep); ep=ws(ep);
                 if(rt->flow==FL_NONE && (*ep==0 || ep==tmp+n)){ p2=qe; args[argc++]=av; continue; }
                 vfree(&av); CLEAR_PARSE_FAIL(rt,args,argc);
@@ -2520,6 +2649,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
             char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
             char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+            /* for-in temp arrays may depend on copy/slice mutations not executed by interpreter */
             /* for-in temp arrays may depend on copy/slice mutations not executed by interpreter */
             if(strncmp(aname,"__fi_",5)==0){ free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"for-in temp array pack"); return Vnull(); }
             Bind *b=env_find(e,aname);
