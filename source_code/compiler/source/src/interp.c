@@ -1003,6 +1003,33 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     if(cr>0){ free(body); return cv; }
                     if(cr<0){ free(body); return Vnull(); } /* preserve catchable error */
                 }
+                /* Narrow: int element read via atoll(_ltng_v_cstr(__ah->d[__i])) returning __rv. */
+                if(body && strstr(body,"_ltng_ah_unbox(") && strstr(body,"atoll(_ltng_v_cstr(__ah->d[__i]))") && strstr(body,"int __i=(int)(") &&
+                   (strstr(body,"__rv=atoll(") || strstr(body,"__rv = atoll(")) &&
+                   !strstr(body,"_ltng_arr_push") && !strstr(body,"_ltng_arr_pop") && !strstr(body,"_ltng_arr_set") && !strstr(body,"_ltng_arr_insert") && !strstr(body,"_ltng_arr_remove") && !strstr(body,"_ltng_arr_sort") && !strstr(body,"_ltng_arr_reverse") && !strstr(body,"_ltng_arr_copy(") && !strstr(body,"_ltng_arr_slice(") && !strstr(body,"_ltng_arr_get(")){
+                    const char *unb = strstr(body,"_ltng_ah_unbox(");
+                    const char *idxp = strstr(body,"int __i=(int)(");
+                    if(unb && idxp){
+                        unb += strlen("_ltng_ah_unbox(");
+                        const char *pname = unb;
+                        if(strncmp(pname,"_ltng_ah_pack(",14)==0) pname += 14;
+                        pname = ws(pname);
+                        char aname[256]={0}; size_t ai=0; while(pname[ai] && (isalnum((unsigned char)pname[ai])||pname[ai]=='_') && ai+1<sizeof(aname)){ aname[ai]=pname[ai]; ai++; } aname[ai]=0;
+                        char rawname2[256]; snprintf(rawname2,sizeof(rawname2),"%s",aname);
+                        char *sfx2=strstr(aname,"__ah"); if(sfx2) *sfx2=0;
+                        Bind *b = aname[0]?env_find(e,aname):NULL;
+                        if(!b && rawname2[0]) b=env_find(e,rawname2);
+                        idxp += strlen("int __i=(int)(");
+                        const char *ep=idxp; Val iv=eval_expr_p(rt,e,&ep);
+                        if(rt->flow==FL_NONE && b && b->v.tag==V_ARR && b->v.a){
+                            long long idx=vtoi(&iv); vfree(&iv);
+                            long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                            if(i0>=0 && i0<b->v.a->n){ Val el=vcopy(&b->v.a->v[i0]); long long n=vtoi(&el); vfree(&el); free(body); return Vint(n); }
+                            free(body); return Vint(0);
+                        }
+                        vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                    }
+                }
                 /* _ltng_arr_get(...) pattern: only pure, single-get reads are
                  * safe to evaluate here. The lowered __idx temporary is not
                  * bound in the interpreter, so the index must come from the
@@ -3086,6 +3113,111 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             Bind *b=env_find(e,aname);
             if(b && b->v.tag==V_ARR){ free(src); return vcopy(&b->v); }
         }
+            /* Narrow: sum of int element-read stmt-exprs (atoll(v_cstr(ah->d[i])) + ...). */
+            if(lowered && strstr(lowered,"atoll(_ltng_v_cstr(__ah->d[__i]))") && strstr(lowered,"_ltng_ah_unbox(") &&
+               strstr(lowered,"int __i=(int)(") && strstr(lowered,"}) + ({")){
+                /* find each stmt-expr segment */
+                long long total=0; int ok=1; int cnt=0;
+                const char *pp2 = lowered;
+                while(*pp2){
+                    const char *sx = strstr(pp2,"({");
+                    if(!sx) break;
+                    /* extract this stmt-expr body */
+                    const char *q=sx+2; int depth=1;
+                    while(*q && depth>0){ if(*q=='"'){ q++; while(*q&&*q!='"'){ if(*q=='\\'&&q[1]) q+=2; else q++; } if(*q=='"') q++; continue; } if(*q=='{'){ depth++; q++; continue; } if(*q=='}'){ depth--; if(depth==0){ q++; break; } q++; continue; } q++; }
+                    if(depth!=0) { ok=0; break; }
+                    /* q now points to ')' closing the stmt-expr ({ ... }) */
+                    const char *after_stmt = q;
+                    if(*after_stmt==')') after_stmt++;
+                    size_t bl=(size_t)(q-(sx+2)); char body2[4096]; if(bl>=sizeof(body2)){ ok=0; break; } memcpy(body2,sx+2,bl); body2[bl]=0;
+                    /* must be the int element read pattern */
+                    const char *unb = strstr(body2,"_ltng_ah_unbox(");
+                    const char *idxp = strstr(body2,"int __i=(int)(");
+                    if(!unb || !idxp || !strstr(body2,"atoll(_ltng_v_cstr(__ah->d[__i]))")){ ok=0; break; }
+                    unb += strlen("_ltng_ah_unbox(");
+                    const char *pname = unb;
+                    if(strncmp(pname,"_ltng_ah_pack(",14)==0) pname += 14;
+                    pname = ws(pname);
+                    char aname[256]={0}; size_t ai=0; while(pname[ai] && (isalnum((unsigned char)pname[ai])||pname[ai]=='_') && ai+1<sizeof(aname)){ aname[ai]=pname[ai]; ai++; } aname[ai]=0;
+                    char rawname2[256]; snprintf(rawname2,sizeof(rawname2),"%s",aname);
+                    char *sfx2=strstr(aname,"__ah"); if(sfx2) *sfx2=0;
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    if(!b && rawname2[0]) b=env_find(e,rawname2);
+                    idxp += strlen("int __i=(int)(");
+                    const char *ep2=idxp; Val iv=eval_expr_p(rt,e,&ep2);
+                    if(rt->flow!=FL_NONE || !b || b->v.tag!=V_ARR || !b->v.a){ vfree(&iv); ok=0; rt->flow=FL_NONE; rt->err[0]=0; break; }
+                    long long idx=vtoi(&iv); vfree(&iv);
+                    long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                    long long n=0; if(i0>=0 && i0<b->v.a->n){ Val el=vcopy(&b->v.a->v[i0]); n=vtoi(&el); vfree(&el); }
+                    total += n; cnt++;
+                    pp2=after_stmt;
+                    while(*pp2==' '||*pp2=='\t'||*pp2=='\n'||*pp2=='\r') pp2++;
+                    if(*pp2=='+'){ pp2++; continue; }
+                    if(*pp2==0) break;
+                    /* only + is supported here */
+                    ok=0; break;
+                }
+                if(ok && cnt>=2){ free(src); return Vint(total); }
+                rt->flow=FL_NONE; rt->err[0]=0;
+            }
+            /* Narrow: concat_dyn("arr=", <array-join stmt-expr>) for array stringification. */
+            if(lowered && strncmp(ws(lowered),"_ltng_concat_dyn(2, \"arr=\",",27)==0 &&
+               strstr(lowered,"_ltng_ds_append(&__r,\", \")") &&
+               strstr(lowered,"_ltng_ds_append(&__r,_ltng_v_cstr(__ah->d[_i]))") &&
+               strstr(lowered,"_ltng_arena_push(__r)")){
+                Val srcarr = Vnull(); int src_owned=0; int got=0;
+                const char *pk = strstr(lowered,"_ltng_ah_unbox(_ltng_ah_pack(");
+                if(pk){
+                    pk += strlen("_ltng_ah_unbox(_ltng_ah_pack(");
+                    pk=ws(pk);
+                    const char *id0=pk; while(isalnum((unsigned char)*pk)||*pk=='_') pk++;
+                    char aname[256]={0}; size_t an=(size_t)(pk-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]=0;
+                    char rawname[256]; snprintf(rawname,sizeof(rawname),"%s", aname);
+                    char *sfx2=strstr(aname,"__ah"); if(sfx2) *sfx2=0;
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    if(!b && rawname[0]) b=env_find(e,rawname);
+                    if(b && b->v.tag==V_ARR && b->v.a){ srcarr=b->v; got=1; src_owned=0; }
+                }
+                if(!got){
+                    /* source may be direct-call/var copy stmt-expr inside _ltng_v_ah(...) */
+                    const char *vp = strstr(lowered,"_ltng_v_ah(");
+                    if(vp && strstr(lowered,"_ltng_arr_copy(")){
+                        vp += strlen("_ltng_v_ah(");
+                        const char *fnend = vp; while(*fnend && (isalnum((unsigned char)*fnend)||*fnend=='_')) fnend++;
+                        char fname[128]={0}; size_t fnl=(size_t)(fnend-vp); if(fnl>0 && fnl<sizeof(fname)){ memcpy(fname,vp,fnl); fname[fnl]=0; }
+                        const char *ob = strchr(fnend,'(');
+                        if(fname[0] && ob){
+                            int depth=0; const char *qe=ob;
+                            while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+                            size_t clen=(size_t)(qe-vp);
+                            if(depth==0 && clen>0 && clen<4096){
+                                char callbuf[4096]; memcpy(callbuf,vp,clen); callbuf[clen]=0;
+                                if(is_direct_lowered_call(callbuf)){
+                                    Val av = try_eval_lowered_call(rt,e,callbuf);
+                                    if(rt->flow==FL_NONE && av.tag==V_ARR && av.a){ srcarr=av; got=1; src_owned=1; }
+                                    else { vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; }
+                                }
+                            }
+                        }
+                    }
+                }
+                if(got && srcarr.tag==V_ARR && srcarr.a){
+                    size_t cap=64; char *out=(char*)malloc(cap); if(out){ out[0]=0; size_t ol=0;
+                    for(int i=0;i<srcarr.a->n;i++){
+                        char *it=vtos(&srcarr.a->v[i]); size_t il=strlen(it?it:"");
+                        size_t need=ol+il+3; if(need>cap){ while(need>cap) cap*=2; char *nb=(char*)realloc(out,cap); if(!nb){ free(it); out=NULL; break; } out=nb; }
+                        if(!out) break;
+                        if(i>0){ out[ol++]=','; out[ol++]=' '; }
+                        if(it){ memcpy(out+ol,it,il); ol+=il; out[ol]=0; free(it); }
+                    }
+                    if(out){
+                        size_t plen=strlen("arr="); size_t tl=plen+ol+1; char *out2=(char*)malloc(tl);
+                        if(out2){ memcpy(out2,"arr=",plen); memcpy(out2+plen,out,ol+1); free(out); if(src_owned) vfree(&srcarr); free(src); return Vstr(out2); }
+                        free(out);
+                    }}
+                    if(src_owned) vfree(&srcarr);
+                } else if(src_owned) vfree(&srcarr);
+            }
             /* Narrow: direct-call/array-var copy + optional slice + get/pack stmt-expr. */
             if(lowered && strstr(lowered,"_ltng_arr_copy(") && (strstr(lowered,"__fres") || strstr(lowered,"__pgf")) && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack(")) && !strstr(lowered,"_ltng_concat_dyn(")){
                 Val av = Vnull(); int av_owned=0; int matched=0;

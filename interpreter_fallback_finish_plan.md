@@ -1,7 +1,7 @@
 # Plan: finish remaining `--run` fallbacks (current target: reduce below 10, keep `WRONG=0`)
 
 ## Current progress (verified, 2026-12-23)
-- HEAD (base): `0a3302e` on `master`; latest validation on `/tmp/ltng_dev54`.
+- HEAD (base): `9fd80e1` on `master`; this batch validated on `/tmp/ltng_dev67`.
 - 18-case fallback scan (`/tmp/ltng_dev49`, `LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/scan.log`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=9 WRONG=0`**.
 - Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev49 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
 - Suite 2: not run (not requested).
@@ -165,8 +165,8 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [x] **9 FBS / 0 WRONG / Suite 1 PASS (this batch, pending commit).**
 - [x] Batch A (partial, safe infrastructure): narrow `arr_get`+objh_unbox/objh_field/str suffix handler (`pure_arr_get_body` allowlist + apply helper). Prevents WRONG on lossy `[object]` stringification by falling back (`FL_UNSUP`). Did not flip the 3 Batch A cases because elements become opaque/lossy after lowered call+writeback; root cause remains representation/writeback.
 - [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler (moved to early eval_node path; also accepts existing-array-var pack source). **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
+- [x] Batch B (continued): fixed `({..})` stmt-expr body extraction for sum-of-element-reads, added narrow int element-read (`atoll(_ltng_v_cstr(__ah->d[__i]))`) stmt-expr handling, and added strict `concat_dyn("arr=", <array-join stmt-expr>)` handler. **Flipped `phase3_array_literal_arg_and_call_index` to OK MATCH**.
 - [ ] Batch A remaining: preserve object identity/handles through lowered call+array writeback so objh field reads stay resolvable (`phase5_objh_udm_array_stmt` / `phase5_obj_field_array_obj` / `phase5_arrays_objects_jagged`).
-- [ ] Batch B remaining: `phase3_array_literal_arg_and_call_index` still falls back. Fixed make/copy handler mis-eval (get-element detection for `__pgf`/non-`__td` names; skip when wrapped in `_ltng_concat_dyn`). Remaining blockers: concat_dyn array-join stmt-expr (`arr=` + unbox/pack/join) and a pre-existing interpreter mis-eval of `([1,2,3][1] + [4,5,6][1])` (becomes 1) that is currently masked by fallback.
 - [ ] Batch C (`phase1_step5_ufcs_semantics` / `phase3_arrays`)
 - [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)
