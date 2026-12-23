@@ -886,6 +886,24 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
     }
     /* paren or C-cast */
     if(*p=='('){
+        /* C-style cast: (int)expr, (long long)expr, etc. */
+        {
+            const char *cp = ws(p+1);
+            const char *after = NULL;
+            if(strncmp(cp,"long long)",10)==0) after = cp+10;
+            else if(strncmp(cp,"double)",7)==0) after = cp+7;
+            else if(strncmp(cp,"float)",6)==0) after = cp+6;
+            else if(strncmp(cp,"long)",5)==0) after = cp+5;
+            else if(strncmp(cp,"int)",4)==0) after = cp+4;
+            else if(strncmp(cp,"char)",5)==0) after = cp+5;
+            if(after){
+                *pp = ws(after);
+                Val cv = parse_primary(rt,e,pp);
+                const char *q2 = ws(*pp);
+                if(q2 && *q2==')'){ /* consume closing paren of outer grouping if present */ *pp = q2+1; }
+                return cv;
+            }
+        }
         /* GNU statement expr ({ ... }) */
         if(p[1]=='{'){
             const char *q=p+2; int depth=1;
@@ -1976,6 +1994,10 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
         while(*q){ char c=*q; if(!(isdigit((unsigned char)c)||c==' '||c=='+'||c=='-'||c=='*'||c=='/'||c=='%'||c=='('||c==')'||c=='.'||c=='\t')){ num_only=0; break; } q++; }
         if(num_only && q!=lowered){ if(src) free(src); return Sdup(lowered); }
     }
+    /* prefer lowered when src looks like a truncated ternary but lowered is complete */
+    if(src && lowered && strchr(src,'?') && !strchr(src,':') && strchr(lowered,'?') && strchr(lowered,':')){
+        free(src); return Sdup(lowered);
+    }
     return src;
 }
 
@@ -2850,9 +2872,20 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         const char *lnp=strstr(lowered,"__ah->len");
         const char *p0=lnp; while(p0>lowered && (isalnum((unsigned char)p0[-1])||p0[-1]=='_')) p0--;
         size_t nlen=(size_t)(lnp-p0); char aname[256];
-        if(nlen<sizeof(aname)){ memcpy(aname,p0,nlen); aname[nlen]=0; Bind*b=env_find(e,aname);
-            if(b && b->v.tag==V_ARR && b->v.a){ free(src); return Vint(b->v.a->n); }
-            if(b && b->v.tag==V_STR){ free(src); return Vint((long long)strlen(b->v.s?b->v.s:"")); }
+        if(nlen<sizeof(aname)){
+            memcpy(aname,p0,nlen); aname[nlen]=0;
+            /* only handle when the whole expression is just this length read (optionally cast/parens) */
+            const char *aft = lnp + strlen("__ah->len");
+            int only_len = 1;
+            /* prefix must be only casts/parens/spaces */
+            for(const char *pp=lowered; pp<p0; pp++){ char c=*pp; if(c=='('||c==')'||c==' '||c=='\t') continue; if(strncmp(pp,"int",3)==0){ pp+=2; continue; } if(strncmp(pp,"long",4)==0){ pp+=3; continue; } only_len=0; break; }
+            /* suffix must be only parens/spaces */
+            for(const char *pp=aft; only_len && *pp; pp++){ char c=*pp; if(c=='('||c==')'||c==' '||c=='\t') continue; only_len=0; break; }
+            if(only_len){
+                Bind*b=env_find(e,aname);
+                if(b && b->v.tag==V_ARR && b->v.a){ free(src); return Vint(b->v.a->n); }
+                if(b && b->v.tag==V_STR){ free(src); return Vint((long long)strlen(b->v.s?b->v.s:"")); }
+            }
         }
     }
     if (lowered && strstr(lowered, "_ltng_")) {
