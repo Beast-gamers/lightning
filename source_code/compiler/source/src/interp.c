@@ -3087,7 +3087,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             if(b && b->v.tag==V_ARR){ free(src); return vcopy(&b->v); }
         }
             /* Narrow: direct-call/array-var copy + optional slice + get/pack stmt-expr. */
-            if(lowered && strstr(lowered,"_ltng_arr_copy(") && strstr(lowered,"__fres") && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack("))){
+            if(lowered && strstr(lowered,"_ltng_arr_copy(") && (strstr(lowered,"__fres") || strstr(lowered,"__pgf")) && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack("))){
                 Val av = Vnull(); int av_owned=0; int matched=0;
                 const char *callp = strstr(lowered,"_ltng_v_ah(");
                 if(callp){
