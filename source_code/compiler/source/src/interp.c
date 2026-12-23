@@ -709,14 +709,71 @@ static int eval_typed_rhs_stmt_expr(R*rt, Env*e, const char *body, Val *out){
 /* A read-only array-get stmt-expr may contain only the get helper itself and
  * the explicit index-zero error throw. Any other runtime helper (writeback,
  * ds/obj/ah ops, indirect calls) is unsafe to interpret as a plain read. */
+/* Exact suffix: char *__r = _ltng_objh_unbox(__av) ? _ltng_objh_field(__av,"FIELD") : _ltng_str(__av?__av:""); __r; */
+static int arr_get_objfield_suffix(const char *body, char *field, size_t flen){
+    if(!body || !field || flen==0) return 0;
+    field[0]=0;
+    const char *p = strstr(body, "_ltng_objh_unbox(__av) ? _ltng_objh_field(__av,\"");
+    if(!p) return 0;
+    const char *fs = p + strlen("_ltng_objh_unbox(__av) ? _ltng_objh_field(__av,\"");
+    const char *fe = strchr(fs,'"');
+    if(!fe) return 0;
+    size_t n = (size_t)(fe-fs);
+    if(n==0 || n+1>flen) return 0;
+    const char *tail = fe;
+    const char *expect = "\") : _ltng_str(__av?__av:\"\");";
+    if(strncmp(tail, expect, strlen(expect))!=0) return 0;
+    /* ensure __r is returned and no other unexpected objh/str calls */
+    if(!strstr(body, "char *__r = _ltng_objh_unbox(__av)")) return 0;
+    if(!strstr(tail, "__r;")) return 0;
+    memcpy(field, fs, n); field[n]=0;
+    return 1;
+}
+
+/* Apply objh_unbox/objh_field/str suffix to an array element value.
+ * Returns 1 if handled (out set), 0 if suffix not present, -1 if UNSUP. */
+static int apply_arr_get_objfield_suffix(R*rt, const char *body, Val *elem, Val *out){
+    char __objf[256];
+    if(!arr_get_objfield_suffix(body,__objf,sizeof(__objf))) return 0;
+    /* Apply: objh_unbox(__av) ? objh_field(__av,"field") : _ltng_str(__av?__av:"") */
+    int is_obj = 0;
+    Val *fv = NULL;
+    if(elem->tag==V_OBJ && elem->o){ is_obj=1; fv=obj_get_ref(elem,__objf); }
+    else if(elem->tag==V_STR && elem->s && elem->s[0]){
+        /* pipe-encoded object string "k|v|k|v" */
+        if(strncmp(elem->s,"__ltng_objh:",12)!=0 && strncmp(elem->s,"__ltng_obj:",11)!=0 && strchr(elem->s,'|')){
+            Val ov; memset(&ov,0,sizeof(ov)); ov.tag=V_OBJ; ov.o=NULL;
+            char *tmp2=Sdup(elem->s); if(tmp2){ char *save2=NULL; char *tk=strtok_r(tmp2,"|",&save2); char *lastk=NULL; while(tk){ if(!lastk){ lastk=Sdup(tk); } else { obj_set(&ov,lastk,Vstr(tk)); free(lastk); lastk=NULL; } tk=strtok_r(NULL,"|",&save2); } if(lastk){ obj_set(&ov,lastk,Vstr("")); free(lastk); } free(tmp2); }
+            fv=obj_get_ref(&ov,__objf);
+            if(fv){ *out=vcopy(fv); vfree(&ov); return 1; }
+            vfree(&ov);
+            /* not a real pipe-map object; fall through to string fallback */
+        } else if(strncmp(elem->s,"__ltng_objh:",12)==0 || strncmp(elem->s,"__ltng_obj:",11)==0){
+            /* opaque handle - cannot safely resolve without runtime table */
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported objh handle field read"); return -1;
+        }
+    }
+    if(is_obj){ *out = fv?vcopy(fv):Vstr(""); return 1; }
+    /* non-object: _ltng_str(__av?__av:"") */
+    { char *s=vtos(elem);
+      /* lossy V_OBJ stringification - cannot recover fields; fallback-safe */
+      if(s && strcmp(s,"[object]")==0){ free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported objh handle field read"); return -1; }
+      *out=Vstr(s?s:""); free(s); return 1; }
+}
+
 static int pure_arr_get_body(const char *body){
     if(!body || count_substr(body,"_ltng_arr_get(")!=1) return 0;
+    char _f[256];
+    int objfield = arr_get_objfield_suffix(body, _f, sizeof(_f));
     const char *scan=body;
     while((scan=strstr(scan,"_ltng_"))!=NULL){
         /* Skip identifier names like __ltng_cur (underscore-prefixed temp). */
         if(scan > body && scan[-1]=='_'){ scan += 6; continue; }
         if(strncmp(scan,"_ltng_arr_get(",14)==0){ scan+=14; continue; }
         if(strncmp(scan,"_ltng_throw_value(",18)==0){ scan+=18; continue; }
+        if(objfield && strncmp(scan,"_ltng_objh_unbox(",17)==0){ scan+=17; continue; }
+        if(objfield && strncmp(scan,"_ltng_objh_field(",17)==0){ scan+=17; continue; }
+        if(objfield && strncmp(scan,"_ltng_str(",10)==0){ scan+=10; continue; }
         return 0;
     }
     if(strstr(body,"__ltng_call_indirect")) return 0;
@@ -985,7 +1042,12 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
                         long long n=b->v.a->n;
                         long long i0 = idx>0 ? idx-1 : n+idx;
-                        if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(body); return rv; }
+                        if(i0>=0 && i0<n){
+                            Val rv=vcopy(&b->v.a->v[i0]);
+                            Val out=Vnull(); int ar=apply_arr_get_objfield_suffix(rt, body, &rv, &out);
+                            if(ar!=0){ vfree(&rv); free(body); return out; }
+                            free(body); return rv;
+                        }
                         /* out of bounds: native arr_get returns ""/0 depending on context */
                         if(strstr(body,"atoll(") || strstr(body,"atof(")){
                             int isf = (strstr(body,"atof(")!=NULL);
@@ -2970,7 +3032,12 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             long long n=b->v.a->n;
                             if(idx==0){ free(src); rt_throw(rt,"Error","Array index 0 is invalid (1-based indexing)",0,0); return Vnull(); }
                             long long i0 = idx>0 ? idx-1 : n+idx;
-                            if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); free(src); return rv; }
+                            if(i0>=0 && i0<n){
+                                Val rv=vcopy(&b->v.a->v[i0]);
+                                Val out=Vnull(); int ar=apply_arr_get_objfield_suffix(rt, lowered, &rv, &out);
+                                if(ar!=0){ vfree(&rv); free(src); return out; }
+                                free(src); return rv;
+                            }
                             /* out of bounds: native arr_get returns ""/0 depending on context */
                             if(lowered && (strstr(lowered,"atoll(") || strstr(lowered,"atof("))){
                                 int isf = (strstr(lowered,"atof(")!=NULL);
@@ -3278,7 +3345,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     if(b && b->v.tag==V_ARR && b->v.a && idx!=0){
                         long long n=b->v.a->n;
                         long long i0 = idx>0?idx-1:n+idx;
-                        if(i0>=0 && i0<n){ free(src); return vcopy(&b->v.a->v[i0]); }
+                        if(i0>=0 && i0<n){ Val rv=vcopy(&b->v.a->v[i0]); Val out=Vnull(); int ar=apply_arr_get_objfield_suffix(rt, lowered, &rv, &out); if(ar!=0){ vfree(&rv); free(src); return out; } free(src); return rv; }
                         /* out of bounds: native arr_get returns ""/0 depending on context */
                         if(lowered && (strstr(lowered,"atoll(") || strstr(lowered,"atof("))){
                             int isf = (strstr(lowered,"atof(")!=NULL);
@@ -3710,6 +3777,64 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     free(src); return Vstr("");
                                 }
                                 vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                            }
+                        }
+                    }
+                }
+            }
+            /* Narrow: make()/direct-call array copy/slice/get|pack stmt-expr (phase3_array_literal_arg_and_call_index). */
+            if(lowered && strstr(lowered,"_ltng_v_ah(") && strstr(lowered,"_ltng_arr_copy(") && strstr(lowered,"__fres")){
+                const char *callp = strstr(lowered,"_ltng_v_ah(");
+                if(callp){
+                    callp += strlen("_ltng_v_ah(");
+                    const char *fnend = callp; while(*fnend && (isalnum((unsigned char)*fnend)||*fnend=='_')) fnend++;
+                    char fname[128]={0}; size_t fnl=(size_t)(fnend-callp); if(fnl>0 && fnl<sizeof(fname)){ memcpy(fname,callp,fnl); fname[fnl]=0; }
+                    const char *ob = strchr(fnend,'(');
+                    if(fname[0] && ob){
+                        int depth=0; const char *qe=ob;
+                        while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+                        size_t clen=(size_t)(qe-callp);
+                        if(depth==0 && clen>0 && clen<4096){
+                            char callbuf[4096]; memcpy(callbuf,callp,clen); callbuf[clen]=0;
+                            if(is_direct_lowered_call(callbuf)){
+                                Val av = try_eval_lowered_call(rt,e,callbuf);
+                                if(rt->flow==FL_NONE && av.tag==V_ARR && av.a){
+                                    Val cpv = Varr();
+                                    for(int i=0;i<av.a->n;i++) varr_push(&cpv, vcopy(&av.a->v[i]));
+                                    const char *sl = strstr(lowered,"_ltng_arr_slice(");
+                                    if(sl){
+                                        const char *s1 = strstr(sl,"(int)(");
+                                        const char *s2 = s1?strstr(s1+6,"(int)("):NULL;
+                                        if(s1 && s2){
+                                            long long sidx = atoll(s1+6);
+                                            long long eidx = atoll(s2+6);
+                                            long long nlen = eidx - sidx;
+                                            Val svv = Varr();
+                                            if(sidx!=0 && nlen>0){
+                                                int si = (sidx>0)?(int)(sidx-1):(int)cpv.a->n + (int)sidx;
+                                                for(int k=0;k<(int)nlen;k++){ int idxi=si+k; if(idxi>=0 && idxi<cpv.a->n) varr_push(&svv, vcopy(&cpv.a->v[idxi])); }
+                                            }
+                                            vfree(&cpv); cpv = svv;
+                                        }
+                                    }
+                                    /* final get element? */
+                                    const char *gp = strstr(lowered,"__fres");
+                                    int gotg=0; long long gidx=0;
+                                    if(gp && strstr(gp,"__td") && strstr(gp,"(({ int __i=(int)(")){
+                                        const char *gpp = strstr(gp,"(({ int __i=(int)(");
+                                        if(gpp){ gidx = atoll(gpp + strlen("(({ int __i=(int)(")); gotg=1; }
+                                    }
+                                    if(gotg){
+                                        long long i0 = gidx>0 ? gidx-1 : (long long)cpv.a->n + gidx;
+                                        if(cpv.a && i0>=0 && i0<cpv.a->n){ char *sv=vtos(&cpv.a->v[i0]); vfree(&cpv); vfree(&av); free(src); return Vstr(sv?sv:""); }
+                                        vfree(&cpv); vfree(&av); free(src); return Vstr("");
+                                    }
+                                    /* final pack/return array */
+                                    if(strstr(lowered,"_ltng_ah_pack(")){
+                                        vfree(&av); free(src); return cpv;
+                                    }
+                                    vfree(&cpv); vfree(&av);
+                                } else { vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; }
                             }
                         }
                     }

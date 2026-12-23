@@ -1,17 +1,17 @@
 # Plan: finish remaining `--run` fallbacks (current target: reduce below 10, keep `WRONG=0`)
 
 ## Current progress (verified, 2026-12-23)
-- HEAD: `2891446` (`Fix --run ternary/lowered eval and length-comparison handling`) on `master`.
-- 18-case fallback scan (`/tmp/ltng_dev45`, `LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/scan.log`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=10 WRONG=0`**.
-- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev45 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
+- HEAD (base): `2891446` on `master`; this batch validated on `/tmp/ltng_dev49`.
+- 18-case fallback scan (`/tmp/ltng_dev49`, `LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/scan.log`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=9 WRONG=0`**.
+- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev49 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
 - Suite 2: not run (not requested).
 - Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`.
 
-### Fully interpreted now (8/18)
-`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_forin_copy_slice`, `phase5_closures`, `phase5_gc_stress`, `phase5_object_array_fields`, `phase5_unlocked_transitions`.
+### Fully interpreted now (9/18)
+`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_closures`, `phase5_gc_stress`, `phase5_object_array_fields`, `phase5_unlocked_transitions`.
 
-### Remaining fallbacks (10/18, all MATCH on fallback)
-`phase1_step5_ufcs_semantics`, `phase3_array_literal_arg_and_call_index`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase3_arrays`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closure_mutable`, `phase5_obj_field_array_obj`, `phase5_objh_udm_array_stmt`.
+### Remaining fallbacks (9/18, all MATCH on fallback)
+`phase1_step5_ufcs_semantics`, `phase3_array_literal_arg_and_call_index`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase3_arrays`, `phase5_arrays_objects_jagged`, `phase5_closure_mutable`, `phase5_obj_field_array_obj`, `phase5_objh_udm_array_stmt`.
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
@@ -162,9 +162,12 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [x] 15 FBS source-only fixes landed.
 - [x] 11 FBS / 0 WRONG / Suite 1 PASS at `980f812`.
 - [x] 10 FBS / 0 WRONG / Suite 1 PASS at `2891446` (target met).
-- [ ] Batch A (`phase5_objh_udm_array_stmt` / `phase5_obj_field_array_obj` / `phase5_arrays_objects_jagged`)
-- [ ] Batch B (`phase3_array_literal_arg_and_call_index`)
+- [x] **9 FBS / 0 WRONG / Suite 1 PASS (this batch, pending commit).**
+- [x] Batch A (partial, safe infrastructure): narrow `arr_get`+objh_unbox/objh_field/str suffix handler (`pure_arr_get_body` allowlist + apply helper). Prevents WRONG on lossy `[object]` stringification by falling back (`FL_UNSUP`). Did not flip the 3 Batch A cases because elements become opaque/lossy after lowered call+writeback; root cause remains representation/writeback.
+- [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler. **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
+- [ ] Batch A remaining: preserve object identity/handles through lowered call+array writeback so objh field reads stay resolvable (`phase5_objh_udm_array_stmt` / `phase5_obj_field_array_obj` / `phase5_arrays_objects_jagged`).
+- [ ] Batch B remaining: handle same make().copy()/slice chain when it appears as call-arg stmt-expr / eval_node call-arg path (`phase3_array_literal_arg_and_call_index`).
 - [ ] Batch C (`phase1_step5_ufcs_semantics` / `phase3_arrays`)
-- [ ] Batch D (`phase3_array_return_chain` / `phase3_return_array_literal_and_length` / `phase3_array_native_model`)
+- [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)
-- [ ] Stretch: `FBS < 10`, `WRONG=0`, Suite 1 PASS
+- [x] Stretch: `FBS < 10`, `WRONG=0`, Suite 1 PASS
