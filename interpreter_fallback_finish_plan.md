@@ -166,7 +166,7 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [x] Batch A (partial, safe infrastructure): narrow `arr_get`+objh_unbox/objh_field/str suffix handler (`pure_arr_get_body` allowlist + apply helper). Prevents WRONG on lossy `[object]` stringification by falling back (`FL_UNSUP`). Did not flip the 3 Batch A cases because elements become opaque/lossy after lowered call+writeback; root cause remains representation/writeback.
 - [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler (moved to early eval_node path; also accepts existing-array-var pack source). **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
 - [ ] Batch A remaining: preserve object identity/handles through lowered call+array writeback so objh field reads stay resolvable (`phase5_objh_udm_array_stmt` / `phase5_obj_field_array_obj` / `phase5_arrays_objects_jagged`).
-- [ ] Batch B remaining: `phase3_array_literal_arg_and_call_index` still falls back (make().copy()/slice/call-arg shapes partly handled; remaining stmt-expr needs per-shape debug under call/arg evaluation).
+- [ ] Batch B remaining: `phase3_array_literal_arg_and_call_index` still falls back. Fixed make/copy handler mis-eval (get-element detection for `__pgf`/non-`__td` names; skip when wrapped in `_ltng_concat_dyn`). Remaining blockers: concat_dyn array-join stmt-expr (`arr=` + unbox/pack/join) and a pre-existing interpreter mis-eval of `([1,2,3][1] + [4,5,6][1])` (becomes 1) that is currently masked by fallback.
 - [ ] Batch C (`phase1_step5_ufcs_semantics` / `phase3_arrays`)
 - [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)
