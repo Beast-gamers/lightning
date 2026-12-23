@@ -1,7 +1,7 @@
 # Plan: finish remaining `--run` fallbacks (current target: reduce below 10, keep `WRONG=0`)
 
 ## Current progress (verified, 2026-12-23)
-- HEAD (base): `2891446` on `master`; this batch validated on `/tmp/ltng_dev49`.
+- HEAD (base): `0a3302e` on `master`; latest validation on `/tmp/ltng_dev54`.
 - 18-case fallback scan (`/tmp/ltng_dev49`, `LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/scan.log`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=9 WRONG=0`**.
 - Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev49 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
 - Suite 2: not run (not requested).
@@ -164,9 +164,9 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [x] 10 FBS / 0 WRONG / Suite 1 PASS at `2891446` (target met).
 - [x] **9 FBS / 0 WRONG / Suite 1 PASS (this batch, pending commit).**
 - [x] Batch A (partial, safe infrastructure): narrow `arr_get`+objh_unbox/objh_field/str suffix handler (`pure_arr_get_body` allowlist + apply helper). Prevents WRONG on lossy `[object]` stringification by falling back (`FL_UNSUP`). Did not flip the 3 Batch A cases because elements become opaque/lossy after lowered call+writeback; root cause remains representation/writeback.
-- [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler. **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
+- [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler (moved to early eval_node path; also accepts existing-array-var pack source). **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
 - [ ] Batch A remaining: preserve object identity/handles through lowered call+array writeback so objh field reads stay resolvable (`phase5_objh_udm_array_stmt` / `phase5_obj_field_array_obj` / `phase5_arrays_objects_jagged`).
-- [ ] Batch B remaining: handle same make().copy()/slice chain when it appears as call-arg stmt-expr / eval_node call-arg path (`phase3_array_literal_arg_and_call_index`).
+- [ ] Batch B remaining: `phase3_array_literal_arg_and_call_index` still falls back (make().copy()/slice/call-arg shapes partly handled; remaining stmt-expr needs per-shape debug under call/arg evaluation).
 - [ ] Batch C (`phase1_step5_ufcs_semantics` / `phase3_arrays`)
 - [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)

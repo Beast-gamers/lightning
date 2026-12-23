@@ -3086,6 +3086,82 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             Bind *b=env_find(e,aname);
             if(b && b->v.tag==V_ARR){ free(src); return vcopy(&b->v); }
         }
+            /* Narrow: direct-call/array-var copy + optional slice + get/pack stmt-expr. */
+            if(lowered && strstr(lowered,"_ltng_arr_copy(") && strstr(lowered,"__fres") && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack("))){
+                Val av = Vnull(); int av_owned=0; int matched=0;
+                const char *callp = strstr(lowered,"_ltng_v_ah(");
+                if(callp){
+                    callp += strlen("_ltng_v_ah(");
+                    const char *fnend = callp; while(*fnend && (isalnum((unsigned char)*fnend)||*fnend=='_')) fnend++;
+                    char fname[128]={0}; size_t fnl=(size_t)(fnend-callp); if(fnl>0 && fnl<sizeof(fname)){ memcpy(fname,callp,fnl); fname[fnl]=0; }
+                    const char *ob = strchr(fnend,'(');
+                    if(fname[0] && ob){
+                        int depth=0; const char *qe=ob;
+                        while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
+                        size_t clen=(size_t)(qe-callp);
+                        if(depth==0 && clen>0 && clen<4096){
+                            char callbuf[4096]; memcpy(callbuf,callp,clen); callbuf[clen]=0;
+                            if(is_direct_lowered_call(callbuf)){
+                                av = try_eval_lowered_call(rt,e,callbuf);
+                                if(rt->flow==FL_NONE && av.tag==V_ARR && av.a){ matched=1; av_owned=1; }
+                                else { vfree(&av); av=Vnull(); rt->flow=FL_NONE; rt->err[0]=0; }
+                            }
+                        }
+                    }
+                }
+                if(!matched){
+                    /* source from existing array var: _ltng_ah_pack(NAME__ah->d, NAME__ah->len, NAME__ah->cap) */
+                    const char *pk = strstr(lowered,"_ltng_ah_pack(");
+                    if(pk){
+                        const char *ap = pk + strlen("_ltng_ah_pack(");
+                        ap=ws(ap);
+                        const char *id0=ap; while(isalnum((unsigned char)*ap)||*ap=='_') ap++;
+                        char aname[256]={0}; size_t an=(size_t)(ap-id0); if(an>=sizeof(aname)) an=sizeof(aname)-1; memcpy(aname,id0,an); aname[an]=0;
+                        char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+                        Bind *b = aname[0]?env_find(e,aname):NULL;
+                        if(b && b->v.tag==V_ARR && b->v.a){ av=b->v; matched=1; av_owned=0; }
+                    }
+                }
+                if(matched && av.tag==V_ARR && av.a){
+                    Val cpv = Varr();
+                    for(int i=0;i<av.a->n;i++) varr_push(&cpv, vcopy(&av.a->v[i]));
+                    const char *sl = strstr(lowered,"_ltng_arr_slice(");
+                    if(sl){
+                        const char *s1 = strstr(sl,"(int)(");
+                        const char *s2 = s1?strstr(s1+6,"(int)("):NULL;
+                        if(s1 && s2){
+                            long long sidx = atoll(s1+6);
+                            long long eidx = atoll(s2+6);
+                            long long nlen = eidx - sidx;
+                            Val svv = Varr();
+                            if(sidx!=0 && nlen>0){
+                                int si = (sidx>0)?(int)(sidx-1):(int)cpv.a->n + (int)sidx;
+                                for(int k=0;k<(int)nlen;k++){ int idxi=si+k; if(idxi>=0 && idxi<cpv.a->n) varr_push(&svv, vcopy(&cpv.a->v[idxi])); }
+                            }
+                            vfree(&cpv); cpv = svv;
+                        }
+                    }
+                    /* final get element? */
+                    const char *gp = strstr(lowered,"__fres");
+                    int gotg=0; long long gidx=0;
+                    if(gp && strstr(gp,"__td") && strstr(gp,"(({ int __i=(int)(")){
+                        const char *gpp = strstr(gp,"(({ int __i=(int)(");
+                        if(gpp){ gidx = atoll(gpp + strlen("(({ int __i=(int)(")); gotg=1; }
+                    }
+                    if(gotg){
+                        long long i0 = gidx>0 ? gidx-1 : (long long)cpv.a->n + gidx;
+                        if(cpv.a && i0>=0 && i0<cpv.a->n){ char *sv=vtos(&cpv.a->v[i0]); vfree(&cpv); if(av_owned) vfree(&av); free(src); return Vstr(sv?sv:""); }
+                        vfree(&cpv); if(av_owned) vfree(&av); free(src); return Vstr("");
+                    }
+                    /* final pack/return array */
+                    if(strstr(lowered,"_ltng_ah_pack(")){
+                        if(av_owned) vfree(&av);
+                        free(src);
+                        return cpv;
+                    }
+                    vfree(&cpv); if(av_owned) vfree(&av);
+                } else if(av_owned) { vfree(&av); }
+            }
         /* Narrow: _ltng_v_cstr(DIRECT_CALL(...)) where inner call is evaluable. */
         if(lowered && strncmp(ws(lowered),"_ltng_v_cstr(",13)==0){
             const char *inner = ws(lowered) + 13;
@@ -3777,64 +3853,6 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     free(src); return Vstr("");
                                 }
                                 vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
-                            }
-                        }
-                    }
-                }
-            }
-            /* Narrow: make()/direct-call array copy/slice/get|pack stmt-expr (phase3_array_literal_arg_and_call_index). */
-            if(lowered && strstr(lowered,"_ltng_v_ah(") && strstr(lowered,"_ltng_arr_copy(") && strstr(lowered,"__fres")){
-                const char *callp = strstr(lowered,"_ltng_v_ah(");
-                if(callp){
-                    callp += strlen("_ltng_v_ah(");
-                    const char *fnend = callp; while(*fnend && (isalnum((unsigned char)*fnend)||*fnend=='_')) fnend++;
-                    char fname[128]={0}; size_t fnl=(size_t)(fnend-callp); if(fnl>0 && fnl<sizeof(fname)){ memcpy(fname,callp,fnl); fname[fnl]=0; }
-                    const char *ob = strchr(fnend,'(');
-                    if(fname[0] && ob){
-                        int depth=0; const char *qe=ob;
-                        while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ depth--; if(depth==0){ qe++; break; } } qe++; }
-                        size_t clen=(size_t)(qe-callp);
-                        if(depth==0 && clen>0 && clen<4096){
-                            char callbuf[4096]; memcpy(callbuf,callp,clen); callbuf[clen]=0;
-                            if(is_direct_lowered_call(callbuf)){
-                                Val av = try_eval_lowered_call(rt,e,callbuf);
-                                if(rt->flow==FL_NONE && av.tag==V_ARR && av.a){
-                                    Val cpv = Varr();
-                                    for(int i=0;i<av.a->n;i++) varr_push(&cpv, vcopy(&av.a->v[i]));
-                                    const char *sl = strstr(lowered,"_ltng_arr_slice(");
-                                    if(sl){
-                                        const char *s1 = strstr(sl,"(int)(");
-                                        const char *s2 = s1?strstr(s1+6,"(int)("):NULL;
-                                        if(s1 && s2){
-                                            long long sidx = atoll(s1+6);
-                                            long long eidx = atoll(s2+6);
-                                            long long nlen = eidx - sidx;
-                                            Val svv = Varr();
-                                            if(sidx!=0 && nlen>0){
-                                                int si = (sidx>0)?(int)(sidx-1):(int)cpv.a->n + (int)sidx;
-                                                for(int k=0;k<(int)nlen;k++){ int idxi=si+k; if(idxi>=0 && idxi<cpv.a->n) varr_push(&svv, vcopy(&cpv.a->v[idxi])); }
-                                            }
-                                            vfree(&cpv); cpv = svv;
-                                        }
-                                    }
-                                    /* final get element? */
-                                    const char *gp = strstr(lowered,"__fres");
-                                    int gotg=0; long long gidx=0;
-                                    if(gp && strstr(gp,"__td") && strstr(gp,"(({ int __i=(int)(")){
-                                        const char *gpp = strstr(gp,"(({ int __i=(int)(");
-                                        if(gpp){ gidx = atoll(gpp + strlen("(({ int __i=(int)(")); gotg=1; }
-                                    }
-                                    if(gotg){
-                                        long long i0 = gidx>0 ? gidx-1 : (long long)cpv.a->n + gidx;
-                                        if(cpv.a && i0>=0 && i0<cpv.a->n){ char *sv=vtos(&cpv.a->v[i0]); vfree(&cpv); vfree(&av); free(src); return Vstr(sv?sv:""); }
-                                        vfree(&cpv); vfree(&av); free(src); return Vstr("");
-                                    }
-                                    /* final pack/return array */
-                                    if(strstr(lowered,"_ltng_ah_pack(")){
-                                        vfree(&av); free(src); return cpv;
-                                    }
-                                    vfree(&cpv); vfree(&av);
-                                } else { vfree(&av); rt->flow=FL_NONE; rt->err[0]=0; }
                             }
                         }
                     }
