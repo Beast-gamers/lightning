@@ -1039,6 +1039,39 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         }
                     }
                 }
+                /* narrow: bool-string post inc/dec: ({ long long _t = (long long)(VAR[0]=='t'||VAR[0]=='1'?1:0); snprintf(VAR, sizeof(VAR), "%lld", _t +/- 1); _t; }) */
+                {
+                    const char *bt = strstr(body, "[0]=='t'||");
+                    const char *sn = strstr(body, "snprintf(");
+                    if(bt && sn && strstr(body, "_t =") && strstr(body, "); _t;")){
+                        /* extract var name before [0]=='t' */
+                        const char *vn1 = bt;
+                        const char *vn0 = vn1;
+                        while(vn0>body && (isalnum((unsigned char)vn0[-1])||vn0[-1]=='_')) vn0--;
+                        char vname[256]={0}; size_t vnl=(size_t)(vn1-vn0);
+                        /* verify snprintf uses same var */
+                        const char *sn0 = sn + 9; while(*sn0==' '||*sn0=='\t') sn0++;
+                        const char *sn1 = sn0; while(isalnum((unsigned char)*sn1)||*sn1=='_') sn1++;
+                        char sname[256]={0}; size_t snl=(size_t)(sn1-sn0);
+                        if(vnl>0 && vnl<sizeof(vname) && snl>0 && snl<sizeof(sname)){
+                            memcpy(vname,vn0,vnl); vname[vnl]=0; memcpy(sname,sn0,snl); sname[snl]=0;
+                            if(strcmp(vname,sname)==0){
+                                int delta = 0;
+                                if(strstr(body, "_t + 1")) delta = 1;
+                                else if(strstr(body, "_t - 1")) delta = -1;
+                                if(delta!=0){
+                                    Bind *vb = env_find(e, vname);
+                                    if(vb){
+                                        long long oldv = vtoi(&vb->v);
+                                        long long newv = oldv + delta;
+                                        vfree(&vb->v); vb->v = Vint(newv);
+                                        free(body); return Vint(oldv);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 /* narrow: numeric string-backed pre/post inc/dec stmt-expr
                  * pre:  ({ long long _n = (long long)(atoll(VAR) +/- 1); snprintf(VAR, sizeof(VAR), "%lld", _n); _n; })
                  * post: ({ long long _o = (long long)atoll(VAR); snprintf(VAR, sizeof(VAR), "%lld", (long long)(_o +/- 1)); _o; }) */
@@ -3473,6 +3506,142 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         free(src); return Vnull();
                     }
                     vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                }
+            }
+            /* Narrow: sort/reverse on temp array literal in stmt-expr returning true. */
+            if(lowered[0]=='(' && lowered[1]=='{' && (strstr(lowered,"_ltng_arr_sort(") || strstr(lowered,"_ltng_arr_reverse(")) &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_pop") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_get(") && !strstr(lowered,"_ltng_objh_") && !strstr(lowered,"_ltng_ah_unbox(")){
+                const char *fn = strstr(lowered,"_ltng_arr_sort(");
+                int is_sort = 1;
+                if(!fn){ fn = strstr(lowered,"_ltng_arr_reverse("); is_sort = 0; }
+                if(fn){
+                    const char *ap = fn + strlen(is_sort?"_ltng_arr_sort(":"_ltng_arr_reverse(");
+                    char aname[256]={0}; size_t ai=0;
+                    while(ap[ai] && ap[ai]!='-' && ap[ai]!='.' && ap[ai]!=',' && ap[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=ap[ai]; ai++; }
+                    aname[ai]=0;
+                    /* trim ->d or __ah.d */
+                    char base[256]={0};
+                    size_t al=strlen(aname);
+                    /* aname might be __al_lit8__ah */
+                    snprintf(base,sizeof(base),"%s",aname);
+                    Bind *b = env_find(e,base);
+                    if(!b && al>4 && strcmp(base+al-4,"__ah")==0){ char shortn[256]; memcpy(shortn,base,al-4); shortn[al-4]=0; b=env_find(e,shortn); }
+                    if(!b && al>3 && strcmp(base+al-3,"__d")==0){ char shortn[256]; memcpy(shortn,base,al-3); shortn[al-3]=0; b=env_find(e,shortn); }
+                    if(b && b->v.tag==V_ARR && b->v.a){
+                        if(is_sort){
+                            for(int i=0;i<b->v.a->n;i++) for(int j=i+1;j<b->v.a->n;j++){
+                                int swap=0;
+                                if(b->v.a->v[i].tag==V_STR || b->v.a->v[j].tag==V_STR){ char *sa=vtos(&b->v.a->v[i]); char *sb=vtos(&b->v.a->v[j]); swap=strcmp(sa,sb)>0; free(sa); free(sb); }
+                                else swap = vton(&b->v.a->v[i]) > vton(&b->v.a->v[j]);
+                                if(swap){ Val t=b->v.a->v[i]; b->v.a->v[i]=b->v.a->v[j]; b->v.a->v[j]=t; }
+                            }
+                        } else {
+                            for(int i=0,j=b->v.a->n-1;i<j;i++,j--){ Val t=b->v.a->v[i]; b->v.a->v[i]=b->v.a->v[j]; b->v.a->v[j]=t; }
+                        }
+                        free(src); return Vstr("true");
+                    }
+                }
+            }
+            /* Narrow: contains/indexof on temp array literal. */
+            if(lowered[0]=='(' && lowered[1]=='{' && (strstr(lowered,"_ltng_arr_contains(") || strstr(lowered,"_ltng_arr_indexof(")) &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_pop") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_sort") && !strstr(lowered,"_ltng_arr_reverse") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_get(") && !strstr(lowered,"_ltng_objh_") && !strstr(lowered,"_ltng_ah_unbox(")){
+                int is_contains = strstr(lowered,"_ltng_arr_contains(") != NULL;
+                const char *fn = strstr(lowered, is_contains?"_ltng_arr_contains(":"_ltng_arr_indexof(");
+                if(fn){
+                    const char *ap = fn + strlen(is_contains?"_ltng_arr_contains(":"_ltng_arr_indexof(");
+                    char aname[256]={0}; size_t ai=0;
+                    while(ap[ai] && ap[ai]!='-' && ap[ai]!='.' && ap[ai]!=',' && ap[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=ap[ai]; ai++; }
+                    aname[ai]=0;
+                    size_t al=strlen(aname);
+                    Bind *b = env_find(e,aname);
+                    if(!b && al>4 && strcmp(aname+al-4,"__ah")==0){ char shortn[256]; memcpy(shortn,aname,al-4); shortn[al-4]=0; b=env_find(e,shortn); }
+                    /* extract needle from _ltng_ds_fmt(...) */
+                    const char *df = strstr(lowered, "_ltng_ds_fmt(");
+                    Val needle = Vnull(); int got_needle=0;
+                    if(df && b && b->v.tag==V_ARR && b->v.a){
+                        const char *fp = df + strlen("_ltng_ds_fmt(");
+                        if(strncmp(fp,"\"%lld\"",6)==0){
+                            const char *comma = strchr(fp, ',');
+                            if(comma){
+                                const char *ep2 = ws(comma+1);
+                                /* skip cast like (long long) */
+                                if(strncmp(ep2,"(long long)",11)==0) ep2 = ws(ep2+11);
+                                needle = eval_expr_p(rt,e,&ep2);
+                                if(rt->flow==FL_NONE){ got_needle=1; }
+                                else { vfree(&needle); rt->flow=FL_NONE; rt->err[0]=0; }
+                            }
+                        } else if(strncmp(fp,"\"%g\"",4)==0){
+                            const char *comma = strchr(fp, ',');
+                            if(comma){
+                                const char *ep2 = ws(comma+1);
+                                if(strncmp(ep2,"(double)",8)==0) ep2 = ws(ep2+8);
+                                needle = eval_expr_p(rt,e,&ep2);
+                                if(rt->flow==FL_NONE){ got_needle=1; }
+                                else { vfree(&needle); rt->flow=FL_NONE; rt->err[0]=0; }
+                            }
+                        } else if(strncmp(fp,"\"%s\"",4)==0){
+                            const char *comma = strchr(fp, ',');
+                            if(comma){
+                                const char *ep2 = ws(comma+1);
+                                needle = eval_expr_p(rt,e,&ep2);
+                                if(rt->flow==FL_NONE){ got_needle=1; }
+                                else { vfree(&needle); rt->flow=FL_NONE; rt->err[0]=0; }
+                            }
+                        }
+                    }
+                    if(got_needle && b && b->v.tag==V_ARR && b->v.a){
+                        char *ns = vtos(&needle);
+                        int found = -1;
+                        for(int i=0;i<b->v.a->n;i++){
+                            char *vs = vtos(&b->v.a->v[i]);
+                            int eq = (ns && vs && strcmp(ns,vs)==0);
+                            free(vs);
+                            if(eq){ found=i; break; }
+                        }
+                        free(ns); vfree(&needle);
+                        if(is_contains){ free(src); return Vstr(found>=0?"true":"false"); }
+                        else { char buf[32]; snprintf(buf,sizeof(buf),"%d", found>=0 ? found+1 : -1); free(src); return Vstr(buf); }
+                    }
+                    if(got_needle) vfree(&needle);
+                }
+            }
+            /* Narrow: pure array join/read stmt-expr: unbox(pack(NAME->d,...)) -> string. */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"_ltng_ah_pack(") && strstr(lowered,"_ltng_ah_unbox(") &&
+               !strstr(lowered,"_ltng_arr_push") && !strstr(lowered,"_ltng_arr_pop") && !strstr(lowered,"_ltng_arr_set") && !strstr(lowered,"_ltng_arr_insert") && !strstr(lowered,"_ltng_arr_remove") && !strstr(lowered,"_ltng_arr_sort") && !strstr(lowered,"_ltng_arr_reverse") && !strstr(lowered,"_ltng_arr_copy(") && !strstr(lowered,"_ltng_arr_slice(") && !strstr(lowered,"_ltng_arr_get(") && !strstr(lowered,"_ltng_objh_") && !strstr(lowered,"_ltng_call_")){
+                const char *pk = strstr(lowered,"_ltng_ah_pack(");
+                if(pk){
+                    pk += strlen("_ltng_ah_pack(");
+                    char aname[256]={0}; size_t ai=0; while(pk[ai] && pk[ai]!='-' && pk[ai]!='.' && pk[ai]!=',' && pk[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=pk[ai]; ai++; } aname[ai]=0;
+                    size_t al=strlen(aname);
+                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                    if(!b && al>4 && strcmp(aname+al-4,"__ah")==0){ char shortn[256]; memcpy(shortn,aname,al-4); shortn[al-4]=0; b=env_find(e,shortn); }
+                    if(b && b->v.tag==V_ARR && b->v.a){
+                        /* join-all pattern */
+                        if(strstr(lowered,"_ltng_ds_append(&__r,_ltng_v_cstr(__ah->d[_i]))") && strstr(lowered,"for(int _i=0;_i<__ah->len;_i++)")){
+                            char *out=Sdup(""); size_t len=0;
+                            for(int i=0;i<b->v.a->n;i++){
+                                char *vs=vtos(&b->v.a->v[i]); const char *ss=vs?vs:"";
+                                if(i>0){ /* append ", " */ const char *sep=", "; size_t sl=strlen(sep); char *n2=(char*)realloc(out,len+sl+strlen(ss)+1); out=n2; memcpy(out+len,sep,sl); len+=sl; out[len]=0; }
+                                size_t sl=strlen(ss); char *n2=(char*)realloc(out,len+sl+1); out=n2; memcpy(out+len,ss,sl); len+=sl; out[len]=0; free(vs);
+                            }
+                            free(src); return Vstr(out?out:"");
+                        }
+                        /* single-element read-as-string pattern */
+                        if(strstr(lowered,"_ltng_ds_set(&__r,_ltng_v_cstr(__ah->d[__i]))") && strstr(lowered,"int __i=(int)(")){
+                            const char *idxp = strstr(lowered,"int __i=(int)(");
+                            if(idxp){
+                                idxp += strlen("int __i=(int)(");
+                                const char *ep=idxp; Val iv=eval_expr_p(rt,e,&ep);
+                                if(rt->flow==FL_NONE){
+                                    long long idx=vtoi(&iv); vfree(&iv);
+                                    long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                                    if(idx!=0 && i0>=0 && i0<b->v.a->n){ char *sv=vtos(&b->v.a->v[i0]); free(src); return Vstr(sv?sv:""); }
+                                    free(src); return Vstr("");
+                                }
+                                vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                            }
+                        }
+                    }
                 }
             }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
