@@ -1647,6 +1647,7 @@ static void box_like_native(Val *out, int type_hint){
     if(type_hint==5){ int bv=vtruth(out); vfree(out); *out=Vbool(bv); return; }
     if(type_hint==3||type_hint==4||type_hint==6||type_hint==9){ char *s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); return; }
     {
+        if(out->tag==V_OBJ || out->tag==V_ARR || out->tag==V_FUNC) return;
         char *s=vtos(out); const char *p=s?s:"";
         if(strcmp(p,"true")==0 || strcmp(p,"false")==0){ int bv=(strcmp(p,"true")==0); free(s); vfree(out); *out=Vbool(bv); return; }
         if(interp_is_numstr_c(p)){ double fv=atof(p); free(s); vfree(out); out->tag=V_NUM; out->numf=1; out->f=fv; out->i=(long long)fv; out->s=Sdup(""); return; }
@@ -2525,7 +2526,11 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                 if(*qe==')'){
                     char tmp[1024]; size_t n=(size_t)(qe-inner_start); if(n>=sizeof(tmp)) n=sizeof(tmp)-1; memcpy(tmp,inner_start,n); tmp[n]=0;
                     const char *ep=tmp; Val sv=eval_expr_p(rt,e,&ep);
-                    if(rt->flow==FL_NONE){ p2=qe+1; char *s=vtos(&sv); args[argc++]=Vstr(s?s:""); free(s); vfree(&sv); continue; }
+                    if(rt->flow==FL_NONE){
+                        p2=qe+1;
+                        if(sv.tag==V_OBJ || sv.tag==V_ARR){ args[argc++]=sv; continue; }
+                        char *s=vtos(&sv); args[argc++]=Vstr(s?s:""); free(s); vfree(&sv); continue;
+                    }
                     vfree(&sv); CLEAR_PARSE_FAIL(rt,args,argc);
                 }
             }
@@ -4179,7 +4184,9 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                  * native stores as char* but _ltng_v_from_cstr preserves numeric semantics). */
                 int keep_num = 0;
                 if((v.tag==V_INT||v.tag==V_FLOAT||v.tag==V_NUM) && n->value && strncmp(n->value,"_ltng_v_cstr(__ltng_call_indirect(",34)==0) keep_num=1;
-                if(!keep_num){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
+                /* Preserve object/array identity through lowered cstr temps (objh handles/array writeback). */
+                int keep_obj = (v.tag==V_OBJ || v.tag==V_ARR);
+                if(!keep_num && !keep_obj){ char*s=vtos(&v); vfree(&v); v=Vstr(s); free(s); }
             }
             else if(n->var_type==TYPE_INT && v.tag!=V_INT){ long long iv=vtoi(&v); vfree(&v); v=Vint(iv); }
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
