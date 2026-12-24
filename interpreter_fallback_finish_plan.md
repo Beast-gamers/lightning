@@ -1,22 +1,30 @@
-# Plan: finish remaining `--run` fallbacks (current: 5/18, keep `WRONG=0`, Suite 1 green)
+# Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 pending)
 
 ## Current progress (verified, 2026-12-24)
-- HEAD (base): `c7cc006` on `master`; this batch validated on `/tmp/ltng_dev72`.
-- 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=5 WRONG=0`**.
-- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev72 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
+- HEAD (base before this batch): `78e42b3` on `master`; this batch validated on `/tmp/ltng_dev73` (local build).
+- 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=4 WRONG=0`**.
+- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev73 bash development/tests/run_tests.sh`): **pending in this session** (run before commit).
 - Suite 2: not run (not requested).
-- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`; target "< 10" reached and exceeded.
+- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`; previous `78e42b3` was `FBS=5`; this batch reaches `FBS=4`.
 
-### Fully interpreted now (13/18)
-`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_array_literal_arg_and_call_index`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closures`, `phase5_gc_stress`, `phase5_obj_field_array_obj`, `phase5_object_array_fields`, `phase5_objh_udm_array_stmt`, `phase5_unlocked_transitions`.
+### Fully interpreted now (14/18)
+`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_array_literal_arg_and_call_index`, `phase3_arrays`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closures`, `phase5_gc_stress`, `phase5_obj_field_array_obj`, `phase5_object_array_fields`, `phase5_objh_udm_array_stmt`, `phase5_unlocked_transitions`.
 
-### Remaining fallbacks (5/18, all MATCH on fallback)
-`phase1_step5_ufcs_semantics`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase3_arrays`, `phase5_closure_mutable`.
+### Remaining fallbacks (4/18, all MATCH on fallback)
+`phase1_step5_ufcs_semantics`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
 
-### Latest batch (dev72)
-- Generalized narrow lowered stmt-expr evaluation in `parse_primary` and `eval_node`: chained/jagged indexed reads (2-3+ levels, OOB → empty string), indexed nested-array copy/length/contains/indexof/obj-field reads, and mutating methods (`push/pop/pop_index/insert/remove/sort/reverse`) with shared `V_ARR` elements and `_ltng_arr_writeback_ah` shapes.
-- Added `eval_chained_index_path`, `eval_indexed_nested_elem`, `eval_lowered_fmt_var`, `stmt_expr_end`, `eval_stmt_expr_value`, and `interp_val_numcmp`; relaxed `pure_jagged_read_body` / `arr_get_bodies_pure` only for verified-pure token sets.
-- `phase5_arrays_objects_jagged` now fully interpreted with exact stdout match (`FBS 6 → 5`).
+### Latest batch (dev73)
+- Fixed latent `NODE_ARRAY_COPY` alias handling: `is_alias=1` now shares the same `V_ARR` backing (preserving alias mutations) instead of always deep-copying.
+- Added narrow `eval_copy_chain` for value-consumed UFCS/call-result copy chains (`_ltng_arr_copy` + whitelisted ops + `__fres`), supporting sort/reverse/push/pop/pop_index/insert/contains/indexof/slice and packed/retbuf result forms. Pure temp copies only; unknown helpers/side effects return 0 (fallback-safe).
+- Added generic stmt-expr evaluation hook in `eval_expr_p` and in lowered-call arg parsing for `_ltng_v_from_cstr`/`_ltng_v_from_cstr_dyn` stmt-expr arguments.
+- Fixed `NODE_CALL` base-assign UFCS statement mutation (`is_base_assign`) to write call result back to receiver (array copy into existing backing / scalar replace).
+- Fixed `eval_lowered_fmt_var` to match `var = ...` (space before `=`).
+- Fixed `node_best_expr` to prefer lowered when `.length` was dropped by parser span truncation, narrowed to avoid array-method stmt-expr bodies (`!_ltng_arr_`).
+- Net: `phase3_arrays` became fully interpreted (`FBS 5 -> 4`).
+
+### Known blocker (not solved)
+- `phase1_step5_ufcs_semantics` still falls back (FBS=1): source-form condition `h.contains("2") == "true"` cannot be evaluated by source-method dispatch; lowered strcmp+stmt-expr form is evaluated but currently yields wrong condition result when routed through the full lowered condition path. Needs a focused expr-eval/method-dispatch root-cause fix (do not guess).
+- Remaining 3 fallbacks are the planned Batch C/D/E hard cases (UFCS/value-consumed chain shapes, return-array/call-result/native-model lowering, mutable closure captures).
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
