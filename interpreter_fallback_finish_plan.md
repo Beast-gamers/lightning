@@ -1,17 +1,22 @@
-# Plan: finish remaining `--run` fallbacks (current target: reduce below 10, keep `WRONG=0`)
+# Plan: finish remaining `--run` fallbacks (current: 5/18, keep `WRONG=0`, Suite 1 green)
 
-## Current progress (verified, 2026-12-23)
-- HEAD (base): `382b328` on `master`; this batch validated on `/tmp/ltng_dev68`.
-- 18-case fallback scan (`/tmp/ltng_dev49`, `LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/scan.log`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=9 WRONG=0`**.
-- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev49 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
+## Current progress (verified, 2026-12-24)
+- HEAD (base): `c7cc006` on `master`; this batch validated on `/tmp/ltng_dev72`.
+- 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=5 WRONG=0`**.
+- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev72 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
 - Suite 2: not run (not requested).
-- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`.
+- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`; target "< 10" reached and exceeded.
 
-### Fully interpreted now (9/18)
-`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_closures`, `phase5_gc_stress`, `phase5_object_array_fields`, `phase5_unlocked_transitions`.
+### Fully interpreted now (13/18)
+`phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_array_literal_arg_and_call_index`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closures`, `phase5_gc_stress`, `phase5_obj_field_array_obj`, `phase5_object_array_fields`, `phase5_objh_udm_array_stmt`, `phase5_unlocked_transitions`.
 
-### Remaining fallbacks (9/18, all MATCH on fallback)
-`phase1_step5_ufcs_semantics`, `phase3_array_literal_arg_and_call_index`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase3_arrays`, `phase5_arrays_objects_jagged`, `phase5_closure_mutable`, `phase5_obj_field_array_obj`, `phase5_objh_udm_array_stmt`.
+### Remaining fallbacks (5/18, all MATCH on fallback)
+`phase1_step5_ufcs_semantics`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase3_arrays`, `phase5_closure_mutable`.
+
+### Latest batch (dev72)
+- Generalized narrow lowered stmt-expr evaluation in `parse_primary` and `eval_node`: chained/jagged indexed reads (2-3+ levels, OOB → empty string), indexed nested-array copy/length/contains/indexof/obj-field reads, and mutating methods (`push/pop/pop_index/insert/remove/sort/reverse`) with shared `V_ARR` elements and `_ltng_arr_writeback_ah` shapes.
+- Added `eval_chained_index_path`, `eval_indexed_nested_elem`, `eval_lowered_fmt_var`, `stmt_expr_end`, `eval_stmt_expr_value`, and `interp_val_numcmp`; relaxed `pure_jagged_read_body` / `arr_get_bodies_pure` only for verified-pure token sets.
+- `phase5_arrays_objects_jagged` now fully interpreted with exact stdout match (`FBS 6 → 5`).
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
@@ -167,7 +172,7 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [x] Batch B (partial): narrow `make()/direct-call + arr_copy + optional slice + get/pack` stmt-expr handler (moved to early eval_node path; also accepts existing-array-var pack source). **Flipped `phase3_return_array_literal_and_length` to OK MATCH**.
 - [x] Batch B (continued): fixed `({..})` stmt-expr body extraction for sum-of-element-reads, added narrow int element-read (`atoll(_ltng_v_cstr(__ah->d[__i]))`) stmt-expr handling, and added strict `concat_dyn("arr=", <array-join stmt-expr>)` handler. **Flipped `phase3_array_literal_arg_and_call_index` to OK MATCH**.
 - [x] Batch A (partial): preserved object/array identity through dynamic return boxing (`box_like_native`), `v_from_cstr` lowered-call arg eval, and TYPE_STRING LET coercion. **Flipped `phase5_objh_udm_array_stmt` to OK MATCH**.
-- [ ] Batch A remaining: `phase5_obj_field_array_obj` (objh_field over unboxed object-field array element stmt-expr returns cstr/loses identity) and `phase5_arrays_objects_jagged` (field-set-on-array-element stmt, type=27, unsupported stmt-expr).
+- [x] Batch A complete: `phase5_obj_field_array_obj` and `phase5_arrays_objects_jagged` fully interpreted (FBS=5 / WRONG=0 / Suite 1 PASS).
 - [ ] Batch C (`phase1_step5_ufcs_semantics` / `phase3_arrays`)
 - [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)

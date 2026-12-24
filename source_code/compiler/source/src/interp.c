@@ -276,6 +276,8 @@ static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
 static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out);
+static int eval_lowered_fmt_var(R*rt, Env*e, const char *body, const char *var, Val *out);
+static int eval_indexed_nested_elem(R*rt, Env*e, const char *body, Val *out);
 static void coerce_param_type(ASTNode*param, Val*inout);
 static int fn_return_hint(ASTNode*fn);
 static void box_like_native(Val *out, int type_hint);
@@ -311,6 +313,22 @@ static int count_vfmt_segments(const char *s){
         n++; s=qe+1;
     }
     return n;
+}
+
+/* Return pointer just past a GNU statement expression ({ ... }) at expr,
+ * regardless of any trailing tokens (for embedded statement expressions). */
+static const char *stmt_expr_end(const char *expr){
+    if(!expr || expr[0]!='(' || expr[1]!='{') return NULL;
+    const char *q=expr+2; int depth=1;
+    while(*q && depth>0){
+        if(*q=='"'){ q++; while(*q && *q!='"'){ if(*q=='\\'&&q[1]) q+=2; else q++; } if(*q=='"') q++; continue; }
+        if(*q=='\''){ q++; if(*q=='\\'&&q[1]) q+=2; else if(*q) q++; if(*q=='\'') q++; continue; }
+        if(*q=='{'){ depth++; q++; continue; }
+        if(*q=='}'){ depth--; q++; if(depth==0) break; continue; }
+        q++;
+    }
+    if(depth!=0 || *q!=')') return NULL;
+    return q+1;
 }
 
 /* Find the end of a top-level GNU statement expression ({ ... }). */
@@ -364,12 +382,15 @@ static void coerce_arr_elem_store(Val *arr, Val *v){
 }
 
 /* Build an object value from the schema registered for NAME and bind
- * flattened NAME__FIELD entries so lowered field reads resolve. */
-static Val schema_object_val(R*rt, Env*e, const char *name){
+ * flattened NAME__FIELD entries so lowered field reads resolve.
+ * A leading \x01 marker on an array element encodes an object literal
+ * schema name (codegen materializes it as an _ltng_objh handle); mirror
+ * that by materializing the referenced object as a V_OBJ value. */
+static Val schema_object_val_d(R*rt, Env*e, const char *name, int depth){
     (void)rt;
     Val obj=Vobj();
     ObjSchema *sc=obj_lookup(name);
-    if(!sc) return obj;
+    if(!sc || depth>8) return obj;
     for(int i=0;i<sc->count;i++){
         const char *fv = sc->fields[i].value ? sc->fields[i].value : "";
         Val vv=Vnull();
@@ -386,13 +407,18 @@ static Val schema_object_val(R*rt, Env*e, const char *name){
                 while(ep>tok && (ep[-1]==' '||ep[-1]=='\t'||ep[-1]=='\r'||ep[-1]=='\n')) ep--;
                 *ep=0;
                 if(*tok){
-                    int isnum=1; const char *q=tok; if(*q=='-'||*q=='+') q++;
-                    if(!*q) isnum=0;
-                    for(const char *z=q; *z; z++){ if(!(isdigit((unsigned char)*z)||*z=='.')){ isnum=0; break; } }
-                    if(isnum){ if(strchr(tok,'.')) varr_push(&vv,Vfloat(atof(tok))); else varr_push(&vv,Vint(atoll(tok))); }
-                    else if(strcmp(tok,"true")==0) varr_push(&vv,Vbool(1));
-                    else if(strcmp(tok,"false")==0) varr_push(&vv,Vbool(0));
-                    else varr_push(&vv,Vstr(tok));
+                    const char *m=tok; while(*m==1) m++;
+                    if(m>tok && *m && depth<8 && obj_lookup(m)){
+                        varr_push(&vv, schema_object_val_d(rt,e,m,depth+1));
+                    } else {
+                        int isnum=1; const char *q=tok; if(*q=='-'||*q=='+') q++;
+                        if(!*q) isnum=0;
+                        for(const char *z=q; *z; z++){ if(!(isdigit((unsigned char)*z)||*z=='.')){ isnum=0; break; } }
+                        if(isnum){ if(strchr(tok,'.')) varr_push(&vv,Vfloat(atof(tok))); else varr_push(&vv,Vint(atoll(tok))); }
+                        else if(strcmp(tok,"true")==0) varr_push(&vv,Vbool(1));
+                        else if(strcmp(tok,"false")==0) varr_push(&vv,Vbool(0));
+                        else varr_push(&vv,Vstr(tok));
+                    }
                 }
                 tok=strtok_r(NULL,"|",&save);
             }
@@ -413,6 +439,9 @@ static Val schema_object_val(R*rt, Env*e, const char *name){
         vfree(&vv);
     }
     return obj;
+}
+static Val schema_object_val(R*rt, Env*e, const char *name){
+    return schema_object_val_d(rt,e,name,0);
 }
 
 /* Resolve a lowered flattened identifier to its bound array value.
@@ -547,6 +576,204 @@ static int eval_unbox_elem_read(R*rt, Env*e, const char *body, Val *outv){
     long long i0 = idx>0?idx-1:(long long)arr->a->n+idx;
     if(i0<0 || i0>=arr->a->n){ *outv=Vstr(""); return 1; }
     *outv=vcopy(&arr->a->v[i0]);
+    return 1;
+}
+
+/* Resolve the indexed element of a nested array in a lowered stmt-expr:
+ * ({ int __i0 = (int)(IDX); ... __i0 + (ROOT__ah->len); ...
+ *     const char *__av = _ltng_arr_get(ROOT__ah->d, ROOT__ah->len, __idx);
+ *     _ltng_ah *__ah=_ltng_ah_unbox(__av); ... })
+ * Returns 1 and sets *outv to the element value (independent copy) if the
+ * element is an array; 0 if the shape is not recognized / unsafe. */
+static int eval_indexed_nested_arr_elem(R*rt, Env*e, const char *body, Val *outv){
+    if(!body) return 0;
+    const char *ip = strstr(body,"int __i0 = (int)(");
+    const char *gp = strstr(body,"_ltng_arr_get(");
+    const char *ap = strstr(body,"__i0 + (");
+    if(!ip || !gp || !ap) return 0;
+    if(strstr(body,"_ltng_arr_push") || strstr(body,"_ltng_arr_set") || strstr(body,"_ltng_arr_pop") ||
+       strstr(body,"_ltng_arr_insert") || strstr(body,"_ltng_arr_remove") || strstr(body,"_ltng_arr_sort") ||
+       strstr(body,"_ltng_arr_reverse") || strstr(body,"_ltng_arr_slice(")) return 0;
+    char rname[256]={0}; size_t ri=0;
+    const char *np = ap + strlen("__i0 + (");
+    while((isalnum((unsigned char)np[ri])||np[ri]=='_') && ri+1<sizeof(rname)){ rname[ri]=np[ri]; ri++; } rname[ri]=0;
+    char *sfx=strstr(rname,"__ah"); if(sfx) *sfx=0;
+    Bind *rb=rname[0]?env_find(e,rname):NULL;
+    if(!rb || (rb->v.tag!=V_ARR && rb->v.tag!=V_STR)) return 0;
+    Val root=vcopy(&rb->v);
+    if(root.tag==V_STR) varr_ensure_pipe(&root);
+    if(root.tag!=V_ARR || !root.a){ vfree(&root); return 0; }
+    ip += strlen("int __i0 = (int)(");
+    int d=1; const char *q=ip;
+    while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+    char ibuf[256]; size_t il=(size_t)(q-ip);
+    int ok=0;
+    if(il>0 && il<sizeof(ibuf)){
+        memcpy(ibuf,ip,il); ibuf[il]=0;
+        const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+        if(rt->flow==FL_NONE && *ws(ep)==0){
+            long long idx=vtoi(&iv); vfree(&iv);
+            long long i0 = idx>0?idx-1:(long long)root.a->n+idx;
+            Val el = (idx!=0 && i0>=0 && i0<root.a->n) ? vcopy(&root.a->v[i0]) : Vnull();
+            if(el.tag==V_STR) varr_ensure_pipe(&el);
+            if(el.tag==V_ARR && el.a){ *outv=el; ok=1; }
+            else vfree(&el);
+        } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+    }
+    vfree(&root);
+    return ok;
+}
+
+/* Resolve a chained indexed nested array path in a lowered stmt-expr:
+ * ({ int __i0 = (int)(I0); ... __i0 + (ROOT__ah->len); ...
+ *     int __ii1 = (int)(I1); ... int __ii2 = (int)(I2); ... })
+ * Returns 1 and sets *out to the resolved V_ARR element; 2 if an index is
+ * out of bounds (native yields empty string); 0 if shape is not recognized. */
+static int eval_chained_index_path(R*rt, Env*e, const char *body, Val *out){
+    if(!body) return 0;
+    const char *ap=strstr(body,"__i0 + (");
+    if(!ap) return 0;
+    ap += strlen("__i0 + (");
+    char rname[256]={0}; size_t ri=0;
+    while((isalnum((unsigned char)ap[ri])||ap[ri]=='_') && ri+1<sizeof(rname)){ rname[ri]=ap[ri]; ri++; } rname[ri]=0;
+    char *sfx=strstr(rname,"__ah"); if(sfx) *sfx=0;
+    Bind *rb=rname[0]?env_find(e,rname):NULL;
+    if(!rb || (rb->v.tag!=V_ARR && rb->v.tag!=V_STR)) return 0;
+    Val cur=vcopy(&rb->v);
+    if(cur.tag==V_STR) varr_ensure_pipe(&cur);
+    if(cur.tag!=V_ARR || !cur.a){ vfree(&cur); return 0; }
+    int level=0;
+    for(int k=0;k<8;k++){
+        char key[48];
+        if(k==0) snprintf(key,sizeof(key),"int __i0 = (int)(");
+        else snprintf(key,sizeof(key),"__ii%d = (int)(", k);
+        const char *m=strstr(body,key);
+        if(!m){ if(k==0){ vfree(&cur); return 0; } break; }
+        const char *ip=m+strlen(key);
+        int d=1; const char *q=ip;
+        while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+        char ibuf[256]; size_t il=(size_t)(q-ip);
+        if(il==0 || il>=sizeof(ibuf)){ vfree(&cur); return 0; }
+        memcpy(ibuf,ip,il); ibuf[il]=0;
+        const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+        if(rt->flow!=FL_NONE || *ws(ep)!=0){ vfree(&iv); vfree(&cur); rt->flow=FL_NONE; rt->err[0]=0; return 0; }
+        long long idx=vtoi(&iv); vfree(&iv);
+        long long i0=idx>0?idx-1:(long long)cur.a->n+idx;
+        if(idx==0 || i0<0 || i0>=cur.a->n){ vfree(&cur); return 2; }
+        Val nxt=vcopy(&cur.a->v[i0]);
+        if(nxt.tag==V_STR) varr_ensure_pipe(&nxt);
+        vfree(&cur); cur=nxt; level++;
+        if(cur.tag!=V_ARR || !cur.a) return 2;
+    }
+    if(level<1){ vfree(&cur); return 0; }
+    *out=cur;
+    return 1;
+}
+
+/* Evaluate a mutating method on an indexed nested array (single-level or chained).
+ * Lowered shape: ({ int __i0 = (int)(IDX); ... _ltng_arr_get(ROOT__ah->d, ...);
+ *   _ltng_ah *__ah=_ltng_ah_unbox(__av); if(__ah){ <one mutating _ltng_arr_* op>;
+ *   _ltng_arr_writeback_ah(...); } _ltng_arena_push(__rv); })
+ * Interpreter V_ARR values share their Arr* through vcopy, so mutating the
+ * resolved target directly preserves the native writeback semantics. */
+static int interp_val_numcmp(const Val *a, const Val *b){
+    char *sa=vtos(a), *sb=vtos(b);
+    const char *x=sa?sa:"", *y=sb?sb:"";
+    char *ea=NULL, *eb=NULL;
+    double da=strtod(x,&ea), db=strtod(y,&eb);
+    int na=(ea && *ea==0 && x && *x);
+    int nb=(eb && *eb==0 && y && *y);
+    int r;
+    if(na && nb) r=(da<db)?-1:((da>db)?1:0);
+    else r=strcmp(x,y);
+    free(sa); free(sb);
+    return r;
+}
+
+static int eval_indexed_nested_arr_mut(R*rt, Env*e, const char *body, Val *outv){
+    if(!body) return 0;
+    if(!strstr(body,"int __i0 = (int)(") || !strstr(body,"_ltng_arr_get(") ||
+       !strstr(body,"_ltng_arr_writeback_ah(")) return 0;
+    if(strstr(body,"_ltng_call_") || strstr(body,"_ltng_add_")) return 0;
+    static const char *ops[]={ "_ltng_arr_push(","_ltng_arr_pop_index(","_ltng_arr_pop(","_ltng_arr_sort(","_ltng_arr_reverse(","_ltng_arr_insert(","_ltng_arr_remove(" };
+    const char *op=NULL;
+    for(size_t k=0;k<sizeof(ops)/sizeof(ops[0]);k++){
+        if(strstr(body,ops[k])){ if(op) return 0; op=ops[k]; }
+    }
+    if(!op) return 0;
+    Val cur=Vnull();
+    int cr=eval_chained_index_path(rt,e,body,&cur);
+    if(cr!=1) return 0;
+    /* Evaluate a lowered _ltng_ds_fmt / _ltng_ds_new temp value assigned in the body. */
+    Val val=Vnull(); int gotval=0;
+    if(eval_lowered_fmt_var(rt,e,body,"__pv",&val) || eval_lowered_fmt_var(rt,e,body,"__iv",&val)) gotval=1;
+    Val result=Vnull();
+    if(strcmp(op,"_ltng_arr_push(")==0){
+        if(!gotval){ vfree(&cur); vfree(&val); return 0; }
+        varr_push(&cur, val); gotval=0;
+        char *sv=vtos(&cur.a->v[cur.a->n-1]); result=Vstr(sv?sv:""); free(sv);
+    } else if(strcmp(op,"_ltng_arr_pop(")==0){
+        if(cur.a->n>0){ cur.a->n--; result=vcopy(&cur.a->v[cur.a->n]); vfree(&cur.a->v[cur.a->n]); }
+        else result=Vstr("");
+    } else if(strcmp(op,"_ltng_arr_pop_index(")==0 || strcmp(op,"_ltng_arr_remove(")==0){
+        const char *m=strstr(body,op)+strlen(op);
+        const char *c1=strchr(m,','); const char *c2=c1?strchr(c1+1,','):NULL;
+        const char *ip=c2?strstr(c2+1,"(int)("):NULL;
+        long long idx=1;
+        if(ip){
+            ip+=strlen("(int)(");
+            int d=1; const char *q=ip;
+            while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+            char ibuf[128]; size_t il=(size_t)(q-ip); if(il>=sizeof(ibuf)) il=sizeof(ibuf)-1;
+            memcpy(ibuf,ip,il); ibuf[il]=0;
+            const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+            if(rt->flow!=FL_NONE || *ws(ep)!=0){ vfree(&iv); vfree(&cur); return 0; }
+            idx=vtoi(&iv); vfree(&iv);
+        }
+        long long i0=idx>0?idx-1:(long long)cur.a->n+idx;
+        if(idx!=0 && i0>=0 && i0<cur.a->n){
+            result=vcopy(&cur.a->v[i0]);
+            vfree(&cur.a->v[i0]);
+            memmove(&cur.a->v[i0],&cur.a->v[i0+1],(size_t)(cur.a->n-i0-1)*sizeof(Val));
+            cur.a->n--;
+        } else result=Vstr("");
+    } else if(strcmp(op,"_ltng_arr_sort(")==0){
+        for(int i=1;i<cur.a->n;i++){
+            Val key=vcopy(&cur.a->v[i]); int j=i-1;
+            while(j>=0 && interp_val_numcmp(&cur.a->v[j],&key)>0){
+                cur.a->v[j+1]=cur.a->v[j]; j--;
+            }
+            cur.a->v[j+1]=key;
+        }
+    } else if(strcmp(op,"_ltng_arr_reverse(")==0){
+        for(int i=0,j=cur.a->n-1;i<j;i++,j--){ Val t=cur.a->v[i]; cur.a->v[i]=cur.a->v[j]; cur.a->v[j]=t; }
+    } else if(strcmp(op,"_ltng_arr_insert(")==0){
+        if(!gotval){ vfree(&cur); vfree(&val); return 0; }
+        const char *m=strstr(body,op)+strlen(op);
+        const char *c1=strchr(m,','); const char *c2=c1?strchr(c1+1,','):NULL; const char *c3=c2?strchr(c2+1,','):NULL;
+        const char *ip=c3?strstr(c3+1,"(int)("):NULL;
+        long long idx=1;
+        if(ip){
+            ip+=strlen("(int)(");
+            int d=1; const char *q=ip;
+            while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+            char ibuf[128]; size_t il=(size_t)(q-ip); if(il>=sizeof(ibuf)) il=sizeof(ibuf)-1;
+            memcpy(ibuf,ip,il); ibuf[il]=0;
+            const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+            if(rt->flow!=FL_NONE || *ws(ep)!=0){ vfree(&iv); vfree(&cur); vfree(&val); return 0; }
+            idx=vtoi(&iv); vfree(&iv);
+        }
+        long long i0=idx>0?idx-1:(long long)cur.a->n+idx;
+        if(i0<0) i0=0;
+        if(i0>cur.a->n) i0=cur.a->n;
+        if(cur.a->n>=cur.a->cap){ int nc=cur.a->cap?cur.a->cap*2:8; Val*nv=(Val*)realloc(cur.a->v,nc*sizeof(Val)); if(!nv){ vfree(&cur); vfree(&val); return 0; } cur.a->v=nv; cur.a->cap=nc; }
+        memmove(&cur.a->v[i0+1],&cur.a->v[i0],(size_t)(cur.a->n-i0)*sizeof(Val));
+        cur.a->v[i0]=val; cur.a->n++; gotval=0;
+        char *sv=vtos(&val); result=Vstr(sv?sv:""); free(sv);
+    }
+    vfree(&val);
+    vfree(&cur);
+    *outv=result;
     return 1;
 }
 
@@ -780,6 +1007,34 @@ static int pure_arr_get_body(const char *body){
     return 1;
 }
 
+/* Pure chained jagged array index read (multiple _ltng_arr_get calls, no mutations). */
+static int pure_jagged_read_body(const char *body){
+    if(!body) return 0;
+    if(!strstr(body,"int __i0 = (int)(") || !strstr(body,"const char *__av0 = _ltng_arr_get(") ||
+       (!strstr(body,"_ltng_arena_push(__cur);") && !strstr(body,"__rlen;"))) return 0;
+    if(strstr(body,"_ltng_arr_push") || strstr(body,"_ltng_arr_set") || strstr(body,"_ltng_arr_copy(") ||
+       strstr(body,"_ltng_arr_slice(") || strstr(body,"_ltng_arr_sort") || strstr(body,"_ltng_arr_reverse") ||
+       strstr(body,"_ltng_arr_insert") || strstr(body,"_ltng_arr_remove") || strstr(body,"_ltng_call_")) return 0;
+    const char *scan=body;
+    while((scan=strstr(scan,"_ltng_"))!=NULL){
+        if(scan>body && scan[-1]=='_'){ scan+=6; continue; }
+        if(strncmp(scan,"_ltng_arr_get(",14)==0){ scan+=14; continue; }
+        if(strncmp(scan,"_ltng_throw_value(",18)==0){ scan+=18; continue; }
+        if(strncmp(scan,"_ltng_ah_unbox(",15)==0){ scan+=15; continue; }
+        if(strncmp(scan,"_ltng_ds_new(",13)==0){ scan+=13; continue; }
+        if(strncmp(scan,"_ltng_ds_set(",13)==0){ scan+=13; continue; }
+        if(strncmp(scan,"_ltng_arena_push(",17)==0){ scan+=17; continue; }
+        if(strncmp(scan,"_ltng_ah ",9)==0){ scan+=9; continue; } /* C type name, not a call */
+        if(strncmp(scan,"_ltng_objh ",11)==0){ scan+=11; continue; }
+        if(strncmp(scan,"_ltng_ah_release(",17)==0){ scan+=17; continue; }
+        if(strncmp(scan,"_ltng_objh_release(",19)==0){ scan+=19; continue; }
+        if(strncmp(scan,"_ltng_objh_unbox(",17)==0){ scan+=17; continue; }
+        if(strncmp(scan,"_ltng_ah *__lah=",16)==0){ scan+=16; continue; }
+        return 0;
+    }
+    return 1;
+}
+
 /* Validate every stmt-expr body in an expression that contains array gets. */
 static int arr_get_bodies_pure(const char *expr){
     const char *p=expr;
@@ -797,7 +1052,7 @@ static int arr_get_bodies_pure(const char *expr){
             char *body=(char*)malloc(n+1);
             if(body){
                 memcpy(body,p+2,n); body[n]=0;
-                if(strstr(body,"_ltng_arr_get(") && !pure_arr_get_body(body)){ free(body); return 0; }
+                if(strstr(body,"_ltng_arr_get(") && !pure_arr_get_body(body) && !pure_jagged_read_body(body)){ free(body); return 0; }
                 free(body);
             }
         }
@@ -806,9 +1061,230 @@ static int arr_get_bodies_pure(const char *expr){
     return 1;
 }
 
+/* Evaluate a lowered _ltng_ds_fmt / _ltng_ds_new value assigned to VAR in body. */
+static int eval_lowered_fmt_var(R*rt, Env*e, const char *body, const char *var, Val *out){
+    char key[64]; snprintf(key,sizeof(key),"%s=",var);
+    const char *p=body;
+    while((p=strstr(p,key))!=NULL){
+        const char *q=ws(p+strlen(key));
+        const char *fmt=strstr(q,"_ltng_ds_fmt(");
+        const char *ds=strstr(q,"_ltng_ds_new(");
+        const char *src=NULL;
+        if(fmt && (!ds || fmt<ds)) src=fmt+strlen("_ltng_ds_fmt(");
+        else if(ds) src=ds+strlen("_ltng_ds_new(");
+        if(src && src-q<32){
+            const char *fq=strchr(src,'"');
+            if(fq && fq<src+8){
+                fq++; char fmtb[32]={0}; size_t fi=0;
+                while(*fq && *fq!='"' && fi+1<sizeof(fmtb)) fmtb[fi++]=*fq++;
+                if(*fq=='"'){
+                    fq++; while(*fq && *fq!=',') fq++; if(*fq==',') fq++;
+                    fq=ws(fq);
+                    if(strncmp(fq,"(long long)",11)==0) fq=ws(fq+11);
+                    else if(strncmp(fq,"(double)",8)==0) fq=ws(fq+8);
+                    else if(strncmp(fq,"(int)",5)==0) fq=ws(fq+5);
+                    const char *ep=fq; Val tv=eval_expr_p(rt,e,&ep);
+                    if(rt->flow==FL_NONE){
+                        if(strstr(fmtb,"%lld")||strstr(fmtb,"%ld")||strstr(fmtb,"%d")) *out=Vint(vtoi(&tv));
+                        else if(strstr(fmtb,"%g")||strstr(fmtb,"%f")) *out=Vfloat(vton(&tv));
+                        else { char *ss=vtos(&tv); *out=Vstr(ss?ss:""); free(ss); }
+                        vfree(&tv); return 1;
+                    }
+                    vfree(&tv); rt->flow=FL_NONE; rt->err[0]=0;
+                }
+            } else {
+                const char *ep=src; Val tv=eval_expr_p(rt,e,&ep);
+                if(rt->flow==FL_NONE && (*ep=='"' || *ep==')')){
+                    *out=tv; return 1;
+                }
+                vfree(&tv); rt->flow=FL_NONE; rt->err[0]=0;
+            }
+        }
+        p=q;
+    }
+    return 0;
+}
+
+/* Resolve the base array + 0-based index of a single-level indexed nested array
+ * read: ({ int __i0 = (int)(I); ... __i0 + (ROOT__ah->len); ... }) */
+static int eval_indexed_nested_elem(R*rt, Env*e, const char *body, Val *out){
+    if(!body) return 0;
+    const char *ip=strstr(body,"int __i0 = (int)(");
+    const char *ap=strstr(body,"__i0 + (");
+    if(!ip || !ap) return 0;
+    ap += strlen("__i0 + (");
+    char rname[256]={0}; size_t ri=0;
+    while((isalnum((unsigned char)ap[ri])||ap[ri]=='_') && ri+1<sizeof(rname)){ rname[ri]=ap[ri]; ri++; } rname[ri]=0;
+    char *sfx=strstr(rname,"__ah"); if(sfx) *sfx=0;
+    Bind *rb=rname[0]?env_find(e,rname):NULL;
+    if(!rb || (rb->v.tag!=V_ARR && rb->v.tag!=V_STR)) return 0;
+    Val root=vcopy(&rb->v);
+    if(root.tag==V_STR) varr_ensure_pipe(&root);
+    if(root.tag!=V_ARR || !root.a){ vfree(&root); return 0; }
+    ip += strlen("int __i0 = (int)(");
+    int d=1; const char *q=ip;
+    while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+    char ibuf[256]; size_t il=(size_t)(q-ip);
+    int ok=0;
+    if(il>0 && il<sizeof(ibuf)){
+        memcpy(ibuf,ip,il); ibuf[il]=0;
+        const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+        if(rt->flow==FL_NONE && *ws(ep)==0){
+            long long idx=vtoi(&iv); vfree(&iv);
+            long long i0 = idx>0?idx-1:(long long)root.a->n+idx;
+            if(idx!=0 && i0>=0 && i0<root.a->n){
+                Val el=vcopy(&root.a->v[i0]);
+                if(el.tag==V_STR) varr_ensure_pipe(&el);
+                *out=el; ok=1;
+            }
+        } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+    }
+    vfree(&root);
+    return ok;
+}
+
+/* Interpret narrow, pure lowered GNU statement expressions used as values.
+ * Anything not positively recognized returns 0 so existing paths (or the
+ * fallback compile) decide semantics. */
+static int eval_stmt_expr_value(R*rt, Env*e, const char *body, Val *outv){
+    if(!body) return 0;
+    /* Mutating method on an indexed nested array (writeback stmt-expr). */
+    if(strstr(body,"_ltng_arr_writeback_ah(")){
+        Val mv=Vnull();
+        int mr=eval_indexed_nested_arr_mut(rt,e,body,&mv);
+        if(mr){ *outv=mv; return 1; }
+        vfree(&mv);
+        return 0;
+    }
+    /* Pure chained jagged array index read. */
+    if(pure_jagged_read_body(body)){
+        const char *addp = strstr(body,"__i0 + (");
+        if(!addp) return 0;
+        addp += strlen("__i0 + (");
+        char rname[256]={0}; size_t ri=0;
+        while((isalnum((unsigned char)addp[ri])||addp[ri]=='_') && ri+1<sizeof(rname)){ rname[ri]=addp[ri]; ri++; } rname[ri]=0;
+        char *sfx=strstr(rname,"__ah"); if(sfx) *sfx=0;
+        Bind *rb=rname[0]?env_find(e,rname):NULL;
+        if(!rb || (rb->v.tag!=V_ARR && rb->v.tag!=V_STR)) return 0;
+        Val cur = vcopy(&rb->v);
+        if(cur.tag==V_STR) varr_ensure_pipe(&cur);
+        int ok = (cur.tag==V_ARR && cur.a);
+        const char *scan=body;
+        int level=0;
+        while(ok && (scan=strstr(scan,"(int)("))!=NULL){
+            const char *ip=scan+strlen("(int)(");
+            int d=1; const char *q=ip;
+            while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+            char ibuf[256]; size_t il=(size_t)(q-ip);
+            if(il==0 || il>=sizeof(ibuf)){ ok=0; break; }
+            memcpy(ibuf,ip,il); ibuf[il]=0;
+            const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+            if(rt->flow!=FL_NONE || *ws(ep)!=0){ vfree(&iv); ok=0; break; }
+            long long idx=vtoi(&iv); vfree(&iv);
+            long long i0 = idx>0?idx-1:(long long)cur.a->n+idx;
+            if(idx==0 || i0<0 || i0>=cur.a->n){ vfree(&cur); cur=Vstr(""); break; }
+            Val nxt = vcopy(&cur.a->v[i0]);
+            if(nxt.tag==V_STR) varr_ensure_pipe(&nxt);
+            vfree(&cur); cur=nxt; level++;
+            if(strstr(q,"(int)(") && (cur.tag!=V_ARR || !cur.a)){
+                vfree(&cur); cur=Vstr(""); break;
+            }
+            scan=q;
+            if(level>4){ ok=0; break; }
+        }
+        if(ok && level>=2){
+            if(strstr(body,"int __rlen=__lah?__lah->len:0;")){
+                if(cur.tag==V_ARR && cur.a){ long long n=cur.a->n; vfree(&cur); *outv=Vint(n); return 1; }
+                vfree(&cur); *outv=Vstr(""); return 1;
+            }
+            *outv=cur; return 1;
+        }
+        vfree(&cur);
+        rt->flow=FL_NONE; rt->err[0]=0;
+        return 0;
+    }
+    /* Copy or length of an indexed nested array element. */
+    if(strstr(body,"int __i0 = (int)(") && strstr(body,"_ltng_arr_get(") &&
+       (strstr(body,"_ltng_ah_new_copy(") || strstr(body,"int __r=__ah?__ah->len:0;"))){
+        Val el=Vnull();
+        if(eval_indexed_nested_arr_elem(rt,e,body,&el)){
+            if(strstr(body,"int __r=__ah?__ah->len:0;")){
+                long long n=el.a->n; vfree(&el); *outv=Vint(n); return 1;
+            }
+            Val cp=Varr();
+            for(int k=0;k<el.a->n;k++) varr_push(&cp, vcopy(&el.a->v[k]));
+            vfree(&el); *outv=cp; return 1;
+        }
+        vfree(&el);
+    }
+    /* Single-level indexed nested array read / query (contains, indexof, obj field). */
+    if(strstr(body,"int __i0 = (int)(") && strstr(body,"_ltng_arr_get(") &&
+       !strstr(body,"_ltng_arr_writeback_ah(") && !strstr(body,"const char *__av0 =")){
+        Val el=Vnull();
+        if(eval_indexed_nested_elem(rt,e,body,&el)){
+            if(strstr(body,"_ltng_objh_field(")){
+                Val fv=Vnull(); int r=apply_arr_get_objfield_suffix(rt,body,&el,&fv);
+                vfree(&el);
+                if(r==1){ *outv=fv; return 1; }
+                vfree(&fv);
+                return 0;
+            }
+            const char *ct = strstr(body,"_ltng_arr_contains(");
+            const char *io = strstr(body,"_ltng_arr_indexof(");
+            if(ct || io){
+                Val cv=Vnull();
+                if(el.tag==V_ARR && el.a && eval_lowered_fmt_var(rt,e,body,"__cv",&cv)){
+                    char *cs=vtos(&cv); vfree(&cv);
+                    long long found=(ct?1:0);
+                    for(int k=0;k<el.a->n;k++){
+                        char *es=vtos(&el.a->v[k]);
+                        if(es && cs && strcmp(es,cs)==0){ found=ct?1:k+1; free(es); break; }
+                        free(es);
+                    }
+                    free(cs); vfree(&el); *outv=(ct?Vbool(found!=0):Vint(found)); return 1;
+                }
+                vfree(&cv); vfree(&el);
+                return 0;
+            }
+            /* Pure single-level indexed element read. */
+            int pure=1; const char *scan=body;
+            while((scan=strstr(scan,"_ltng_"))!=NULL){
+                if(scan>body && scan[-1]=='_'){ scan+=6; continue; }
+                if(strncmp(scan,"_ltng_throw_value(",18)==0){ scan+=18; continue; }
+                if(strncmp(scan,"_ltng_arr_get(",14)==0){ scan+=14; continue; }
+                if(strncmp(scan,"_ltng_ah_unbox(",15)==0){ scan+=15; continue; }
+                if(strncmp(scan,"_ltng_ah ",9)==0){ scan+=9; continue; }
+                if(strncmp(scan,"_ltng_arr_",10)==0){ pure=0; break; }
+                scan+=6;
+            }
+            if(pure){ *outv=el; return 1; }
+            vfree(&el);
+        } else vfree(&el);
+    }
+    return 0;
+}
+
 static Val parse_primary(R*rt, Env*e, const char**pp){
     const char*p=ws(*pp);
     if(!*p){ *pp=p; return Vnull(); }
+    /* narrow lowered statement expression used as a value */
+    if(p[0]=='(' && p[1]=='{' && strstr(p,"_ltng_arr_get(")){
+        const char *endp=stmt_expr_end(p);
+        if(endp){
+            char *body=(char*)malloc((size_t)(endp-p-2)+1);
+            if(body){
+                size_t bl=(size_t)(endp-p-2);
+                memcpy(body,p+2,bl); body[bl]=0;
+                Val sv=Vnull();
+                if(eval_stmt_expr_value(rt,e,body,&sv)){
+                    free(body); *pp=endp; return sv;
+                }
+                free(body);
+                if(rt->flow==FL_ERR) return Vnull();
+                rt->flow=FL_NONE; rt->err[0]=0;
+            }
+        }
+    }
     /* embedded lowered call: ident(_ltng_v_null(), ...) */
     if((isalpha((unsigned char)*p)||*p=='_')){
         const char *id0=p; const char *q=p; while(isalnum((unsigned char)*q)||*q=='_') q++;
@@ -1003,6 +1479,52 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     if(cr>0){ free(body); return cv; }
                     if(cr<0){ free(body); return Vnull(); } /* preserve catchable error */
                 }
+                /* Narrow: pure multi-level jagged array index read stmt-expr.
+                 * ({ int __i0 = (int)(I0); ... __i0 + (ROOT__ah->len); ...
+                 *     const char *__av0 = _ltng_arr_get(ROOT__ah->d, ..., __i0); ...
+                 *     __ii1 = (int)(I1); ... _ltng_arena_push(__cur); }) */
+                if(body && strstr(body,"int __i0 = (int)(") && strstr(body,"const char *__av0 = _ltng_arr_get(") &&
+                   strstr(body,"_ltng_arena_push(__cur);") &&
+                   !strstr(body,"_ltng_arr_push") && !strstr(body,"_ltng_arr_set") && !strstr(body,"_ltng_arr_pop") &&
+                   !strstr(body,"_ltng_arr_copy(") && !strstr(body,"_ltng_arr_slice(") && !strstr(body,"_ltng_arr_sort") &&
+                   !strstr(body,"_ltng_arr_reverse") && !strstr(body,"_ltng_arr_insert") && !strstr(body,"_ltng_arr_remove")){
+                    const char *addp = strstr(body,"__i0 + (");
+                    if(addp){
+                        addp += strlen("__i0 + (");
+                        char rname[256]={0}; size_t ri=0;
+                        while((isalnum((unsigned char)addp[ri])||addp[ri]=='_') && ri+1<sizeof(rname)){ rname[ri]=addp[ri]; ri++; } rname[ri]=0;
+                        char *sfx=strstr(rname,"__ah"); if(sfx) *sfx=0;
+                        Bind *rb=rname[0]?env_find(e,rname):NULL;
+                        if(rb && (rb->v.tag==V_ARR || rb->v.tag==V_STR)){
+                            Val cur = vcopy(&rb->v);
+                            if(cur.tag==V_STR) varr_ensure_pipe(&cur);
+                            int ok = (cur.tag==V_ARR && cur.a);
+                            const char *scan=body;
+                            int level=0;
+                            while(ok && (scan=strstr(scan,"(int)("))!=NULL){
+                                const char *ip=scan+strlen("(int)(");
+                                int d=1; const char *q=ip;
+                                while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+                                char ibuf[256]; size_t il=(size_t)(q-ip);
+                                if(il>=sizeof(ibuf)){ ok=0; break; }
+                                memcpy(ibuf,ip,il); ibuf[il]=0;
+                                const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+                                if(rt->flow!=FL_NONE || *ws(ep)!=0){ vfree(&iv); ok=0; break; }
+                                long long idx=vtoi(&iv); vfree(&iv);
+                                long long i0 = idx>0?idx-1:(long long)cur.a->n+idx;
+                                if(idx==0 || i0<0 || i0>=cur.a->n){ ok=0; break; }
+                                Val nxt = vcopy(&cur.a->v[i0]);
+                                if(nxt.tag==V_STR) varr_ensure_pipe(&nxt);
+                                vfree(&cur); cur=nxt; level++;
+                                scan=q;
+                                if(level>4){ ok=0; break; }
+                            }
+                            if(ok && level>=2){ free(body); return cur; }
+                            vfree(&cur);
+                            rt->flow=FL_NONE; rt->err[0]=0;
+                        }
+                    }
+                }
                 /* Narrow: int element read via atoll(_ltng_v_cstr(__ah->d[__i])) returning __rv. */
                 if(body && strstr(body,"_ltng_ah_unbox(") && strstr(body,"atoll(_ltng_v_cstr(__ah->d[__i]))") && strstr(body,"int __i=(int)(") &&
                    (strstr(body,"__rv=atoll(") || strstr(body,"__rv = atoll(")) &&
@@ -1026,6 +1548,32 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                             long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
                             if(i0>=0 && i0<b->v.a->n){ Val el=vcopy(&b->v.a->v[i0]); long long n=vtoi(&el); vfree(&el); free(body); return Vint(n); }
                             free(body); return Vint(0);
+                        }
+                        vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
+                    }
+                }
+                /* Narrow: pure read of element from unboxed array (stmt-expr), preserve object identity. */
+                if(body && strstr(body,"_ltng_ah_unbox(") && strstr(body,"__r=_ltng_v_cstr(__ah->d[__i])") && strstr(body,"int __i=(int)(") &&
+                   !strstr(body,"_ltng_arr_push") && !strstr(body,"_ltng_arr_pop") && !strstr(body,"_ltng_arr_set") && !strstr(body,"_ltng_arr_insert") && !strstr(body,"_ltng_arr_remove") && !strstr(body,"_ltng_arr_sort") && !strstr(body,"_ltng_arr_reverse") && !strstr(body,"_ltng_arr_copy(") && !strstr(body,"_ltng_arr_slice(") && !strstr(body,"_ltng_arr_get(")){
+                    const char *unb = strstr(body,"_ltng_ah_unbox(");
+                    const char *idxp = strstr(body,"int __i=(int)(");
+                    if(unb && idxp){
+                        unb += strlen("_ltng_ah_unbox(");
+                        const char *pname = unb;
+                        if(strncmp(pname,"_ltng_ah_pack(",14)==0) pname += 14;
+                        pname = ws(pname);
+                        char aname[256]={0}; size_t ai=0; while(pname[ai] && (isalnum((unsigned char)pname[ai])||pname[ai]=='_') && ai+1<sizeof(aname)){ aname[ai]=pname[ai]; ai++; } aname[ai]=0;
+                        char rawname2[256]; snprintf(rawname2,sizeof(rawname2),"%s",aname);
+                        char *sfx2=strstr(aname,"__ah"); if(sfx2) *sfx2=0;
+                        Bind *b = aname[0]?env_find(e,aname):NULL;
+                        if(!b && rawname2[0]) b=env_find(e,rawname2);
+                        idxp += strlen("int __i=(int)(");
+                        const char *ep=idxp; Val iv=eval_expr_p(rt,e,&ep);
+                        if(rt->flow==FL_NONE && b && b->v.tag==V_ARR && b->v.a){
+                            long long idx=vtoi(&iv); vfree(&iv);
+                            long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                            if(idx!=0 && i0>=0 && i0<b->v.a->n){ Val outv=vcopy(&b->v.a->v[i0]); free(body); return outv; }
+                            free(body); return Vnull();
                         }
                         vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
                     }
@@ -1907,6 +2455,11 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     if(!name[0]){
         /* lowered writeback stmt-expr (obj-field array mutation): copy temp array back to field */
         const char *v = call->value;
+        if(v && v[0]=='(' && v[1]=='{' && strstr(v,"_ltng_arr_writeback_ah(")){
+            Val mv=Vnull();
+            if(eval_indexed_nested_arr_mut(rt,global_parent,v,&mv)){ return mv; }
+            vfree(&mv);
+        }
         if(v && strstr(v, "_ltng_ah_unbox(") && strstr(v, "_ltng_arr_copy(")){
             const char *unb = strstr(v, "_ltng_ah_unbox(");
             if(unb){
@@ -1921,6 +2474,45 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
                 Bind *dstb = dest[0]?env_find(global_parent,dest):NULL;
                 if(srcb && dstb && srcb->v.tag==V_ARR){ vfree(&dstb->v); dstb->v = vcopy(&srcb->v); return Vnull(); }
             }
+        }
+        /* Narrow: obj-field array writeback from a method call on an array element.
+         * ({ _ltng_ah *__ah=_ltng_ah_unbox(NAME); if(__ah){ int __aidx = ({ int __i0 = (int)(IDX); ... __idx; });
+         *    if(__aidx>=0 && __aidx<__ah->len) _ltng_arr_set_elem_s(__ah->d,__aidx,(TEMP)?(TEMP):""); } 0; }) */
+        if(v && strstr(v,"_ltng_ah_unbox(") && strstr(v,"int __aidx = ({") && strstr(v,"int __i0 = (int)(") &&
+           strstr(v,"_ltng_arr_set_elem_s(") && !strstr(v,"_ltng_arr_copy(") && !strstr(v,"_ltng_arr_push") &&
+           !strstr(v,"_ltng_arr_pop") && !strstr(v,"_ltng_arr_insert") && !strstr(v,"_ltng_arr_remove") &&
+           !strstr(v,"_ltng_arr_sort") && !strstr(v,"_ltng_arr_reverse") && !strstr(v,"_ltng_arr_slice(")){
+            const char *unb = strstr(v,"_ltng_ah_unbox(") + strlen("_ltng_ah_unbox(");
+            char aname[256]={0}; size_t ai=0;
+            while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+            Bind *b = aname[0]?env_find(global_parent,aname):NULL;
+            const char *idxp = strstr(v,"int __i0 = (int)(") + strlen("int __i0 = (int)(");
+            const char *ep = idxp; Val iv = eval_expr_p(rt,global_parent,&ep);
+            const char *setp = strstr(v,"_ltng_arr_set_elem_s(");
+            if(setp){
+                setp += strlen("_ltng_arr_set_elem_s(");
+                const char *c1 = strchr(setp,',');
+                const char *c2 = c1 ? strchr(c1+1,',') : NULL;
+                if(c2){
+                    const char *vp = ws(c2+1);
+                    char tname[256]={0};
+                    if(*vp=='('){ const char *q=ws(vp+1); size_t ti=0; while((isalnum((unsigned char)*q)||*q=='_') && ti+1<sizeof(tname)){ tname[ti]=*q; ti++; q++; } tname[ti]=0;
+                        const char *q2=ws(q); if(*q2!=')') tname[0]=0; }
+                    Bind *tb = tname[0]?env_find(global_parent,tname):NULL;
+                    Val vv = tb ? vcopy(&tb->v) : Vnull();
+                    int okval = tb ? 1 : 0;
+                    if(rt->flow==FL_NONE && b && b->v.tag==V_ARR && b->v.a && okval){
+                        long long i0 = vtoi(&iv);
+                        if(i0>0) i0--; else i0 += (long long)b->v.a->n;
+                        if(i0>=0 && i0<b->v.a->n){ vfree(&b->v.a->v[i0]); b->v.a->v[i0]=vv; }
+                        else vfree(&vv);
+                        vfree(&iv);
+                        return Vnull();
+                    }
+                    vfree(&vv);
+                }
+            }
+            vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0;
         }
         /* obj-field array element set: unbox + idx + ds_fmt + _ltng_arr_set_elem_s */
         if(v && strstr(v,"_ltng_ah_unbox(") && (strstr(v,"_ltng_arr_set_elem_s(") || strstr(v,"_ltng_arr_set(&"))){
@@ -3513,6 +4105,38 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* Narrow: copy of an indexed nested array as a stmt-expr.
+             * Native creates a fresh _ltng_ah via _ltng_ah_new_copy and boxes its
+             * pointer as "__ltng_ah:PTR", which the interpreter cannot unbox;
+             * materialize an independent V_ARR copy of the source element instead. */
+            if(lowered[0]=='(' && lowered[1]=='{' &&
+               strstr(lowered,"int __i0 = (int)(") && strstr(lowered,"_ltng_arr_get(") &&
+               strstr(lowered,"_ltng_ah_new_copy(") && strstr(lowered,"_ltng_ds_setfmt(&__r,\"__ltng_ah:") &&
+               strstr(lowered,"_ltng_arena_push(__r);")){
+                Val el=Vnull();
+                if(eval_indexed_nested_arr_elem(rt,e,lowered,&el)){
+                    Val cp=Varr();
+                    for(int k=0;k<el.a->n;k++) varr_push(&cp, vcopy(&el.a->v[k]));
+                    vfree(&el); free(src); return cp;
+                }
+                vfree(&el);
+            }
+            /* Narrow: length of an indexed nested array: __r=__ah?__ah->len:0; __r; */
+            if(lowered[0]=='(' && lowered[1]=='{' &&
+               strstr(lowered,"int __i0 = (int)(") && strstr(lowered,"_ltng_arr_get(") &&
+               strstr(lowered,"int __r=__ah?__ah->len:0;")){
+                Val el=Vnull();
+                if(eval_indexed_nested_arr_elem(rt,e,lowered,&el)){
+                    long long n=el.a->n; vfree(&el); free(src); return Vint(n);
+                }
+                vfree(&el);
+            }
+            /* Narrow: mutating method on an indexed nested array (writeback stmt-expr). */
+            if(lowered[0]=='(' && lowered[1]=='{' && strstr(lowered,"_ltng_arr_writeback_ah(")){
+                Val mv=Vnull();
+                if(eval_indexed_nested_arr_mut(rt,e,lowered,&mv)){ free(src); return mv; }
+                vfree(&mv);
+            }
             /* _ltng_ds_setfmt string interpolation */
             if(strstr(lowered,"_ltng_ds_setfmt(")){
                 char *sf=strstr(lowered,"_ltng_ds_setfmt(");
@@ -3840,8 +4464,48 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         Val objv = eval_expr(rt,e,arg1);
                         if(rt->flow==FL_NONE){
                             if(objv.tag==V_OBJ){ Val *fv=obj_get_ref(&objv,fname); Val outv = fv?vcopy(fv):Vstr(""); vfree(&objv); free(src); return outv; }
+                            /* If eval stringified an unboxed obj-field array element, recover the actual element. */
+                            if((objv.tag==V_STR) && strstr(arg1,"_ltng_ah_unbox(") && strstr(arg1,"__r=_ltng_v_cstr(__ah->d[__i])") && strstr(arg1,"int __i=(int)(")){
+                                const char *unb = strstr(arg1,"_ltng_ah_unbox(");
+                                const char *idxp = strstr(arg1,"int __i=(int)(");
+                                if(unb && idxp){
+                                    unb += strlen("_ltng_ah_unbox(");
+                                    char aname[256]={0}; size_t ai=0; while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+                                    Bind *b = aname[0]?env_find(e,aname):NULL;
+                                    idxp += strlen("int __i=(int)(");
+                                    const char *ep2=idxp; Val iv=eval_expr_p(rt,e,&ep2);
+                                    if(rt->flow==FL_NONE && b && b->v.tag==V_ARR && b->v.a){
+                                        long long idx=vtoi(&iv); vfree(&iv);
+                                        long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                                        if(idx!=0 && i0>=0 && i0<b->v.a->n){
+                                            Val *el=&b->v.a->v[i0];
+                                            if(el->tag==V_OBJ){ Val *fv=obj_get_ref(el,fname); Val outv=fv?vcopy(fv):Vstr(""); vfree(&objv); free(src); return outv; }
+                                        }
+                                    } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+                                }
+                            }
                             vfree(&objv);
                         } else { vfree(&objv); rt->flow=FL_NONE; rt->err[0]=0; }
+                        /* Recovery when eval_expr couldn't evaluate the stmt-expr at all. */
+                        if(strstr(arg1,"_ltng_ah_unbox(") && strstr(arg1,"__r=_ltng_v_cstr(__ah->d[__i])") && strstr(arg1,"int __i=(int)(")){
+                            const char *unb = strstr(arg1,"_ltng_ah_unbox(");
+                            const char *idxp = strstr(arg1,"int __i=(int)(");
+                            if(unb && idxp){
+                                unb += strlen("_ltng_ah_unbox(");
+                                char aname[256]={0}; size_t ai=0; while(unb[ai] && unb[ai]!=')' && ai+1<sizeof(aname)){ aname[ai]=unb[ai]; ai++; } aname[ai]=0;
+                                Bind *b = aname[0]?env_find(e,aname):NULL;
+                                idxp += strlen("int __i=(int)(");
+                                const char *ep2=idxp; Val iv=eval_expr_p(rt,e,&ep2);
+                                if(rt->flow==FL_NONE && b && b->v.tag==V_ARR && b->v.a){
+                                    long long idx=vtoi(&iv); vfree(&iv);
+                                    long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
+                                    if(idx!=0 && i0>=0 && i0<b->v.a->n){
+                                        Val *el=&b->v.a->v[i0];
+                                        if(el->tag==V_OBJ){ Val *fv=obj_get_ref(el,fname); Val outv=fv?vcopy(fv):Vstr(""); free(src); return outv; }
+                                    }
+                                } else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; }
+                            }
+                        }
                     }
                 }
             }
@@ -4001,6 +4665,24 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     }
                 }
             }
+            /* Whole-expression lowered stmt-expr handled by the narrow interpreter. */
+            if(lowered[0]=='(' && lowered[1]=='{' && (strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ah_"))){
+                const char *endp=stmt_expr_end(lowered);
+                if(endp && *ws(endp)==0){
+                    size_t bl=(size_t)(endp-lowered-2);
+                    char *body=(char*)malloc(bl+1);
+                    if(body){
+                        memcpy(body,lowered+2,bl); body[bl]=0;
+                        Val mv=Vnull();
+                        if(eval_stmt_expr_value(rt,e,body,&mv)){
+                            free(body); free(src); return mv;
+                        }
+                        free(body);
+                        if(rt->flow==FL_ERR){ free(src); return Vnull(); }
+                        rt->flow=FL_NONE; rt->err[0]=0;
+                    }
+                }
+            }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
              * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
             if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
@@ -4138,30 +4820,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 break;
             }
             if(n->var_type==TYPE_OBJECT && !n->is_expr){
-                ObjSchema *sc = obj_lookup(n->name);
-                Val obj = Vobj();
-                if(sc){
-                    for(int i=0;i<sc->count;i++){
-                        const char *fv = sc->fields[i].value ? sc->fields[i].value : "";
-                        Val vv;
-                        if(sc->fields[i].type == TYPE_INT) vv = Vint(atoll(fv));
-                        else if(sc->fields[i].type == TYPE_FLOAT) vv = Vfloat(atof(fv));
-                        else if(sc->fields[i].type == TYPE_NUM) { if(strchr(fv,'.')) vv=Vfloat(atof(fv)); else vv=Vint(atoll(fv)); }
-                        else if(sc->fields[i].type == TYPE_BOOL) vv = Vbool(strcmp(fv,"true")==0 || strcmp(fv,"1")==0);
-                        else {
-                            size_t fl=strlen(fv);
-                            if(fl>=2 && fv[0]=='"' && fv[fl-1]=='"'){ char *u=(char*)malloc(fl-1); if(u){ memcpy(u,fv+1,fl-2); u[fl-2]=0; vv=Vstr(u); free(u);} else vv=Vstr(fv); }
-                            else vv=Vstr(fv);
-                        }
-                        obj_set(&obj, sc->fields[i].name, vv);
-                        /* also bind flattened name for lowered field access (rec__field) */
-                        {
-                            char fnm[512]; snprintf(fnm,sizeof(fnm),"%s__%s", n->name, sc->fields[i].name);
-                            env_def(e, fnm, vcopy(&vv), 0, 0);
-                        }
-                    }
-                }
-                env_def(e, n->name, obj, 0, 0);
+                env_def(e, n->name, schema_object_val(rt,e,n->name), 0, 0);
                 break;
             }
             /* typed declaration like: let a = int (default value, locked) */
@@ -4580,7 +5239,25 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             if(b && b->v.tag==V_STR) varr_ensure_pipe(&b->v);
             if(!b || b->v.tag!=V_ARR || !b->v.a){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set on non-array"); break; }
             long long idx=0;
-            if(n->array_index && n->array_index[0]){ const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); break; } idx=vtoi(&iv); vfree(&iv); }
+            if(n->array_index && n->array_index[0]){
+                const char *aip=n->array_index;
+                /* Lowered 1-based index computation stmt-expr used for field-sets:
+                 * ({ int __i0 = (int)(IDX); ... int __idx = __i0; __idx; }) */
+                const char *ip = strstr(aip,"int __i0 = (int)(");
+                if(ip && strstr(aip,"int __idx = __i0")){
+                    ip += strlen("int __i0 = (int)(");
+                    int d=1; const char *q=ip;
+                    while(*q && d>0){ if(*q=='(') d++; else if(*q==')') d--; if(d>0) q++; }
+                    char ibuf[256]; size_t il=(size_t)(q-ip);
+                    if(il>=sizeof(ibuf)) il=sizeof(ibuf)-1;
+                    memcpy(ibuf,ip,il); ibuf[il]=0;
+                    const char *ep=ibuf; Val iv=eval_expr_p(rt,e,&ep);
+                    if(rt->flow==FL_NONE && *ws(ep)==0){ idx=vtoi(&iv); vfree(&iv); }
+                    else { vfree(&iv); rt->flow=FL_NONE; rt->err[0]=0; idx=0; }
+                } else {
+                    const char *p=aip; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); break; } idx=vtoi(&iv); vfree(&iv);
+                }
+            }
             long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
             if(idx==0 || i0<0 || i0>=b->v.a->n){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set bad index"); break; }
             if(b->v.a->v[i0].tag!=V_OBJ){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"field-set on non-object element"); break; }
