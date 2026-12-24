@@ -1,12 +1,10 @@
 # Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 green)
 
-## Current progress (verified, 2026-12-24)
-- HEAD base: `205db2d` on `master` (this batch local, not yet committed at time of writing).
+## Current progress (verified, 2026-12-25)
 - 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=4 WRONG=0`**.
 - Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
-- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=272 FAIL=2 SKIP=0 FALLBACKS=10`** (full 274-case suite executed via `--run`; fallback cases are tracked/reported by the script).
+- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=273 FAIL=1 SKIP=0 FALLBACKS=10`**.
 - Suite 2: not run (not requested).
-- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`.
 
 ### Fully interpreted now (14/18)
 `phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_array_literal_arg_and_call_index`, `phase3_arrays`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closures`, `phase5_gc_stress`, `phase5_obj_field_array_obj`, `phase5_object_array_fields`, `phase5_objh_udm_array_stmt`, `phase5_unlocked_transitions`.
@@ -14,21 +12,19 @@
 ### Remaining 18-case fallbacks (4/18, all MATCH on fallback)
 `phase1_step5_ufcs_semantics`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
 
-### Interpreter-mode suite mismatches (not 18-case fallbacks)
-- `runtime/phase1_step8_interaction.ltng` — `b and true` evaluates/prints as `true` instead of native `1` (type/value shape); `not b` fixed in this batch.
-- `corpus/test_arrays.ltng` — flat multidim array source/interpolation index path returns `null` for 2D/3D indexed interpolation (flat storage vs chained-index eval mismatch).
+### This batch (source-only, safe)
+- Applied lowered C-style casts in `eval_expr_p` (`(long long)/(int)/(double)/(float)/(char)`), fixing `phase1_conversions_step2` interp mismatch.
+- Added V_BOOL 0-based lowered-char indexing compatibility for `b[0]=='t'` checks, fixing `phase1_step8_interaction` (`not b`).
+- `NODE_WARN` now emits plain `Warning: ...` (matches expected/native stderr), fixing `terminal_warn_basic`.
+- Added flat-multidim chained index handling in source/interp parsing (with array dim metadata / equal-dim inference), fixing `m22/cube222` interpolation in `corpus/test_arrays`; **1 remaining interp-only line** in full-file `corpus/test_arrays.ltng` (`t5[-2][-2][-2][-2][-2]` blank) is on a lowered-path multidim access.
+- `development/tests/run_tests_interp.sh` tracks/reports fallback count/cases via `LTNG_RUN_LOG`.
 
-### Latest batch (dev74)
-- Fixed `NODE_WARN` to emit plain `Warning: ...` (matches native/expected stderr) instead of ANSI-colored output.
-- Fixed C-style cast evaluation in `eval_expr_p` (`(long long)/(int)/(long)/(double)/(float)/(char)` now applied; fixes constant-folded conversion cases like `toint(tofloat("3.9"))`).
-- Fixed lowered bool-char check compatibility for V_BOOL indexing (`b[0]=='t'` 0-based lowered form now works; fixes `not b`).
-- Added `development/tests/run_tests_interp.sh` fallback tracking/reporting (`LTNG_RUN_LOG`, `FALLBACKS=` summary, fallback case list).
+### Not landed (unsafe to force)
+- Full bool-operator `true/false` redesign across compiler+interpreter was attempted for parity but reverted: parser/codegen typing/print changes caused wrong numeric output on ternary/constant-folded cases. Needs a careful parser/type-level design.
 
-### Known blocker (not solved)
-- `phase1_step5_ufcs_semantics` (FBS=1): source-form `h.contains("2") == "true"` cannot be evaluated by source-method dispatch; lowered strcmp+stmt-expr form is evaluated but the full condition currently mis-evaluates. Keep fallback-safe.
-- `phase3_array_native_model` / `phase3_array_return_chain`: array-join/value stmt-expr shapes (concat/return/call-result) need a narrow, proven evaluator (a broad join handler caused wrong output and was reverted).
-- `phase5_closure_mutable`: mutable closure capture box (`_ltng_cap_mkbox`) remains hard/likely unsupported.
-- Full interpreter suite still has 10 fallback cases (includes 5 corpus/runtime cases beyond the 18-case set) and 2 wrong-output mismatches above.
+### Known remaining issues
+- `corpus/test_arrays.ltng` interp-mode: 1 remaining mismatch (`t5[-2][-2][-2][-2][-2]` blank in full-file run).
+- 18-case fallbacks still 4 (all MATCH): `phase1_step5_ufcs_semantics` (lowered strcmp/condition shape), `phase3_array_native_model`/`phase3_array_return_chain` (array join/call-result lowering), `phase5_closure_mutable` (mutable capture box).
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.

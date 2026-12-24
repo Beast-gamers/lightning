@@ -13,7 +13,7 @@ typedef struct Arr Arr;
 typedef struct Obj Obj;
 typedef struct Func Func;
 
-struct Arr { Val *v; int n, cap, ref; };
+struct Arr { Val *v; int n, cap, ref; int ndim; int dims[8]; };
 struct Obj { char **k; Val *v; int n, cap, ref; };
 struct Func { ASTNode *fn; };
 struct Val { VTag tag; long long i; double f; int numf; char *s; Arr *a; Obj *o; Func fn; };
@@ -2389,6 +2389,56 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     break;
                 }
                 if(*q=='['){
+                    /* flat-multidim chained indexing: m[2][2] on flat array */
+                    if(r.tag==V_ARR && r.a){ 
+                        int _ndim0 = r.a->ndim;
+                        if(_ndim0 >= 1 || _ndim0 == 0){
+                        int ndim = r.a->ndim;
+                        int dims[8]; for(int d=0;d<ndim && d<8;d++) dims[d]=r.a->dims[d];
+                        /* if ndim==1 but multiple chained indices follow and total suggests multidim, infer */
+                        if(ndim <= 1){
+                            int cnt=0; const char *qq2=q;
+                            while(*qq2=='['){ cnt++; qq2++; int dep=1; while(*qq2&&dep){ if(*qq2=='[')dep++; else if(*qq2==']')dep--; if(dep)qq2++; } if(*qq2==']') qq2++; qq2=ws(qq2); }
+                            if(cnt > 1){
+                                /* infer equal dims */
+                                long long total=r.a->n; int dim=0;
+                                for(int d=2; d<=64; d++){ long long p=1; int ok2=1; for(int k=0;k<cnt;k++){ p*=d; if(p>total){ ok2=0; break; } } if(ok2 && p==total){ dim=d; break; } }
+                                if(dim>0){ ndim=cnt; for(int d=0;d<ndim;d++) dims[d]=dim; }
+                            } else {
+                                /* no multiple chained indices, keep as-is */
+                                if(_ndim0==0) ndim=0;
+                            }
+                        }
+                        if(ndim > 1){
+                            long long idxs[8]; int nidx=0;
+                            const char *qq=q;
+                            while(*qq=='[' && nidx < ndim){
+                                qq++;
+                                Val idxv=eval_expr_p(rt,e,&qq);
+                                qq=ws(qq); if(*qq==']') qq++;
+                                idxs[nidx++]=vtoi(&idxv); vfree(&idxv);
+                                qq=ws(qq);
+                            }
+                            if(nidx == ndim){
+                                long long flat=0; int ok=1; long long stride=1;
+                                long long strides[8];
+                                for(int d=ndim-1; d>=0; d--){ strides[d]=stride; stride *= (dims[d]>0?dims[d]:1); }
+                                for(int d=0; d<ndim; d++){
+                                    long long idx=idxs[d]; long long dimv=dims[d];
+                                    if(idx==0){ ok=0; break; }
+                                    long long i0 = idx>0 ? idx-1 : dimv + idx;
+                                    if(i0<0 || i0>=dimv){ ok=0; break; }
+                                    flat += i0 * strides[d];
+                                }
+                                if(ok && flat>=0 && flat<r.a->n){
+                                    Val got=vcopy(&r.a->v[flat]); vfree(&r); r=got; *pp=qq; continue;
+                                }
+                                vfree(&r); r=Vnull(); *pp=qq; continue;
+                            }
+                        }
+                        /* fall through to normal single-index handling */
+                        }
+                    }
                     q++; *pp=q; Val idxv=eval_expr_p(rt,e,&q); q=ws(q); if(*q==']') q++; *pp=q;
                     long long idx=vtoi(&idxv); vfree(&idxv);
                     if(r.tag==V_ARR && r.a){
@@ -3860,9 +3910,15 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     if(lowered && lowered[0]=='(' && strstr(lowered,"[0]=='t'") && strstr(lowered,"?1:0") && !strstr(lowered,"_ltng_")){
         const char *pp = lowered+1; while(*pp=='(' || *pp==' ') pp++;
         char vname[256]={0}; size_t vi=0; while(pp[vi] && (isalnum((unsigned char)pp[vi])||pp[vi]=='_') && vi+1<sizeof(vname)){ vname[vi]=pp[vi]; vi++; } vname[vi]=0;
-        if(vname[0] && strncmp(pp+vi,"[0]=='t'",8)==0){
-            Bind *b = env_find(e,vname);
-            if(b){ int istrue = vtruth(&b->v); free(src); return Vbool(istrue); }
+        if(vname[0] && strncmp(pp+vi,"[0]=='t'?1:0)",12)==0){
+            /* ensure whole expression is only this pattern (possibly wrapped in parens) */
+            const char *aft = pp+vi+12;
+            int only=1;
+            for(const char *q=aft; *q; q++){ if(*q==')' || *q==' ' || *q=='\t') continue; only=0; break; }
+            if(only){
+                Bind *b = env_find(e,vname);
+                if(b){ int istrue = vtruth(&b->v); free(src); return Vbool(istrue); }
+            }
         }
     }
     /* lowered tochar pattern: (_ltng_is_num_str(X)?((char[]){(char)atoll(X),0}):((char[]){(X)[0]? (X)[0]:0,0})) */
@@ -5163,6 +5219,10 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                     }
                     free(tmp);
                     if(__arr_src) free(__arr_src);
+                }
+                if(v.tag==V_ARR && v.a && n->array_dim_count>1 && n->array_dims){
+                    v.a->ndim = n->array_dim_count;
+                    for(int _di=0; _di<n->array_dim_count && _di<8; _di++) v.a->dims[_di]=n->array_dims[_di];
                 }
                 env_def(e, n->name, v, 0, 0);
                 break;
