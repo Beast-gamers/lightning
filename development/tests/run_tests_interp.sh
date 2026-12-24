@@ -17,7 +17,7 @@ if [ "${LTNG_REBUILD:-1}" = "1" ] || [ ! -x "$LTNG" ]; then
 fi
 export LTNG_BOLT=1
 
-PASS=0; FAIL=0; SKIP=0
+PASS=0; FAIL=0; SKIP=0; FALLBACK=0; FALLBACK_CASES=""
 fail() { echo "FAIL: $1"; echo "  $2"; FAIL=$((FAIL+1)); }
 pass() { PASS=$((PASS+1)); }
 
@@ -52,10 +52,16 @@ run_case() {
     return
   fi
   # run through interpreter (--run)
+  local run_log="$base.run.log"
+  rm -f "$run_log"
   set +e
-  LTNG_BOLT=1 "$LTNG" --run "$src" >"$base.run.out" 2>"$base.run.err"
+  LTNG_BOLT=1 LTNG_RUN_LOG="$run_log" "$LTNG" --run "$src" >"$base.run.out" 2>"$base.run.err"
   rc=$?
   set -e
+  if [ -f "$run_log" ] && grep -q "FALLBACK:" "$run_log" 2>/dev/null; then
+    FALLBACK=$((FALLBACK+1))
+    FALLBACK_CASES="$FALLBACK_CASES\n  - $name"
+  fi
   local expected_rc=""
   if [ -f "$exitfile" ]; then
     expected_rc="$(tr -dc '0-9-' <"$exitfile")"
@@ -138,5 +144,8 @@ done
 
 
 echo "---"
-echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
+echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP FALLBACKS=$FALLBACK"
+if [ "$FALLBACK" -gt 0 ]; then
+  echo "Fallback cases:$FALLBACK_CASES"
+fi
 if [ $FAIL -ne 0 ]; then exit 1; fi

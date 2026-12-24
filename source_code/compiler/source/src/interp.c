@@ -1720,15 +1720,19 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
         {
             const char *cp = ws(p+1);
             const char *after = NULL;
-            if(strncmp(cp,"long long)",10)==0) after = cp+10;
-            else if(strncmp(cp,"double)",7)==0) after = cp+7;
-            else if(strncmp(cp,"float)",6)==0) after = cp+6;
-            else if(strncmp(cp,"long)",5)==0) after = cp+5;
-            else if(strncmp(cp,"int)",4)==0) after = cp+4;
-            else if(strncmp(cp,"char)",5)==0) after = cp+5;
+            int cast_kind = 0; /* 1=int, 2=float, 3=char */
+            if(strncmp(cp,"long long)",10)==0){ after = cp+10; cast_kind=1; }
+            else if(strncmp(cp,"double)",7)==0){ after = cp+7; cast_kind=2; }
+            else if(strncmp(cp,"float)",6)==0){ after = cp+6; cast_kind=2; }
+            else if(strncmp(cp,"long)",5)==0){ after = cp+5; cast_kind=1; }
+            else if(strncmp(cp,"int)",4)==0){ after = cp+4; cast_kind=1; }
+            else if(strncmp(cp,"char)",5)==0){ after = cp+5; cast_kind=3; }
             if(after){
                 *pp = ws(after);
                 Val cv = parse_primary(rt,e,pp);
+                if(cast_kind==1){ long long iv=vtoi(&cv); vfree(&cv); cv=Vint(iv); }
+                else if(cast_kind==2){ double dv=vton(&cv); vfree(&cv); cv=Vfloat(dv); }
+                else if(cast_kind==3){ char buf[2]={0,0}; if(cv.tag==V_STR && cv.s && cv.s[0]) buf[0]=cv.s[0]; else buf[0]=(char)vtoi(&cv); vfree(&cv); cv=Vstr(buf); }
                 const char *q2 = ws(*pp);
                 if(q2 && *q2==')'){ /* consume closing paren of outer grouping if present */ *pp = q2+1; }
                 return cv;
@@ -2399,6 +2403,15 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         if(i0==0){ vfree(&r); r=Vstr(""); continue; }
                         i0 = i0>0 ? i0-1 : sl + i0;
                         if(i0>=0 && i0<sl){ char c[2]={r.s[i0],0}; vfree(&r); r=Vstr(c); continue; }
+                        vfree(&r); r=Vstr(""); continue;
+                    }
+                    if(r.tag==V_BOOL){
+                        const char *bs = r.i ? "true" : "false";
+                        long long i0=idx; long long sl=(long long)strlen(bs);
+                        /* lowered C uses 0-based; Lightning source uses 1-based */
+                        if(i0==0) i0=0; /* 0-based compat for lowered bool-char checks */
+                        else i0 = i0>0 ? i0-1 : sl + i0;
+                        if(i0>=0 && i0<sl){ char c[2]={bs[i0],0}; vfree(&r); r=Vstr(c); continue; }
                         vfree(&r); r=Vstr(""); continue;
                     }
                     vfree(&r); r=Vnull(); continue;
@@ -5215,7 +5228,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
         }
         case NODE_WARN: {
             Val v = eval_node(rt,e,n); char*s=vtos(&v);
-            fprintf(stderr, "\033[1;33mWarning:\033[0m %s\n", s); free(s); vfree(&v); break;
+            fprintf(stderr, "Warning: %s\n", s?s:""); free(s); vfree(&v); break;
         }
         case NODE_READ: {
             char buf[4096];

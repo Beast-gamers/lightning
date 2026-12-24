@@ -1,30 +1,34 @@
-# Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 pending)
+# Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 green)
 
 ## Current progress (verified, 2026-12-24)
-- HEAD (base before this batch): `78e42b3` on `master`; this batch validated on `/tmp/ltng_dev73` (local build).
+- HEAD base: `205db2d` on `master` (this batch local, not yet committed at time of writing).
 - 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=4 WRONG=0`**.
-- Suite 1 (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev73 bash development/tests/run_tests.sh`): **pending in this session** (run before commit).
+- Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
+- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=272 FAIL=2 SKIP=0 FALLBACKS=10`** (full 274-case suite executed via `--run`; fallback cases are tracked/reported by the script).
 - Suite 2: not run (not requested).
-- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`; previous `78e42b3` was `FBS=5`; this batch reaches `FBS=4`.
+- Original baseline (`04477c1`): `TOTAL=18 FBS=16 WRONG=0`.
 
 ### Fully interpreted now (14/18)
 `phase1_num_operations`, `phase1_step4_array_elem`, `phase1_step5_inference`, `phase3_array_literal_arg_and_call_index`, `phase3_arrays`, `phase3_forin_copy_slice`, `phase3_return_array_literal_and_length`, `phase5_arrays_objects_jagged`, `phase5_closures`, `phase5_gc_stress`, `phase5_obj_field_array_obj`, `phase5_object_array_fields`, `phase5_objh_udm_array_stmt`, `phase5_unlocked_transitions`.
 
-### Remaining fallbacks (4/18, all MATCH on fallback)
+### Remaining 18-case fallbacks (4/18, all MATCH on fallback)
 `phase1_step5_ufcs_semantics`, `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
 
-### Latest batch (dev73)
-- Fixed latent `NODE_ARRAY_COPY` alias handling: `is_alias=1` now shares the same `V_ARR` backing (preserving alias mutations) instead of always deep-copying.
-- Added narrow `eval_copy_chain` for value-consumed UFCS/call-result copy chains (`_ltng_arr_copy` + whitelisted ops + `__fres`), supporting sort/reverse/push/pop/pop_index/insert/contains/indexof/slice and packed/retbuf result forms. Pure temp copies only; unknown helpers/side effects return 0 (fallback-safe).
-- Added generic stmt-expr evaluation hook in `eval_expr_p` and in lowered-call arg parsing for `_ltng_v_from_cstr`/`_ltng_v_from_cstr_dyn` stmt-expr arguments.
-- Fixed `NODE_CALL` base-assign UFCS statement mutation (`is_base_assign`) to write call result back to receiver (array copy into existing backing / scalar replace).
-- Fixed `eval_lowered_fmt_var` to match `var = ...` (space before `=`).
-- Fixed `node_best_expr` to prefer lowered when `.length` was dropped by parser span truncation, narrowed to avoid array-method stmt-expr bodies (`!_ltng_arr_`).
-- Net: `phase3_arrays` became fully interpreted (`FBS 5 -> 4`).
+### Interpreter-mode suite mismatches (not 18-case fallbacks)
+- `runtime/phase1_step8_interaction.ltng` — `b and true` evaluates/prints as `true` instead of native `1` (type/value shape); `not b` fixed in this batch.
+- `corpus/test_arrays.ltng` — flat multidim array source/interpolation index path returns `null` for 2D/3D indexed interpolation (flat storage vs chained-index eval mismatch).
+
+### Latest batch (dev74)
+- Fixed `NODE_WARN` to emit plain `Warning: ...` (matches native/expected stderr) instead of ANSI-colored output.
+- Fixed C-style cast evaluation in `eval_expr_p` (`(long long)/(int)/(long)/(double)/(float)/(char)` now applied; fixes constant-folded conversion cases like `toint(tofloat("3.9"))`).
+- Fixed lowered bool-char check compatibility for V_BOOL indexing (`b[0]=='t'` 0-based lowered form now works; fixes `not b`).
+- Added `development/tests/run_tests_interp.sh` fallback tracking/reporting (`LTNG_RUN_LOG`, `FALLBACKS=` summary, fallback case list).
 
 ### Known blocker (not solved)
-- `phase1_step5_ufcs_semantics` still falls back (FBS=1): source-form condition `h.contains("2") == "true"` cannot be evaluated by source-method dispatch; lowered strcmp+stmt-expr form is evaluated but currently yields wrong condition result when routed through the full lowered condition path. Needs a focused expr-eval/method-dispatch root-cause fix (do not guess).
-- Remaining 3 fallbacks are the planned Batch C/D/E hard cases (UFCS/value-consumed chain shapes, return-array/call-result/native-model lowering, mutable closure captures).
+- `phase1_step5_ufcs_semantics` (FBS=1): source-form `h.contains("2") == "true"` cannot be evaluated by source-method dispatch; lowered strcmp+stmt-expr form is evaluated but the full condition currently mis-evaluates. Keep fallback-safe.
+- `phase3_array_native_model` / `phase3_array_return_chain`: array-join/value stmt-expr shapes (concat/return/call-result) need a narrow, proven evaluator (a broad join handler caused wrong output and was reverted).
+- `phase5_closure_mutable`: mutable closure capture box (`_ltng_cap_mkbox`) remains hard/likely unsupported.
+- Full interpreter suite still has 10 fallback cases (includes 5 corpus/runtime cases beyond the 18-case set) and 2 wrong-output mismatches above.
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
