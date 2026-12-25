@@ -41,6 +41,7 @@ static Val Vnull(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_NULL; v.s=Sdup("n
 static Val Vint(long long x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_INT; v.i=x; v.s=Sdup(""); return v; }
 static Val Vfloat(double x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_FLOAT; v.f=x; v.s=Sdup(""); return v; }
 static Val Vbool(int x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_BOOL; v.i=x?1:0; v.s=Sdup(""); return v; }
+static Val Vbool_cmp(int x){ Val v; memset(&v,0,sizeof(v)); v.tag=V_BOOL; v.i=x?1:0; v.numf=1; v.s=Sdup(""); return v; }
 static Val Vstr(const char*s){ Val v; memset(&v,0,sizeof(v)); v.tag=V_STR; v.s=Sdup(s?s:""); return v; }
 static Val Varr(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_ARR; v.s=Sdup(""); v.a=(Arr*)calloc(1,sizeof(Arr)); if(v.a) v.a->ref=1; return v; }
 
@@ -2281,7 +2282,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     case V_INT: t="int"; break;
                     case V_FLOAT: t="float"; break;
                     case V_NUM: t="num"; break;
-                    case V_BOOL: t="bool"; break;
+                    case V_BOOL: t=inner.numf?"int":"bool"; break;
                     case V_STR: t="string"; break;
                     case V_ARR: t="array"; break;
                     case V_OBJ: t="object"; break;
@@ -2481,7 +2482,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
 
 static Val parse_unary(R*rt,Env*e,const char**pp){
     const char*p=ws(*pp);
-    if(*p=='!' && p[1]!='='){ p++; *pp=p; Val r=parse_unary(rt,e,pp); int t=vtruth(&r); vfree(&r); return Vbool(!t); }
+    if(*p=='!' && p[1]!='='){ p++; *pp=p; Val r=parse_unary(rt,e,pp); int t=vtruth(&r); vfree(&r); return Vbool_cmp(!t); }
     if(*p=='-' && p[1]!='-'){ p++; *pp=p; Val r=parse_unary(rt,e,pp); if(r.tag==V_INT){ r.i=-r.i; r.f=-(double)r.i; } else if(r.tag==V_FLOAT){ r.f=-r.f; r.i=(long long)r.f; } else { double d=vton(&r); vfree(&r); r=Vfloat(-d); } return r; }
     if(*p=='+'){ p++; *pp=p; return parse_unary(rt,e,pp); }
     return parse_primary(rt,e,pp);
@@ -2515,12 +2516,12 @@ static Val parse_cmp(R*rt,Env*e,const char**pp){
         int res=0;
         if(l.tag==V_STR||r.tag==V_STR){ char*ls=vtos(&l),*rs=vtos(&r); int c=strcmp(ls,rs); free(ls); free(rs); if(op==1)res=c==0; else if(op==2)res=c!=0; else if(op==3)res=c<0; else if(op==4)res=c>0; else if(op==5)res=c<=0; else res=c>=0; }
         else { double a=vton(&l),b=vton(&r); if(op==1)res=a==b; else if(op==2)res=a!=b; else if(op==3)res=a<b; else if(op==4)res=a>b; else if(op==5)res=a<=b; else res=a>=b; }
-        vfree(&l); vfree(&r); l=Vint(res?1:0);
+        vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0);
     }
 }
 static Val parse_logic(R*rt,Env*e,const char**pp){
     Val l=parse_cmp(rt,e,pp);
-    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vint(res?1:0); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vint(res?1:0); continue; } *pp=p; return l; }
+    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; } *pp=p; return l; }
 }
 static Val parse_ternary(R*rt,Env*e,const char**pp){
     Val cond=parse_logic(rt,e,pp);
@@ -2677,7 +2678,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
             case V_INT: t="int"; break;
             case V_FLOAT: t="float"; break;
             case V_NUM: t="num"; break;
-            case V_BOOL: t="bool"; break;
+            case V_BOOL: t=argv[0].numf?"int":"bool"; break;
             case V_STR: t="string"; break;
             case V_ARR: t="array"; break;
             case V_OBJ: t="object"; break;
@@ -2700,7 +2701,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
             case V_INT: t="int"; break;
             case V_FLOAT: t="float"; break;
             case V_NUM: t="num"; break;
-            case V_BOOL: t="bool"; break;
+            case V_BOOL: t=argv[0].numf?"int":"bool"; break;
             case V_STR: t="string"; break;
             case V_ARR: t="array"; break;
             case V_OBJ: t="object"; break;
@@ -3825,7 +3826,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 int eq = (strcmp(s1?s1:"", s2?s2:"")==0);
                                 free(s1); free(s2);
                                 int result = (want_eq==1) ? (eq == (eqv==0)) : (eq != (eqv==0));
-                                free(src); return Vint(result?1:0);
+                                free(src); return Vbool_cmp(result?1:0);
                             }
                         }
                     }
@@ -3879,7 +3880,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     if(rt->flow==FL_NONE){
                                         box_like_native(&rv, fn_return_hint(fn));
                                         const char *t="null";
-                                        switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                        switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t=(rv.tag==V_BOOL && rv.numf)?"int":"bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
                                         vfree(&rv); free(arg); free(src); return Vstr(t);
                                     }
                                     vfree(&rv); free(arg); free(src); return Vnull();
@@ -3891,7 +3892,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 if(irc==1){
                                     box_like_native(&rv, fn_return_hint(cfn));
                                     const char *t="null";
-                                    switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                    switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t=(rv.tag==V_BOOL && rv.numf)?"int":"bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
                                     vfree(&rv); free(arg); free(src); return Vstr(t);
                                 }
                                 vfree(&rv); free(arg); free(src);

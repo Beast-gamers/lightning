@@ -26,8 +26,8 @@ num
 7.5
 int
 5
-1
-1
+true
+true
 ab
 string
 1
@@ -46,7 +46,7 @@ bool
 bare=[]
 0
 v=
-1
+true
 f
 1
 int

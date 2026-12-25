@@ -1026,6 +1026,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     int pending_bitwise_int = 0; /* bitwise xor context: emit integer numeric operands */
     int pending_numeric_unary = 0; /* 1 if last emitted + or - was unary (numeric-only operand expected) */
     int comparison_or_logical = 0;
+    int arith_consumed_bool = 0;
     int depth_content_start[64];
     int depth_in_str_concat[64]; /* 1 if this paren depth is inside an outer string-concat context */
     int depth_divmod_wrap[64];  /* 0=none,1=NZDIV_LL,2=NZMOD_LL,3=NZDIV_D,4=NZMOD_D */
@@ -1392,7 +1393,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 } else {
                     CE_SNPRINTF_ADD( "%s", tok.value);
                 }
-                if (!type_locked && result_type == TYPE_BOOL) result_type = TYPE_INT;
+                if (!type_locked && result_type == TYPE_BOOL && !comparison_or_logical) result_type = TYPE_INT;
                 pending_divmod = 0; pending_mod_op_pos = -1;
                 break;
             case TOKEN_FLOAT_LIT:
@@ -4161,6 +4162,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             case TOKEN_STAR:
             case TOKEN_SLASH:
             case TOKEN_PERCENT:
+                if (result_type == TYPE_BOOL) { result_type = TYPE_INT; arith_consumed_bool = 1; }
                 if (result_type == TYPE_STRING) {
                     if (tok.type == TOKEN_PLUS) {
                         /* In string context, + can be string concat or numeric add.
@@ -4404,11 +4406,12 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 if (use_bitwise) {
                     CE_SNPRINTF_ADD( "%s",
                         (tok.type == TOKEN_AMP_AMP) ? " & " : " | ");
+                    result_type = TYPE_INT;
                 } else {
                     CE_SNPRINTF_ADD( "%s",
                         (tok.type == TOKEN_AMP_AMP) ? " && " : " || ");
+                    if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT;
                 }
-                result_type = TYPE_INT;
                 comparison_or_logical = 1;
                 break;
             }
@@ -4450,19 +4453,20 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 Token next_tok = lexer_peek(lexer);
                 if (token_is_int(next_tok, table)) {
                     CE_SNPRINTF_ADD( "~");
+                    result_type = TYPE_INT;
                 } else {
                     CE_SNPRINTF_ADD( "!");
+                    if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT;
                 }
-                result_type = TYPE_INT;
                 comparison_or_logical = 1;
                 break;
             }
-            case TOKEN_EQ_EQ:   CE_SNPRINTF_ADD( "=="); result_type = TYPE_INT; comparison_or_logical = 1; break;
-            case TOKEN_BANG_EQ: CE_SNPRINTF_ADD( "!="); result_type = TYPE_INT; comparison_or_logical = 1; break;
-            case TOKEN_LT:      CE_SNPRINTF_ADD( "<");  result_type = TYPE_INT; comparison_or_logical = 1; break;
-            case TOKEN_GT:      CE_SNPRINTF_ADD( ">");  result_type = TYPE_INT; comparison_or_logical = 1; break;
-            case TOKEN_LT_EQ:   CE_SNPRINTF_ADD( "<="); result_type = TYPE_INT; comparison_or_logical = 1; break;
-            case TOKEN_GT_EQ:   CE_SNPRINTF_ADD( ">="); result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_EQ_EQ:   CE_SNPRINTF_ADD( "=="); if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_BANG_EQ: CE_SNPRINTF_ADD( "!="); if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_LT:      CE_SNPRINTF_ADD( "<");  if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_GT:      CE_SNPRINTF_ADD( ">");  if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_LT_EQ:   CE_SNPRINTF_ADD( "<="); if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
+            case TOKEN_GT_EQ:   CE_SNPRINTF_ADD( ">="); if(!type_locked){ if(arith_consumed_bool){ result_type = TYPE_INT; arith_consumed_bool = 0; } else result_type = TYPE_BOOL; } else result_type = TYPE_INT; comparison_or_logical = 1; break;
             case TOKEN_RETURN: case TOKEN_BREAK: case TOKEN_CONTINUE: case TOKEN_FUNCTION:
             case TOKEN_SWITCH: case TOKEN_CASE: case TOKEN_DEFAULT:
             case TOKEN_FROM: case TOKEN_TO: case TOKEN_STEP: {

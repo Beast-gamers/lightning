@@ -19,8 +19,11 @@
 - Added flat-multidim chained index handling in source/interp parsing (with array dim metadata / equal-dim inference), fixing `m22/cube222` interpolation in `corpus/test_arrays`; **1 remaining interp-only line** in full-file `corpus/test_arrays.ltng` (`t5[-2][-2][-2][-2][-2]` blank) is on a lowered-path multidim access.
 - `development/tests/run_tests_interp.sh` tracks/reports fallback count/cases via `LTNG_RUN_LOG`.
 
-### Not landed (unsafe to force)
-- Full bool-operator `true/false` redesign across compiler+interpreter was attempted for parity but reverted: parser/codegen typing/print changes caused wrong numeric output on ternary/constant-folded cases. Needs a careful parser/type-level design.
+### Bool output redesign (landed, parity-safe)
+- Boolean operator/comparison results print `true/false` in both native and `--run` interp (no `1/0` for bool-operator output).
+- Interp: comparison/logical ops return Vbool (`Vbool_cmp`, `numf=1`) so vtos prints true/false; `typeof` reports `int` for comparison-bool (matches native) and `bool` for real bools/tobool (matches native).
+- Native: codegen prints bool/comparison/logical/`strcmp(...)==/!=0` expression results as true/false with guards (no ternary/arithmetic misprint; stmt-expr comparison tail handled).
+- Parser: comparison/logical ops set TYPE_BOOL with `arith_consumed_bool` guard; numeric-literal reset preserves comparison result type. Native/Interp Suite 1 remain green.
 
 ### Known remaining issues
 - `corpus/test_arrays.ltng` interp-mode: 1 remaining mismatch (`t5[-2][-2][-2][-2][-2]` blank in full-file run).

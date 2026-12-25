@@ -1220,6 +1220,22 @@ static void __attribute__((unused)) resolve_typeof_str(char *out, const char *in
     *w = '\0';
 }
 
+
+static int _cg_outer_cmp_after_stmt(const char *v) {
+    /* find last "})" and check if a comparison/logical op follows */
+    const char *last = NULL;
+    const char *p = v;
+    while ((p = strstr(p, "})")) != NULL) { last = p; p += 2; }
+    if (!last) return 0;
+    p = last + 2;
+    if (strstr(p, "==") || strstr(p, "!=") || strstr(p, "<=") || strstr(p, ">=") || strstr(p, "&&") || strstr(p, "||")) return 1;
+    /* check for spaced < > not arrows/shifts */
+    for (; *p; p++) {
+        if (p[0]==' ' && p[1]=='<' && p[2]==' ') return 1;
+        if (p[0]==' ' && p[1]=='>' && p[2]==' ' && p[1+1+1] != '>') return 1;
+    }
+    return 0;
+}
 static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int indent) {
     int _warn = (node->type == NODE_WARN);
     if (!node->is_expr && !node->is_variable && node->is_default && node->value[0] == '\0') {
@@ -1238,6 +1254,29 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
                 fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\"); } else { printf(\"%%s\", __ws ? __ws : \"\"); } }\n", node->value);
             else
                 fprintf(out, "{ const char *__ws = %s; _ltng_objh *__wo = _ltng_objh_unbox(__ws); if(__wo){ printf(\"object\\n\"); } else { printf(\"%%s\\n\", __ws ? __ws : \"\"); } }\n", node->value);
+        } else if (node->var_type == TYPE_BOOL && !(node->value && strchr(node->value,'?')) &&
+                   !(node->value && (strchr(node->value,'+') || strchr(node->value,'*') || strchr(node->value,'/') || strchr(node->value,'%')))) {
+            pad(out, indent);
+            fprintf(out, node->write_no_nl ? "printf(\"%%s\", (%s) ? \"true\" : \"false\");\n" : "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
+        } else if (node->is_expr && node->value && strstr(node->value,"({") &&
+                   _cg_outer_cmp_after_stmt(node->value) &&
+                   (strrchr(node->value,'}') == NULL || strchr(strrchr(node->value,'}'), '?') == NULL)) {
+            pad(out, indent);
+            fprintf(out, node->write_no_nl ? "printf(\"%%s\", (%s) ? \"true\" : \"false\");\n" : "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
+        } else if (node->is_expr && node->value && !strstr(node->value,"({") &&
+                   (!strchr(node->value,'?') || strstr(node->value,"&&") || strstr(node->value,"||")) && !strchr(node->value,'+') && !strchr(node->value,'*') && !strchr(node->value,'/') && !strchr(node->value,'%') &&
+                   ((node->value[0]=='!' && node->value[1]!='=' && node->value[1]!='\0') ||
+                    strstr(node->value,"&&") || strstr(node->value,"||") ||
+                    (strstr(node->value,"strcmp(") && (strstr(node->value,"== 0") || strstr(node->value,"!= 0"))) ||
+                    strstr(node->value,"==") || strstr(node->value,"!=") ||
+                    strstr(node->value,"<=") || strstr(node->value,">=") ||
+                    ((strstr(node->value," < ") || (strstr(node->value," > ") && !strstr(node->value,"->"))) && !strstr(node->value,"<<") && !strstr(node->value,">>")))) {
+            pad(out, indent);
+            fprintf(out, node->write_no_nl ? "printf(\"%%s\", (%s) ? \"true\" : \"false\");\n" : "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
+        } else if (node->is_expr && node->value && node->var_type == TYPE_INT && !strchr(node->value,'?') &&
+                   (strstr(node->value,")) == (") || strstr(node->value,")) != (") || strstr(node->value,")) < (") || strstr(node->value,")) > (") || strstr(node->value,")) <= (") || strstr(node->value,")) >= ("))) {
+            pad(out, indent);
+            fprintf(out, node->write_no_nl ? "printf(\"%%s\", (%s) ? \"true\" : \"false\");\n" : "printf(\"%%s\\n\", (%s) ? \"true\" : \"false\");\n", node->value);
         } else if (node->var_type == TYPE_INT || (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) || node->var_type == TYPE_NUM) {
             pad(out, indent);
             if ((node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM)) {
