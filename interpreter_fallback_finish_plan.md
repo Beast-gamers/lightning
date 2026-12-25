@@ -3,7 +3,7 @@
 ## Current progress (verified, 2026-12-25)
 - 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=4 WRONG=0`**.
 - Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
-- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=273 FAIL=1 SKIP=0 FALLBACKS=10`**.
+- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=10`**.
 - Suite 2: not run (not requested).
 
 ### Fully interpreted now (14/18)
@@ -16,7 +16,8 @@
 - Applied lowered C-style casts in `eval_expr_p` (`(long long)/(int)/(double)/(float)/(char)`), fixing `phase1_conversions_step2` interp mismatch.
 - Added V_BOOL 0-based lowered-char indexing compatibility for `b[0]=='t'` checks, fixing `phase1_step8_interaction` (`not b`).
 - `NODE_WARN` now emits plain `Warning: ...` (matches expected/native stderr), fixing `terminal_warn_basic`.
-- Added flat-multidim chained index handling in source/interp parsing (with array dim metadata / equal-dim inference), fixing `m22/cube222` interpolation in `corpus/test_arrays`; **1 remaining interp-only line** in full-file `corpus/test_arrays.ltng` (`t5[-2][-2][-2][-2][-2]` blank) is on a lowered-path multidim access.
+- Added flat-multidim chained index handling in source/interp parsing (with array dim metadata / equal-dim inference), fixing `m22/cube222` interpolation in `corpus/test_arrays`.
+- Fixed remaining `corpus/test_arrays.ltng` interp-only 5D/6D mismatch: early 4D+ lowered flat-multidim read shortcut in `eval_node` + dim-1 OOB adjustment in `eval_multidim_arr_get` for flattened extra-axis lowered dims; interp Suite 1 now 274/0.
 - `development/tests/run_tests_interp.sh` tracks/reports fallback count/cases via `LTNG_RUN_LOG`.
 
 ### Bool output redesign (landed, parity-safe)
@@ -26,7 +27,6 @@
 - Parser: comparison/logical ops set TYPE_BOOL with `arith_consumed_bool` guard; numeric-literal reset preserves comparison result type. Native/Interp Suite 1 remain green.
 
 ### Known remaining issues
-- `corpus/test_arrays.ltng` interp-mode: 1 remaining mismatch (`t5[-2][-2][-2][-2][-2]` blank in full-file run).
 - 18-case fallbacks still 4 (all MATCH): `phase1_step5_ufcs_semantics` (lowered strcmp/condition shape), `phase3_array_native_model`/`phase3_array_return_chain` (array join/call-result lowering), `phase5_closure_mutable` (mutable capture box).
 
 ## Rules / guardrails

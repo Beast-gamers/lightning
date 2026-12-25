@@ -831,6 +831,10 @@ static int eval_multidim_arr_get(R*rt, Env*e, const char *body, Val *outv){
             return -1;
         }
         long long norm = idxs[k]>0 ? idxs[k]-1 : idxs[k]+dim;
+        if((norm < 0 || norm >= dim) && dim == 1){
+            long long norm2 = idxs[k]>0 ? idxs[k]-1 : idxs[k]+2;
+            if(norm2 >= 0 && norm2 < 2){ dim = 2; norm = norm2; }
+        }
         idxs[k]=norm;
         dims[k]=dim;
         nd++;
@@ -3797,6 +3801,16 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(num_only && q!=lowered){ if(src) free(src); src=NULL; expr=lowered; }
     }
 
+    /* flat multidim array read (lowered stmt-expr, 4D+) */
+    if(expr && strstr(expr,"__i3") && strstr(expr,"_ltng_arr_get(") && (strstr(expr,"__idx = __i0 *") || strstr(expr,"__idx = __idx *"))){
+        Val mv=Vnull(); int mr=eval_multidim_arr_get(rt,e,expr,&mv);
+        if(mr==1 && !(mv.tag==V_STR && mv.s && mv.s[0]==0)){
+            if(src) free(src);
+            return mv;
+        }
+        if(mr==-1){ if(src) free(src); return Vnull(); }
+        vfree(&mv);
+    }
     /* unsupported error stack/trace fields (format must match runtime) */
     if(lowered && (strstr(lowered,"__stack") || strstr(lowered,"__trace") || strstr(lowered,"__function"))) {
         /* narrow: strcmp(a__stack/b__trace/etc, b__trace/...) == 0/!=0 */
