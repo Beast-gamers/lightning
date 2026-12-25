@@ -1,9 +1,9 @@
 # Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 green)
 
 ## Current progress (verified, 2026-12-25)
-- 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=4 WRONG=0`**.
-- Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`**.
-- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=10`**.
+- 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=3 WRONG=0`**.
+- Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`** (not rerun this step; unchanged source semantics).
+- Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=9`**.
 - Suite 2: not run (not requested).
 
 ### Fully interpreted now (14/18)
@@ -18,6 +18,7 @@
 - `NODE_WARN` now emits plain `Warning: ...` (matches expected/native stderr), fixing `terminal_warn_basic`.
 - Added flat-multidim chained index handling in source/interp parsing (with array dim metadata / equal-dim inference), fixing `m22/cube222` interpolation in `corpus/test_arrays`.
 - Fixed remaining `corpus/test_arrays.ltng` interp-only 5D/6D mismatch: early 4D+ lowered flat-multidim read shortcut in `eval_node` + dim-1 OOB adjustment in `eval_multidim_arr_get` for flattened extra-axis lowered dims; interp Suite 1 now 274/0.
+- Fixed `phase1_step5_ufcs_semantics` fallback: added read-only UFCS builtin fallback for `contains`/`indexof` in `call_fn_by_name` (only when no user-defined function matches), so condition/value-consumed `h.contains(...)` no longer forces `FL_UNSUP`.
 - `development/tests/run_tests_interp.sh` tracks/reports fallback count/cases via `LTNG_RUN_LOG`.
 
 ### Bool output redesign (landed, parity-safe)
@@ -27,7 +28,7 @@
 - Parser: comparison/logical ops set TYPE_BOOL with `arith_consumed_bool` guard; numeric-literal reset preserves comparison result type. Native/Interp Suite 1 remain green.
 
 ### Known remaining issues
-- 18-case fallbacks still 4 (all MATCH): `phase1_step5_ufcs_semantics` (lowered strcmp/condition shape), `phase3_array_native_model`/`phase3_array_return_chain` (array join/call-result lowering), `phase5_closure_mutable` (mutable capture box).
+- 18-case fallbacks still 3 (all MATCH): `phase3_array_native_model` (lowered concat_dyn + array-join stmt-expr over packed var; removing fallback exposed pre-existing interp mis-eval of `make().copy()` as func arg / 1D arr_get binding path), `phase3_array_return_chain` (call-result copy-chain value-consumed sort/join forms not handled by current copy_chain/stmt-expr evaluator), `phase5_closure_mutable` (mutable closure capture box; keep `FL_UNSUP` if semantics cannot be proven).
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
