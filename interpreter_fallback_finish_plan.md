@@ -28,7 +28,51 @@
 - Parser: comparison/logical ops set TYPE_BOOL with `arith_consumed_bool` guard; numeric-literal reset preserves comparison result type. Native/Interp Suite 1 remain green.
 
 ### Known remaining issues
-- 18-case fallbacks still 3 (all MATCH): `phase3_array_native_model` (lowered concat_dyn + array-join stmt-expr over packed var; removing fallback exposed pre-existing interp mis-eval of `make().copy()` as func arg / 1D arr_get binding path), `phase3_array_return_chain` (call-result copy-chain value-consumed sort/join forms not handled by current copy_chain/stmt-expr evaluator), `phase5_closure_mutable` (mutable closure capture box; keep `FL_UNSUP` if semantics cannot be proven).
+- 18-case fallbacks still 3 (all MATCH): `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
+
+## Concrete fix plan (remaining 3)
+
+### A. `phase3_array_return_chain` (call-result copy-chain / base-assign)
+Symptoms (verified):
+- Standalone `getArray().push(9)` (call-result copy-chain stmt-expr) returns wrong value with no fallback when copy_chain is made to accept the shape (`2` instead of `9`); `pop()` returns `3` instead of `2`.
+- Base-assign statement UFCS on array (`e.mypush(3)` no-return) currently falls back (`base-assign array result`) because result is null but mutation is already visible via shared `Arr*`.
+
+Required root-cause fixes:
+1. **copy_chain source support for call-result unpack scaffold**: accept source form
+   `char *__ahsrcN=_ltng_ds_new(_ltng_ah_box(_ltng_v_ah(FN(_ltng_v_null(),L,C,...)))); _ltng_ah *__ahN=_ltng_ah_unpack(__ahsrcN); ... _ltng_arr_copy(__ahN->d, ...)`
+   (whitelist `_ltng_v_null(` and `_ltng_ah ` type token; keep existing guard against `_ltng_call_/_ltng_objh_/_ltng_add_/_ltng_try_`).
+2. **copy_chain push/pop result correctness for this shape**: debug why `eval_copy_chain` does not return the pushed/popped scalar for the lowered form (push sets `__fres` via `_ltng_retbuf_fmt("%s",_ltng_v_cstr(__tdN[__tlN-1]))`, pop via `__pvN`). Instrument `eval_stmt_expr_value`/copy_chain to find which handler returns wrong value / why copy_chain returns 0, then fix the real cause (likely fmt-var extraction or result-production path for this exact lowered shape). Do not guess.
+3. **base-assign array no-return**: in `NODE_CALL is_base_assign` array branch, if call returns `V_NULL` and receiver is still `V_ARR`, treat as in-place mutation success (shared `Arr*`) and do not FL_UNSUP. If call returns `V_ARR` different backing, copy back. If same backing, no-op.
+4. **Regression gate**: after fix, `phase3_array_return_chain` must be FBS=0 WRONG=0; also confirm `phase3_base_udm_array_receiver` stays/ becomes correct.
+
+### B. `phase3_array_native_model` (embedded copy stmt-expr mis-eval + join/concat)
+Symptoms (verified):
+- Standalone repro (no fallback today, wrong output): `take(make().copy())` where `make().copy()` is lowered as embedded stmt-expr with `_ltng_arr_copy/_ltng_ah_pack/_ltng_ah_unpack` inside a non-stmt-expr lowered call arg (`_ltng_v_cstr(take(... _ltng_v_array(_ltng_ah_unbox(({ ... copy ... }))) ...))`). `eval_expr_p` accepts/consumes it wrongly.
+- The file itself currently falls back (safe) because another line triggers FL_UNSUP; removing fallback exposes the wrong value.
+- A naive guard rejecting embedded `({` + copy/pack in site C fixes repro but regresses 18-case fallbacks (5–9 FBS), including `phase1_step5_ufcs_semantics` / `phase5_obj_field_array_obj`.
+
+Required root-cause fixes:
+1. **Do not silently accept complex embedded copy/pack stmt-exprs in generic eval_expr_p path**. Add a narrow rejection in site C only for embedded stmt-exprs containing copy/pack/unpack scaffolding (`_ltng_arr_copy(` or `_ltng_ah_unpack(` or `_ltng_ah_pack(`) *unless* handled by a dedicated safe evaluator.
+2. **Add a dedicated safe evaluator for value-consumed call-result/packed array copy stmt-exprs used as args** (the `make().copy()` form): recognize the exact copy-to-pack stmt-expr shape, evaluate source call via existing lowered-call/call_fn_by_name path, produce a real `V_ARR` copy (not packed string), and allow it where needed. This must return a V_ARR so 1D arr_get / param binding works.
+3. **Re-enable concat_dyn + array-join stmt-expr** (only for safe cases): the `write("a=" + id_arr(make()))` form is a `_ltng_concat_dyn` containing a join stmt-expr. Handle it by evaluating join stmt-expr to string and concatenating literal args; keep narrow (no generic C eval).
+4. **Regression gate**: `phase3_array_native_model` FBS=0 WRONG=0; no increase in 18-case WRONG; keep suite 1 green.
+
+### C. `phase5_closure_mutable` (mutable capture box) — only if provably safe
+Symptoms:
+- Lowered closure capture uses `_ltng_cap_mkbox(&n)` and capture loads/stores box; interp currently snapshot-captures only.
+
+Plan (safe, minimal):
+1. Represent mutable captures as shared heap boxes in interp closure env (e.g. `V_BOX`/ref cell wrapping a Val pointer shared by creator and closure), not C pointers.
+2. When building closure for lowered capture string containing `_ltng_cap_mkbox(&name)` (or equivalent marker), bind captured name to a shared box created from current binding.
+3. When closure reads/writes captured var, load/store through box; when outer scope is the same captured binding, it must see updates (shared cell).
+4. If any capture form cannot be proven (unknown box origin/lifetime), keep `FL_UNSUP`.
+5. **Regression gate**: `phase5_closure_mutable` FBS=0 WRONG=0; existing closure/GC suites unchanged.
+
+## Execution order
+1. Case 3 (copy_chain + base-assign) — smallest blast radius, clear repro.
+2. Case 2 (silent wrong-eval guard + safe evaluator + concat/join) — must keep guard narrow.
+3. Case 4 (mutable closure box) — only if semantics proven.
+4. After each case: 18-case scan + targeted repros + Suite 1 interp; run native Suite 1 before final push.
 
 ## Rules / guardrails
 - Root-cause fixes only; no static limits/workarounds; follow existing code patterns.
