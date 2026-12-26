@@ -164,10 +164,11 @@ extract_resources() {
 
 print_help() {
     cat <<'EOF'
-Usage: bolt [-d|--debug] [-rc|--check] [-c|--compile] [-e|--emit-c] [-v|--version] [-i|--install] [-u|--uninstall] [-r|--reinstall] [-h|--help] <file.ltng> [args...]
+Usage: bolt [-d|--debug] [-rc|--check] [--run] [-c|--compile] [-e|--emit-c] [-v|--version] [-i|--install] [-u|--uninstall] [-r|--reinstall] [-h|--help] <file.ltng> [args...]
 Options:
   -c,  --compile    Compile to a universal executable in the compiled folder
   -rc, --check      Only check for errors, don't compile
+      --run         Run source directly (interpreter mode)
   -e,  --emit-c     Emit generated C code
   -d,  --debug      Show compilation log
   -v,  --version    Show version
@@ -256,6 +257,7 @@ debug=""
 check=""
 compile_mode=""
 emit_c=""
+run_mode=""
 ltng_args=""
 
 for arg in "$@"; do
@@ -269,6 +271,7 @@ for arg in "$@"; do
         --check|-rc) check="--check" ;;
         --compile|-c) compile_mode="1" ;;
         --emit-c|-e) emit_c="--emit-c" ;;
+        --run) run_mode="--run" ;;
         --help|-h) print_help; exit 0 ;;
         *) ltng_args="$ltng_args $arg" ;;
     esac
@@ -300,8 +303,8 @@ if ! echo "$input" | grep -q '\.ltng$'; then
 fi
 
 # Ensure a C compiler is available for modes that compile C (bundled zig bootstrap)
-if [ -z "$check" ] || [ -n "$compile_mode" ] || [ -z "$emit_c" ]; then
-    if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1 && ! command -v zig >/dev/null 2>&1; then
+if [ -z "$run_mode" ] && { [ -z "$check" ] || [ -n "$compile_mode" ] || [ -z "$emit_c" ]; }; then
+    if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1 && ! command -v zig >/dev/null 2>&1 && ! command -v tcc >/dev/null 2>&1; then
         install_zig >/dev/null 2>&1 || true
         for _td in "/usr/local/lib/bolt/toolchain" "/usr/local/zig"; do
             [ -d "$_td" ] && PATH="$_td:$PATH"
@@ -317,6 +320,11 @@ if [ -n "$emit_c" ]; then
     else
         run_ltng $debug --emit-c "$input"
     fi
+    exit $?
+fi
+
+if [ -n "$run_mode" ]; then
+    run_ltng $debug --run "$input"
     exit $?
 fi
 
