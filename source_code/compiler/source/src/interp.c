@@ -2658,9 +2658,16 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
     return Vnull();
 }
 
+static int kw_match(const char *p, const char *kw){
+    size_t n=strlen(kw);
+    if(strncmp(p,kw,n)!=0) return 0;
+    char c=p[n];
+    return !(isalnum((unsigned char)c)||c=='_');
+}
 static Val parse_unary(R*rt,Env*e,const char**pp){
     const char*p=ws(*pp);
     if(*p=='!' && p[1]!='='){ p++; *pp=p; Val r=parse_unary(rt,e,pp); int t=vtruth(&r); vfree(&r); return Vbool_cmp(!t); }
+    if(kw_match(p,"not")){ p+=3; *pp=p; Val r=parse_unary(rt,e,pp); int t=vtruth(&r); vfree(&r); return Vbool_cmp(!t); }
     if(*p=='-' && p[1]!='-'){ p++; *pp=p; Val r=parse_unary(rt,e,pp); if(r.tag==V_INT){ r.i=-r.i; r.f=-(double)r.i; } else if(r.tag==V_FLOAT){ r.f=-r.f; r.i=(long long)r.f; } else { double d=vton(&r); vfree(&r); r=Vfloat(-d); } return r; }
     if(*p=='+'){ p++; *pp=p; return parse_unary(rt,e,pp); }
     return parse_primary(rt,e,pp);
@@ -2699,7 +2706,12 @@ static Val parse_cmp(R*rt,Env*e,const char**pp){
 }
 static Val parse_logic(R*rt,Env*e,const char**pp){
     Val l=parse_cmp(rt,e,pp);
-    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp); if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; } if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; } *pp=p; return l; }
+    for(;;){ if(rt->flow!=FL_NONE){ vfree(&l); return Vnull(); } const char*p=ws(*pp);
+        if(p[0]=='&'&&p[1]=='&'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; }
+        if(p[0]=='|'&&p[1]=='|'){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; }
+        if(kw_match(p,"and")){ p+=3; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt&&vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; }
+        if(kw_match(p,"or")){ p+=2; *pp=p; int lt=vtruth(&l); Val r=parse_cmp(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); } int res=lt||vtruth(&r); vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0); continue; }
+        *pp=p; return l; }
 }
 static Val parse_ternary(R*rt,Env*e,const char**pp){
     Val cond=parse_logic(rt,e,pp);
@@ -3815,8 +3827,9 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     const char *ep=tmp; Val sv=eval_expr_p(rt,e,&ep);
                     if(rt->flow==FL_NONE){
                         p2=qe+1;
-                        if(sv.tag==V_OBJ || sv.tag==V_ARR){ args[argc++]=sv; continue; }
-                        char *s=vtos(&sv); args[argc++]=Vstr(s?s:""); free(s); vfree(&sv); continue;
+                        /* Preserve typed values. Stringifying here breaks numeric/bool
+                         * returns (e.g. nested calls where v_from_cstr wraps a call result). */
+                        args[argc++]=sv; continue;
                     }
                     vfree(&sv); CLEAR_PARSE_FAIL(rt,args,argc);
                 }
