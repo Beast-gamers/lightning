@@ -1,6 +1,95 @@
-# Plan: finish remaining `--run` fallbacks (current: 0/18, keep `WRONG=0`, Suite 1 green)
+# Plan: finish remaining `--run` fallbacks (18-case scan 0/18; Suite 1 has 5 corpus fallbacks)
 
-## Final result (verified, 2026-12-26)
+## Current status (verified, 2026-12-26)
+- 18-case runtime scan: **`TOTAL=18 FBS=0 WRONG=0`** (all runtime cases fully interpreted).
+- Suite 1 native: **`PASS=274 FAIL=0 SKIP=0`**.
+- Suite 1 interpreter: **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=5`**, all in `development/code/` corpus:
+  `array_test.ltng`, `example_strings.ltng`, `inc_dec_expr.ltng`, `object_params.ltng`, `string_multiplication.ltng`.
+- Warning-clean build: `cc -Wall -Wextra -pedantic -std=c99` (zero warnings).
+
+### Critical validation gap for the corpus cases
+None of these 5 corpus files has a `.expected` file. `development/tests/run_tests_interp.sh` calls
+`run_case "corpus/$b" "$t" "" run`, which checks **only `rc=0`** when `$expect` is empty. Today all 5
+pass because `main.c` falls back to compile-and-run (`FALLBACK:` in `LTNG_RUN_LOG`). Removing the
+fallback without checking stdout would silently accept WRONG output. Therefore **every batch must be
+gated on exact stdout parity with the native binary**, using references captured from
+`/tmp/ltng_dev75` (native build of current HEAD) into `/tmp/ref_<case>.out`:
+- `array_test`: 136 lines
+- `example_strings`: 9 lines
+- `inc_dec_expr`: 14 lines
+- `object_params`: 8 lines
+- `string_multiplication`: 6 lines
+
+Gate: `FALLBACKS=0` on the 5 cases, `diff -u /tmp/ref_<case>.out <interp stdout>` empty, 18-case scan
+`TOTAL=18 FBS=0 WRONG=0`, Suite 1 native `274/0/0`, Suite 1 interp `274/0/0`; zero compiler warnings.
+
+## Evidence: every fallback and hidden WRONG hazard (scratch probes, not committed)
+A scratch log-and-continue build (`/tmp/ltng_lac3`, clears `FL_UNSUP` per statement and logs
+`err` + lowered `value`) enumerated all statement-level `FL_UNSUP` sites per case. A first-`FL_UNSUP`
+probe (`/tmp/ltng_probe`) recorded the exact failing node/lowered expression.
+
+| Case | All `FL_UNSUP` sites (line / reason / lowered C) | Hidden WRONG when unsup ignored | Root cause |
+|---|---|---|---|
+| `array_test.ltng` | `220:1` `unsupported array assignment index`, value `(long long)(22)` (`set md[1][2] = 22`) | prints `2` instead of `22` | `NODE_ARRAY_SET` calls `eval_i0_from_body` on `n->array_index`; that helper rejects bodies containing `__i1`/`__i2`/`__idx = __i0 *` (added for multi-dim reads), so flattened 2D write falls into `FL_UNSUP`; when ignored, `idx=0` makes the out-of-range guard skip the write |
+| `example_strings.ltng` | `13:1` `unsupported lowered expr`, `_ltng_repeat_dyn(bar,(long long)(5))`; `15:1` `_ltng_repeat_dyn("go ",(long long)(3))` | prints `null` | `_ltng_repeat_dyn` is not a builtin in `call_fn_by_name`; lowered string multiplication has no interpreter handler |
+| `string_multiplication.ltng` | `2:1` `_ltng_repeat_dyn("*",(long long)(5))`; `5:1` `-`; `8:1` `"ab"`; `12:1` `"xy"`; `16:1` `"ha"` (num-on-left `3 * "ha"` lowers to `_ltng_repeat_dyn("ha",(long long)(3))`); `20:1` `_ltng_concat_dyn(2, "ab", _ltng_repeat_dyn("cd",(long long)(2)))` | prints 6 × `null` | same as above; plus nested `_ltng_repeat_dyn` inside `_ltng_concat_dyn` must be evaluated by the arg parser |
+| `inc_dec_expr.ltng` | `10:1`, `18:1`, `24:1`, `30:1` `unsupported stmt-expr`: `({ double _t = atof(VAR); snprintf(VAR, sizeof(VAR), "%g", _t +/- 1.0); _t; })` (post float inc/dec on `x`, `y`, `z`) | **pre** float inc/dec (`write(++x)` etc.) silently prints old value without updating var: `/tmp/inc_pre.ltng` gives `5, 5` vs native `6, 6`, with `FBS=0` | `node_best_expr` chooses the source span `++x`/`x++` over the lowered stmt-expr; `parse_unary` parses `++x` as `+ +x` (no mutation), and float post/dec forms hit `unsupported stmt-expr` because existing narrow inc/dec handlers cover only `atoll`/`%lld` and bool strings |
+| `object_params.ltng` | `19:5` `unsupported lowered expr`, `_ltng_objh_field(dest, "age")` | `show(person)` prints `17 / Person / Saim` vs native 3 blank lines; `outer__inner(p)` prints `42` vs native blank line | `node_best_expr` prefers source `p.age` over lowered `_ltng_objh_field(p,"age")`; interpreter resolves `p.age` from flattened schema (`p__age` etc.), whereas native passes object params via `_ltng_v_string(...)` (plain string, no `__ltng_objh:` handle) so `_ltng_objh_field` returns `""`. The existing `_ltng_objh_field` handler at `interp.c:5029` lives inside the `if(lowered[0]=='(' && lowered[1]=='{')` block, so a direct `_ltng_objh_field(IDENT, "field")` call is rejected by the `_ltng_obj_` guard at `interp.c:5282` |
+
+Native C runtime semantics confirmed from emitted C:
+- `codegen.c:3177`: `_ltng_repeat_dyn(const char *s, long long n)` → `n<0` clamps to 0, concatenates `s` `n` times.
+- `codegen.c:3480`: `_ltng_objh_field(const char *s, const char *k)` → `_ltng_objh_unbox(s)`; returns `_ltng_objh_get(o,k)` only if `s` is an unboxable object handle, else `""`.
+- `codegen.c:3366,3385`: object-typed parameters/returns pass `_ltng_v_string(_ltng_v_cstr(...))` — flattened string, **not** an object handle. This is why `show(person)` and `outer__inner(x)` print blank lines natively, while main-scope `person.age` / `b.age` (emitted as flattened `person__age` / `b__age` variables) still print `17` / `20`.
+- `inc_dec_expr` emitted C: float pre form `({ double _n = (double)(atof(VAR) +/- 1.0); snprintf(VAR, sizeof(VAR), "%g", _n); _n; })`; float post form `({ double _t = atof(VAR); snprintf(VAR, sizeof(VAR), "%g", _t +/- 1.0); _t; })`; result printed with `printf("%g\n", (double)(...))`.
+
+## Concrete fix plan (root-cause, narrow, ordered by risk)
+
+### Batch 1: `_ltng_repeat_dyn` builtin (fixes `example_strings` + `string_multiplication`, 5 → 3 fallbacks)
+1. In `call_fn_by_name` (`interp.c:2701`), next to the `_ltng_concat_dyn` builtin (`interp.c:2873`), add `_ltng_repeat_dyn`:
+   - Expect `argc>=2`; `s = vtos(&argv[0])`, `n = vtoi(&argv[1])`; clamp `n<0` to `0`; cap total size safely; concatenate `s` `n` times; return `Vstr(result)`.
+   - Free temporaries, no arena/gc dependency (mirrors `_ltng_concat_dyn` pattern).
+2. Verify `parse_primary`'s generic call path evaluates the second arg `(long long)(5)` via existing C cast stripping and evaluates `"*"`/`bar` correctly, and that `call_fn_by_name` `_ltng_concat_dyn` evaluates nested `_ltng_repeat_dyn("cd",(long long)(2))` via `eval_expr_p`.
+3. Gate: both cases `FBS=0` and exact stdout parity with `/tmp/ref_example_strings.out` and `/tmp/ref_string_multiplication.out`; 18-case scan still `FBS=0 WRONG=0`.
+
+### Batch 2: flattened multidimensional `NODE_ARRAY_SET` (fixes `array_test`, 3 → 2 fallbacks)
+1. Add `eval_multidim_arr_set_index(R*rt, Env*e, const char *body, long long *out)` as a companion to `eval_multidim_arr_get` (`interp.c:815`), reusing its exact parsing of `__iK = (int)(...)`, `__iK > 0 ? __iK - 1 : __iK + (DIM)`, `dim==1` negative-index adjustment, and `__idx = __idx * dims[k] + __iK` flat-index computation. Require `__i1` and `__idx` markers so it cannot affect 1D sets.
+2. In `NODE_ARRAY_SET` (`interp.c:5889`), when `eval_i0_from_body` (`interp.c:900`) returns 0 (not -1) and `n->array_index` contains `__i1`, call the new helper and convert the 0-based `flat` to 1-based `flat + 1` before the existing bounds/store path. Respect native out-of-range no-op semantics (the existing `__i0 = (int)(` guard uses `b->v.a->n`; ensure flat index is checked against `b->v.a->n` rather than prematurely writing/growing), and preserve index-0 error behavior.
+3. Gate: `array_test` `FBS=0` and exact parity with `/tmp/ref_array_test.out` (all 136 lines, including `22` at line 135); `corpus/test_arrays` and all 18 runtime cases unchanged.
+
+### Batch 3: float pre/post inc/dec stmt-exprs (fixes `inc_dec_expr`, 2 → 1 fallback; also removes silent WRONG)
+1. In `node_best_expr` (`interp.c:3178`) and/or the `eval_node` src/lowered preference (`interp.c:3936`), prefer lowered over source when `lowered` is a `({ double ... atof(VAR) ... snprintf(VAR, sizeof(VAR), "%g", ...) ... })` statement-expression. This is required because `src` (`++x`/`x++`) currently parses as `+ +x` with no mutation.
+2. Add one narrow handler alongside the existing string-backed `atoll`/`%lld` inc/dec handler (`interp.c:2156`) covering both exact shapes:
+   - pre: `double _n = (double)(atof(VAR) +/- 1.0); snprintf(VAR, sizeof(VAR), "%g", _n); _n;`
+   - post: `double _t = atof(VAR); snprintf(VAR, sizeof(VAR), "%g", _t +/- 1.0); _t;`
+   - Extract `VAR` from `atof(` and from `snprintf(`, require equality; extract `+ 1.0` / `- 1.0` from the first expression; compute `oldd=vton(&b->v)`, `newd=oldd+delta`; store a `%g`-formatted string in `b->v` (matching native `snprintf` output for `write(x)`); return `Vfloat(newd)` for pre, `Vfloat(oldd)` for post.
+   - Do not generalize to arbitrary C statements; preserve the existing `atoll`/`%lld` int-string and bool-string handlers.
+3. Gate: `inc_dec_expr` `FBS=0` and exact parity with `/tmp/ref_inc_dec_expr.out` (all 14 lines); also verify `/tmp/inc_pre.ltng` now gives `6, 6`; 18-case scan and Suite 1 unchanged.
+
+### Batch 4: object-parameter `_ltng_objh_field` source-vs-lowered semantics (fixes `object_params`, 1 → 0 fallbacks)
+1. In `node_best_expr` / `eval_node` preference, prefer lowered `_ltng_objh_field(IDENT, "field")` over source `IDENT.field` (so object-parameter field reads follow native lowered semantics, while main-scope flattened `person__age`/`b__age` reads continue on the source/schema path).
+2. Move or duplicate the `_ltng_objh_field(...)` handler out of the `if(lowered[0]=='(' && lowered[1]=='{')` block (`interp.c:5029`) so a direct `_ltng_objh_field(IDENT, "field")` call is handled before the `_ltng_obj_` rejection (`interp.c:5282`).
+3. Interpret `_ltng_objh_field` with native semantics: return field value only if the first argument is a true object handle (`__ltng_objh:` / `__ltng_obj:` string, or `V_OBJ` when it represents a handle); for a plain string (e.g. parameter `p` / `dest` stringified via `_ltng_v_string`), return `""`. Keep the existing `V_OBJ` field path for main-scope object variables that are handles.
+4. Gate: `object_params` `FBS=0` and exact parity with `/tmp/ref_object_params.out` (3 leading blanks, `17`, `Saim`, blank, `20`, blank); `phase5_closures`, `phase5_obj_field_array_obj`, `phase5_objh_udm_array_stmt`, `phase5_arrays_objects_jagged`, and all 18 runtime cases unchanged.
+
+## Execution order and standard validation
+1. Batch 1 (lowest risk, fixes 2 cases) → Batch 2 → Batch 3 (must fix hidden WRONG) → Batch 4 (highest semantic risk).
+2. Stop and debug root cause on any WRONG; fallback-safe over wrong full-interpret. No static limits/workarounds.
+3. After each batch:
+   - Warning-clean build:
+     `cd /main/language/source_code/compiler && cc -Wall -Wextra -pedantic -std=c99 -o /tmp/ltng_dev76 source/src/main.c source/src/lexer.c source/src/parser_sym.c source/src/parser_expr.c source/src/parser_stmt.c source/src/codegen.c source/src/errors.c source/src/ir.c source/src/interp.c -lm`
+   - 5-case corpus check: for each of the 5 cases, `rm -f /tmp/c.log; LTNG_BOLT=1 LTNG_RUN_LOG=/tmp/c.log /tmp/ltng_dev76 --run development/code/$f.ltng > /tmp/c.out 2>/tmp/c.err`, require `FALLBACK:` count 0 and `diff -u /tmp/ref_$f.out /tmp/c.out` empty.
+   - 18-case scan (`bash /tmp/scan18_real.sh /tmp/ltng_dev76`): target `TOTAL=18 FBS=0 WRONG=0`.
+   - Suite 1 native first (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev76 bash development/tests/run_tests.sh`), then Suite 1 interp (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev76 bash development/tests/run_tests_interp.sh`), target `PASS=274 FAIL=0 SKIP=0 FALLBACKS=0`.
+   - Commit/push source-only `source_code/compiler/source/src/interp.c` (plus this plan doc when counts change). Do not commit binaries, `/tmp` artifacts, `source_code/builds/bin/ltng`, `-o`, generated `_ir` files, or unrelated dirty files. Suite 2 not requested.
+
+## Status tracking for this phase
+- [ ] Batch 1: `_ltng_repeat_dyn` builtin (`example_strings`, `string_multiplication`)
+- [ ] Batch 2: flattened multi-dim `NODE_ARRAY_SET` (`array_test`)
+- [ ] Batch 3: float pre/post inc/dec stmt-exprs + lowered preference (`inc_dec_expr`)
+- [ ] Batch 4: object-param `_ltng_objh_field` lowered preference + native handle semantics (`object_params`)
+- [ ] Final: Suite 1 interp `PASS=274 FAIL=0 SKIP=0 FALLBACKS=0`; 18-case `FBS=0 WRONG=0`; update this doc with measured results.
+
+## Previous phase — Final result (verified, 2026-12-26)
 - 18-case fallback scan: **`TOTAL=18 FBS=0 WRONG=0`** (all 18 runtime cases fully interpreted with matching stdout).
 - Suite 1 native: **`PASS=274 FAIL=0 SKIP=0`**.
 - Suite 1 interpreter: **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=5`** (only corpus cases remain: `array_test`, `example_strings`, `inc_dec_expr`, `object_params`, `string_multiplication`).
