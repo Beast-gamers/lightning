@@ -48,6 +48,14 @@ static Val Varr(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_ARR; v.s=Sdup("");
 static void vfree(Val *v){ if(!v) return; if(v->s) free(v->s); /* shallow arr/obj */ memset(v,0,sizeof(*v)); v->tag=V_NULL; v->s=Sdup(""); }
 static Val Vobj(void){ Val v; memset(&v,0,sizeof(v)); v.tag=V_OBJ; v.o=(Obj*)calloc(1,sizeof(Obj)); if(v.o) v.o->ref=1; return v; }
 static Val* obj_get_ref(Val*o, const char*k){ if(!o||o->tag!=V_OBJ||!o->o||!k) return NULL; for(int i=0;i<o->o->n;i++){ if(o->o->k[i] && strcmp(o->o->k[i],k)==0) return &o->o->v[i]; } return NULL; }
+/* Native object handles are __ltng_objh: strings; interpreter marks handle-valued
+ * V_OBJ elements from nested object literals with \001objh. */
+static int is_objh_handle(const Val*v){
+    if(!v) return 0;
+    if(v->tag==V_STR && v->s) return strncmp(v->s,"__ltng_objh:",12)==0 || strncmp(v->s,"__ltng_obj:",11)==0;
+    if(v->tag==V_OBJ && v->o) return obj_get_ref((Val*)v,"\001objh")!=NULL;
+    return 0;
+}
 static void obj_set(Val*o, const char*k, Val v){ if(!o||o->tag!=V_OBJ||!o->o||!k){ vfree(&v); return; } for(int i=0;i<o->o->n;i++){ if(o->o->k[i] && strcmp(o->o->k[i],k)==0){ vfree(&o->o->v[i]); o->o->v[i]=v; return; } } if(o->o->n>=o->o->cap){ int nc=o->o->cap?o->o->cap*2:8; char **nk=(char**)realloc(o->o->k, sizeof(char*)*(size_t)nc); Val *nv=(Val*)realloc(o->o->v, sizeof(Val)*(size_t)nc); if(!nk||!nv){ vfree(&v); return; } o->o->k=nk; o->o->v=nv; o->o->cap=nc; } o->o->k[o->o->n]=Sdup(k); o->o->v[o->o->n]=v; o->o->n++; }
 
 
@@ -420,6 +428,14 @@ static void coerce_arr_elem_store(Val *arr, Val *v){
 static Val schema_object_val_d(R*rt, Env*e, const char *name, int depth){
     (void)rt;
     Val obj=Vobj();
+    /* Codegen materializes object literals nested in arrays / pushed / set as
+     * elements (parser-generated schemas) as real __ltng_objh: handles, while
+     * plain object variables are passed to functions as flattened strings. Mark
+     * handle-valued objects so lowered _ltng_objh_field follows native
+     * handle semantics. */
+    if(depth>0 || strncmp(name,"__arr_obj_",10)==0 || strncmp(name,"__push_obj_",11)==0 ||
+       strncmp(name,"__aset_obj_",11)==0 || strncmp(name,"__obj_af_",9)==0)
+        obj_set(&obj,"\001objh",Vint(1));
     ObjSchema *sc=obj_lookup(name);
     if(!sc || depth>8) return obj;
     for(int i=0;i<sc->count;i++){
@@ -808,11 +824,10 @@ static int eval_indexed_nested_arr_mut(R*rt, Env*e, const char *body, Val *outv)
     return 1;
 }
 
-/* Evaluate a multi-dimensional flattened arr_get stmt-expr body.
- * Nested arrays are stored flat in the interpreter (same as codegen flattening),
- * so we compute the 0-based flat index and index into the flat V_ARR.
- * Returns 1 and sets *outv on success, 0 if not handled, -1 on runtime error. */
-static int eval_multidim_arr_get(R*rt, Env*e, const char *body, Val *outv){
+/* Compute the 0-based flat index from a lowered flattened multi-dimensional
+ * index stmt-expr body (shared by arr_get reads and arr_setv writes).
+ * Returns 1 and sets *flat on success, 0 if not handled, -1 on runtime error. */
+static int eval_multidim_flat_index(R*rt, Env*e, const char *body, long long *flat){
     if(!body) return 0;
     if(!strstr(body,"__i1")) return 0; /* only multi-dim */
     long long idxs[8]; long long dims[8]; int nd=0;
@@ -872,8 +887,20 @@ static int eval_multidim_arr_get(R*rt, Env*e, const char *body, Val *outv){
     if(nd<2) return 0;
 
     /* compute flat 0-based index */
-    long long flat = idxs[0];
-    for(int k=1;k<nd;k++) flat = flat * dims[k] + idxs[k];
+    *flat = idxs[0];
+    for(int k=1;k<nd;k++) *flat = *flat * dims[k] + idxs[k];
+    return 1;
+}
+
+/* Evaluate a multi-dimensional flattened arr_get stmt-expr body.
+ * Nested arrays are stored flat in the interpreter (same as codegen flattening),
+ * so we compute the 0-based flat index and index into the flat V_ARR.
+ * Returns 1 and sets *outv on success, 0 if not handled, -1 on runtime error. */
+static int eval_multidim_arr_get(R*rt, Env*e, const char *body, Val *outv){
+    if(!body) return 0;
+    long long flat=0;
+    int fr=eval_multidim_flat_index(rt,e,body,&flat);
+    if(fr<=0) return fr;
 
     /* find array name from _ltng_arr_get(name__ah->d, ...) */
     const char *ag=strstr(body,"_ltng_arr_get(");
@@ -2200,6 +2227,47 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         }
                     }
                 }
+                /* narrow: float string-backed pre/post inc/dec stmt-expr
+                 * pre:  ({ double _n = (double)(atof(VAR) +/- 1.0); snprintf(VAR, sizeof(VAR), "%g", _n); _n; })
+                 * post: ({ double _t = atof(VAR); snprintf(VAR, sizeof(VAR), "%g", _t +/- 1.0); _t; }) */
+                {
+                    const char *at = strstr(body, "atof(");
+                    const char *sn = strstr(body, "snprintf(");
+                    int is_pre = strstr(body, "double _n =") && strstr(body, "); _n;");
+                    int is_post = strstr(body, "double _t =") && strstr(body, "); _t;");
+                    if(at && sn && strstr(body, "\"%g\"") && (is_pre || is_post)){
+                        const char *vn0 = at + 5;
+                        while(*vn0==' '||*vn0=='\t') vn0++;
+                        const char *vn1 = vn0;
+                        while(isalnum((unsigned char)*vn1)||*vn1=='_') vn1++;
+                        const char *sn0 = sn + 9;
+                        while(*sn0==' '||*sn0=='\t') sn0++;
+                        const char *sn1 = sn0;
+                        while(isalnum((unsigned char)*sn1)||*sn1=='_') sn1++;
+                        char vname[256]={0}, sname[256]={0};
+                        size_t vnl=(size_t)(vn1-vn0), snl=(size_t)(sn1-sn0);
+                        if(vnl>0 && vnl<sizeof(vname) && snl>0 && snl<sizeof(sname)){
+                            memcpy(vname,vn0,vnl); vname[vnl]=0;
+                            memcpy(sname,sn0,snl); sname[snl]=0;
+                            if(strcmp(vname,sname)==0){
+                                const char *plus = strstr(body, "+ 1.0");
+                                const char *minus = strstr(body, "- 1.0");
+                                int delta = (plus && !minus) ? 1 : ((minus && !plus) ? -1 : 0);
+                                if(delta!=0){
+                                    Bind *b = env_find(e, vname);
+                                    if(b){
+                                        double oldd = vton(&b->v);
+                                        double newd = oldd + (double)delta;
+                                        char nb[64]; snprintf(nb,sizeof(nb),"%g", newd);
+                                        vfree(&b->v); b->v = Vstr(nb);
+                                        free(body);
+                                        return Vfloat(is_post ? oldd : newd);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 /* fallback: look for last _ltng_* call or last expression line; try to eval _ltng_concat_dyn */
                 char *cd=strstr(body,"_ltng_concat_dyn(");
                 if(cd){ const char *cp=cd; Val rv=eval_expr_p(rt,e,&cp); if(rt->flow==FL_NONE){ free(body); return rv; } vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
@@ -2837,7 +2905,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(strcmp(name,"_ltng_objh_field")==0){
         if(argc>=2){
             char *k = vtos(&argv[1]);
-            if(argv[0].tag==V_OBJ){ Val *fv=obj_get_ref(&argv[0],k?k:""); if(fv){ Val r=vcopy(fv); free(k); return r; } free(k); return Vstr(""); }
+            if(argv[0].tag==V_OBJ && is_objh_handle(&argv[0])){ Val *fv=obj_get_ref(&argv[0],k?k:""); if(fv){ Val r=vcopy(fv); free(k); return r; } free(k); return Vstr(""); }
             if(argv[0].tag==V_STR && argv[0].s){
                 const char *s = argv[0].s;
                 if(strncmp(s,"__ltng_objh:",12)==0 || strncmp(s,"__ltng_obj:",11)==0){
@@ -2869,6 +2937,23 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         else if(interp_is_numstr_c(s)) t="num";
         else t="string";
         free(s); return Vstr(t);
+    }
+    if(strcmp(name,"_ltng_repeat_dyn")==0){
+        /* (const char *s, long long n): mirrors codegen's _ltng_repeat_dyn */
+        if(argc<2) return Vstr("");
+        long long n=vtoi(&argv[1]); if(n<0) n=0;
+        char *s=vtos(&argv[0]); size_t sl=s?strlen(s):0;
+        if(n==0 || sl==0){ free(s); return Vstr(""); }
+        if((size_t)n > ((size_t)-1 - 1) / sl){
+            free(s); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported repeat size"); return Vnull();
+        }
+        size_t total=(size_t)n*sl;
+        char *r=(char*)malloc(total+1);
+        if(!r){ free(s); return Vstr(""); }
+        for(long long i=0;i<n;i++) memcpy(r+(size_t)i*sl, s, sl);
+        r[total]=0;
+        free(s);
+        Val v=Vstr(r); free(r); return v;
     }
     if(strcmp(name,"_ltng_concat_dyn")==0){
         /* (count, s1, s2, ...) */
@@ -3175,10 +3260,40 @@ static char *node_src_expr(R*rt, ASTNode*n){
     }
     return NULL;
 }
+/* Lowered float pre/post inc/dec statement expression. Source spans (++x / x++)
+ * cannot express mutation in the interpreter expression parser, so prefer lowered. */
+static int is_float_incdec_stmt_expr(const char *s){
+    if(!s || s[0]!='(' || s[1]!='{') return 0;
+    if(!strstr(s,"atof(") || !strstr(s,"snprintf(") || !strstr(s,"\"%g\"")) return 0;
+    return (strstr(s,"double _n =") && strstr(s,"); _n;")) ||
+           (strstr(s,"double _t =") && strstr(s,"); _t;"));
+}
+/* Exact direct lowered object-field read: _ltng_objh_field(IDENT, "FIELD"). */
+static int is_direct_objh_field_call(const char *s, char *var, size_t vcap, char *field, size_t fcap){
+    if(!s || strncmp(ws(s),"_ltng_objh_field(",17)!=0) return 0;
+    const char *p=ws(s)+17;
+    const char *id0=p; while(isalnum((unsigned char)*p)||*p=='_') p++;
+    size_t il=(size_t)(p-id0);
+    if(il==0 || il+1>=vcap) return 0;
+    p=ws(p); if(*p!=',') return 0;
+    p=ws(p+1); if(*p!='"') return 0;
+    p++; size_t fl=0;
+    while(p[fl] && p[fl]!='"' && fl+1<fcap){ field[fl]=p[fl]; fl++; }
+    field[fl]=0; if(p[fl]!='"') return 0;
+    p=ws(p+fl+1); if(*p!=')') return 0;
+    p=ws(p+1); if(*p!=0) return 0;
+    memcpy(var,id0,il); var[il]=0;
+    return field[0]!=0;
+}
+static int is_special_lowered_expr(const char *s){
+    char ov[256], of[256];
+    return is_float_incdec_stmt_expr(s) || is_direct_objh_field_call(s,ov,sizeof(ov),of,sizeof(of));
+}
 static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     char *src = node_src_expr(rt,n);
     if(!src) return lowered ? Sdup(lowered) : NULL;
     if(!lowered || !lowered[0]) return src;
+    if(is_special_lowered_expr(lowered)){ free(src); return Sdup(lowered); }
     int src_simple=1, low_simple=1;
     for(const char*p=src;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='.')){ src_simple=0; break; } }
     for(const char*p=lowered;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='-'||*p=='.')){ low_simple=0; break; } }
@@ -3935,6 +4050,11 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
     const char *expr = src ? src : n->value;
     const char *lowered = n->value; /* always keep lowered for pattern matching */
     if(!expr) { free(src); return Vnull(); }
+    /* Lowered float inc/dec stmt-exprs carry the mutation; source ++x / x++ does not.
+     * Direct lowered _ltng_objh_field reads must also follow native handle semantics. */
+    if(lowered && is_special_lowered_expr(lowered)){
+        free(src); src=NULL; expr=lowered;
+    }
     /* avoid bad narrow spans: if span slice is a simple ident but lowered is a different ident/expr, prefer lowered */
     if(src && lowered && lowered[0]){
         int src_simple=1;
@@ -3962,6 +4082,26 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         int num_only=1; const char *q=lowered;
         while(*q){ char c=*q; if(!(isdigit((unsigned char)c)||c==' '||c=='+'||c=='-'||c=='*'||c=='/'||c=='%'||c=='('||c==')'||c=='.'||c=='\t')){ num_only=0; break; } q++; }
         if(num_only && q!=lowered){ if(src) free(src); src=NULL; expr=lowered; }
+    }
+    /* Direct lowered _ltng_objh_field(IDENT, "FIELD"): native returns a field
+     * only when IDENT holds a real object handle; flattened object parameters
+     * yield "". */
+    {
+        char ov[256], of[256];
+        if(is_direct_objh_field_call(lowered,ov,sizeof(ov),of,sizeof(of))){
+            Bind *b=env_find(e,ov);
+            if(!b){
+                free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported objh field variable"); return Vnull();
+            }
+            Val out=Vstr("");
+            if(b->v.tag==V_OBJ && is_objh_handle(&b->v)){
+                Val *fv=obj_get_ref(&b->v,of);
+                if(fv) out=vcopy(fv);
+            } else if(b->v.tag==V_STR && b->v.s && is_objh_handle(&b->v)){
+                free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported opaque objh field"); return Vnull();
+            }
+            free(src); return out;
+        }
     }
 
     /* flat multidim array read (lowered stmt-expr, 4D+) */
@@ -5278,10 +5418,24 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 }
             }
             /* complex lowered expressions with embedded runtime data-structure ops are unsafe to eval as plain expr,
-             * except pure read-only array-get stmt-exprs guarded above/in parse_primary. */
+             * except pure read-only array-get stmt-exprs guarded above/in parse_primary.
+             * Also allow pure nested calls that only read via _ltng_objh_field(...) (no stmt-exprs/writes). */
             if((strstr(lowered,"_ltng_arr_") || strstr(lowered,"_ltng_ds_") || strstr(lowered,"_ltng_ah_") || strstr(lowered,"_ltng_obj_")) &&
                !(strstr(lowered,"_ltng_arr_get(") && arr_get_bodies_pure(lowered))){
-                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
+                int allow_pure_obj_read = 0;
+                if(strstr(lowered,"_ltng_objh_field(") && !strstr(lowered,"({") && !strstr(lowered,"_ltng_arr_") && !strstr(lowered,"_ltng_ds_") && !strstr(lowered,"_ltng_ah_")){
+                    /* ensure no other _ltng_obj_ helpers besides objh_field */
+                    allow_pure_obj_read = 1;
+                    const char *scan = lowered;
+                    while((scan=strstr(scan,"_ltng_obj"))!=NULL){
+                        if(strncmp(scan,"_ltng_objh_field(",17)!=0){ allow_pure_obj_read = 0; break; }
+                        scan += 17;
+                    }
+                }
+                if(!allow_pure_obj_read){
+                    rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered expr"); free(src); return Vnull();
+                }
+                /* fall through to generic expr parser */
             }
             /* try generic expr parser (handles some stmt-exprs in parse_primary) */
             {
@@ -5899,7 +6053,20 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 if(strstr(n->array_index,"__i0 = (int)(") && !strstr(n->array_index,"_ltng_arr_get(")){
                     int ir=eval_i0_from_body(rt,e,n->array_index,&idx);
                     if(ir<0){ vfree(&v); break; }
-                    if(!ir){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array assignment index"); break; }
+                    if(!ir){
+                        /* Flattened multi-dimensional _ltng_arr_setv uses a
+                         * combined __idx; recover the 0-based flat index. */
+                        if(strstr(n->array_index,"__i1") && strstr(n->array_index,"__idx")){
+                            long long flat=0;
+                            int fr=eval_multidim_flat_index(rt,e,n->array_index,&flat);
+                            if(fr<0){ vfree(&v); break; }
+                            if(!fr){ vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array assignment index"); break; }
+                            if(flat<0){ vfree(&v); break; } /* native _ltng_arr_setv: ignore OOB */
+                            idx=flat+1;
+                        } else {
+                            vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported array assignment index"); break;
+                        }
+                    }
                 } else {
                     const char *p=n->array_index; Val iv=eval_expr_p(rt,e,&p); if(rt->flow!=FL_NONE){ vfree(&iv); vfree(&v); break; } idx=vtoi(&iv); vfree(&iv);
                 }

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_SUITE_T0=$(date +%s)
 set -euo pipefail
 # Build an UBSAN-instrumented compiler and run the full native test suite.
 # ASAN may be unusable in some container/proot environments; UBSAN is lighter.
@@ -29,3 +30,6 @@ touch "$BIN"
 echo "==> Running test suite under UBSAN"
 UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_stacktrace=1 \
   bash "$ROOT/tests/run_tests.sh"
+_rc=$?
+_SUITE_T1=$(date +%s); _SUITE_SEC=$((_SUITE_T1 - _SUITE_T0)); printf "TOTAL_TIME=%02d:%02d (%ds)\n" $((_SUITE_SEC/60)) $((_SUITE_SEC%60)) "$_SUITE_SEC"
+exit $_rc

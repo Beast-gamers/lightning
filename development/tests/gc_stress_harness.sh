@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_SUITE_T0=$(date +%s)
 set -euo pipefail
 
 # Deterministic GC stress harness (Phase 4 / item 19).
@@ -23,6 +24,7 @@ chmod +x "$COMPILER_BIN"
 CASES=(
   "$ROOT/development/tests/runtime/phase5_gc_stress.ltng"
 )
+_gc_cases=0
 
 have_clang=0
 if command -v clang >/dev/null 2>&1; then
@@ -50,6 +52,7 @@ run_case() {
 }
 
 for src in "${CASES[@]}"; do
+  _gc_cases=$((_gc_cases+1))
   base="$(basename "$src" .ltng)"
   echo "== $base =="
   LTNG_BOLT=1 "$COMPILER_BIN" --emit-c "$src" "$TMP/${base}.c" >"$TMP/${base}.emit.err" 2>&1
@@ -76,4 +79,8 @@ for src in "${CASES[@]}"; do
   echo "  plain/gc1/force: OK"
 done
 
+_SUITE_T1=$(date +%s); _SUITE_SEC=$((_SUITE_T1 - _SUITE_T0)); _SUITE_MIN=$((_SUITE_SEC/60)); _SUITE_REM=$((_SUITE_SEC%60))
+_SUITE_TESTS=${_gc_cases:-0}
+_SUITE_AVG=$(awk "BEGIN{if($_SUITE_TESTS>0) printf \"%.3f\", $_SUITE_SEC/$_SUITE_TESTS; else print \"0.000\"}")
+printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" "$_SUITE_MIN" "$_SUITE_REM" "$_SUITE_SEC" "$_SUITE_AVG" "$_SUITE_TESTS"
 echo "GC stress harness: PASS"

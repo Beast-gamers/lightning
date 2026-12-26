@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_SUITE_T0=$(date +%s)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -105,4 +106,7 @@ total=$((total+1))
 
 echo "== summary =="
 echo "TOTAL=$total PASS=$pass FAIL=$fail"
+_SUITE_T1=$(date +%s); _SUITE_SEC=$((_SUITE_T1 - _SUITE_T0)); _SUITE_MIN=$((_SUITE_SEC/60)); _SUITE_REM=$((_SUITE_SEC%60))
+_SUITE_AVG=$(awk "BEGIN{if($total>0) printf \"%.3f\", $_SUITE_SEC/$total; else print \"0.000\"}")
+printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" "$_SUITE_MIN" "$_SUITE_REM" "$_SUITE_SEC" "$_SUITE_AVG" "$total"
 [ "$fail" -eq 0 ]

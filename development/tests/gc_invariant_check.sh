@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_SUITE_T0=$(date +%s)
 set -euo pipefail
 
 # Machine-checked Phase 4 invariants for item 19 GC.
@@ -91,4 +92,8 @@ else
   echo "SKIP: compiler binary not found (build to verify generated-C invariants)"
 fi
 
+_SUITE_T1=$(date +%s); _SUITE_SEC=$((_SUITE_T1 - _SUITE_T0)); _SUITE_MIN=$((_SUITE_SEC/60)); _SUITE_REM=$((_SUITE_SEC%60))
+_SUITE_TESTS=${checked:-0}
+_SUITE_AVG=$(awk "BEGIN{if($_SUITE_TESTS>0) printf \"%.3f\", $_SUITE_SEC/$_SUITE_TESTS; else print \"0.000\"}")
+printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" "$_SUITE_MIN" "$_SUITE_REM" "$_SUITE_SEC" "$_SUITE_AVG" "$_SUITE_TESTS"
 echo "GC invariant check: PASS"

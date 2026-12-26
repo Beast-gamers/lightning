@@ -6,6 +6,7 @@ LTNG_SRC="$REPO_ROOT/source_code/builds/bin/ltng"
 LTNG="${LTNG:-/tmp/opencode/ltng}"
 TMP="${TMP:-/tmp/opencode/ltng_tests2}"
 mkdir -p "$TMP" "$(dirname "$LTNG")"
+_SUITE_T0=$(date +%s)
 
 if [ ! -x "$LTNG" ] || [ "${LTNG_REBUILD:-0}" = "1" ]; then
   (cd "$REPO_ROOT/source_code/compiler" && make >/dev/null)
@@ -83,4 +84,11 @@ done < <(find "$ROOT/tests2" -name '*.ltng' | sort)
 
 echo "---"
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
+_SUITE_T1=$(date +%s)
+_SUITE_SEC=$((_SUITE_T1 - _SUITE_T0))
+_SUITE_MIN=$((_SUITE_SEC / 60))
+_SUITE_REM=$((_SUITE_SEC % 60))
+_SUITE_TESTS=$((PASS+FAIL+SKIP))
+_SUITE_AVG=$(awk "BEGIN{if($_SUITE_TESTS>0) printf \"%.3f\", $_SUITE_SEC/$_SUITE_TESTS; else print \"0.000\"}")
+printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" "$_SUITE_MIN" "$_SUITE_REM" "$_SUITE_SEC" "$_SUITE_AVG" "$_SUITE_TESTS"
 [ "$FAIL" -eq 0 ]

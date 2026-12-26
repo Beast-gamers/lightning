@@ -6,6 +6,7 @@ LTNG_SRC="$REPO_ROOT/source_code/builds/bin/ltng"
 LTNG="${LTNG:-/tmp/opencode/ltng}"
 TMP="${TMP:-/tmp/opencode/ltng_tests}"
 mkdir -p "$TMP" /tmp/opencode
+_SUITE_T0=$(date +%s)
 
 # Build compiler
 if [ "${LTNG_REBUILD:-1}" = "1" ] || [ ! -x "$LTNG" ]; then
@@ -146,4 +147,11 @@ done
 
 echo "---"
 echo "PASS=$PASS FAIL=$FAIL SKIP=$SKIP"
+_SUITE_T1=$(date +%s)
+_SUITE_SEC=$((_SUITE_T1 - _SUITE_T0))
+_SUITE_MIN=$((_SUITE_SEC / 60))
+_SUITE_REM=$((_SUITE_SEC % 60))
+_SUITE_TESTS=$((PASS+FAIL+SKIP))
+_SUITE_AVG=$(awk "BEGIN{if($_SUITE_TESTS>0) printf \"%.3f\", $_SUITE_SEC/$_SUITE_TESTS; else print \"0.000\"}")
+printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" "$_SUITE_MIN" "$_SUITE_REM" "$_SUITE_SEC" "$_SUITE_AVG" "$_SUITE_TESTS"
 if [ $FAIL -ne 0 ]; then exit 1; fi

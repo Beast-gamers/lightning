@@ -333,3 +333,12 @@ Stop after any batch that regresses semantics or creates WRONG; debug root cause
 - [ ] Batch D (`phase3_array_return_chain` / `phase3_array_native_model`)
 - [ ] Batch E (`phase5_closure_mutable`)
 - [x] Stretch: `FBS < 10`, `WRONG=0`, Suite 1 PASS
+
+## Final measured results (2026-12-26, source interp.c batch 3/4)
+- Built warning-clean: `cd /main/language/source_code/compiler && cc -Wall -Wextra -pedantic -std=c99 -o /tmp/ltng_dev76e source/src/main.c source/src/lexer.c source/src/parser_sym.c source/src/parser_expr.c source/src/parser_stmt.c source/src/codegen.c source/src/errors.c source/src/ir.c source/src/interp.c -lm`
+- 5 corpus fallback cases (`--run` vs native `/tmp/ref_*.out`, exact stdout): `example_strings fbs=0 diff=0`, `string_multiplication fbs=0 diff=0`, `array_test fbs=0 diff=0` (136 lines), `inc_dec_expr fbs=0 diff=0`, `object_params fbs=0 diff=0`.
+- Batch 3 evidence: `/tmp/inc_pre.ltng` (`x=5; print ++x; print x`) => `6, 6` (was wrong `5, 5` with `FBS=0` before fix).
+- 18-case scan (`bash /tmp/scan18_real.sh /tmp/ltng_dev76e`): `TOTAL=18 FBS=0 WRONG=0`.
+- Suite 1 native: `LTNG_REBUILD=0 LTNG=/tmp/ltng_dev76e bash development/tests/run_tests.sh` => `PASS=274 FAIL=0 SKIP=0` (`TIME=07:09 (429s) AVG_PER_TEST=1.566s TESTS=274`).
+- Suite 1 interp (`--run`): `LTNG_REBUILD=0 LTNG=/tmp/ltng_dev76e bash development/tests/run_tests_interp.sh` => `PASS=274 FAIL=0 SKIP=0 FALLBACKS=0` (`TIME=00:53 (53s) AVG_PER_TEST=0.193s TESTS=274`).
+- Fixes: `_ltng_repeat_dyn` interpreter builtin (mirrors codegen clamp/overflow); flattened lowered `NODE_ARRAY_SET` index normalization for 4D+ `_ltng_arr_setv`; float pre/post inc/dec prefer lowered stmt-expr + narrow `%g` handler; direct lowered `_ltng_objh_field(IDENT,"field")` handling with native handle-vs-flattened-object semantics; parser-generated array/push/set object-literal schemas (`__arr_obj_`, `__push_obj_`, `__aset_obj_`, `__obj_af_`) marked as handle-backed V_OBJ for interpreter.

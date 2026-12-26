@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+_SUITE_T0=$(date +%s)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SMT="$ROOT/development/proofs/gc_safety.smt2"
@@ -23,4 +24,5 @@ echo "OK: P3 reachable object not swept     (unsat counterexample)"
 echo "OK: P4 sweep implies unmarked+cond    (unsat counterexample)"
 echo "OK: P5 no-force keeps rc>0 unmarked   (unsat counterexample)"
 echo "OK: sanity model satisfiable          (sat)"
+_SUITE_T1=$(date +%s); _SUITE_SEC=$((_SUITE_T1 - _SUITE_T0)); printf "TIME=%02d:%02d (%ds) AVG_PER_TEST=%ss TESTS=%d\n" $((_SUITE_SEC/60)) $((_SUITE_SEC%60)) "$_SUITE_SEC" "$(awk "BEGIN{printf \"%.3f\", $_SUITE_SEC/6}")" 6
 echo "GC safety model: PROVED (Z3, model-level)"
