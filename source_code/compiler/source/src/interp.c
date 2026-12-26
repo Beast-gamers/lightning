@@ -1466,10 +1466,19 @@ static int eval_arr_join_stmt(R*rt, Env*e, const char *body, Val *outv){
        strstr(body,"_ltng_arr_remove")||strstr(body,"_ltng_arr_insert")||strstr(body,"_ltng_arr_sort")||
        strstr(body,"_ltng_arr_reverse")) return 0;
     Val arr=Vnull(); int got=0;
-    /* Only handle call-result source (safe). Var-pack source can mask other
-     * interp mis-evals in the same file, so keep fallback for now. */
+    /* Var-pack source: _ltng_ah_unbox(_ltng_ah_pack(NAME__ah->d, ...)). */
     const char *pack = strstr(body,"_ltng_ah_pack(");
-    (void)pack;
+    if(pack){
+        const char *pk = pack + strlen("_ltng_ah_pack(");
+        pk=ws(pk);
+        const char *id0=pk; while(isalnum((unsigned char)*pk)||*pk=='_') pk++;
+        char aname[256]={0}; size_t an=(size_t)(pk-id0); if(an<sizeof(aname)){ memcpy(aname,id0,an); aname[an]=0; }
+        char *sfx=strstr(aname,"__ah"); if(sfx) *sfx=0;
+        if(aname[0] && strncmp(pk,"->d",3)==0){
+            Bind *b=env_find(e,aname);
+            if(b && b->v.tag==V_ARR && b->v.a){ arr=vcopy(&b->v); got=1; }
+        }
+    }
     if(!got){
         const char *vah = strstr(body,"_ltng_v_ah(");
         if(vah){
@@ -4388,7 +4397,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 } else if(src_owned) vfree(&srcarr);
             }
             /* Narrow: direct-call/array-var copy + optional slice + get/pack stmt-expr. */
-            if(lowered && strstr(lowered,"_ltng_arr_copy(") && (strstr(lowered,"__fres") || strstr(lowered,"__pgf")) && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack(")) && !strstr(lowered,"_ltng_concat_dyn(")){
+            if(lowered && ws(lowered)[0]=='(' && ws(lowered)[1]=='{' && strstr(lowered,"_ltng_arr_copy(") && (strstr(lowered,"__fres") || strstr(lowered,"__pgf")) && (strstr(lowered,"_ltng_v_ah(") || strstr(lowered,"_ltng_ah_pack(")) && !strstr(lowered,"_ltng_concat_dyn(")){
                 Val av = Vnull(); int av_owned=0; int matched=0;
                 const char *callp = strstr(lowered,"_ltng_v_ah(");
                 if(callp){
