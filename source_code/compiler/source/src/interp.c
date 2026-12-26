@@ -18,7 +18,7 @@ struct Obj { char **k; Val *v; int n, cap, ref; };
 struct Func { ASTNode *fn; };
 struct Val { VTag tag; long long i; double f; int numf; char *s; Arr *a; Obj *o; Func fn; };
 
-typedef struct { char *name; Val v; int is_const; int is_locked; } Bind;
+typedef struct { char *name; Val v; int is_const; int is_locked; int cap_box; } Bind;
 typedef struct Env { Bind *b; int n, cap; struct Env *parent; } Env;
 
 typedef enum { FL_NONE=0, FL_RET, FL_BREAK, FL_CONT, FL_EXIT, FL_ERR, FL_UNSUP } Flow;
@@ -255,8 +255,38 @@ static Env *env_new(Env*p){ Env*e=(Env*)calloc(1,sizeof(Env)); e->parent=p; retu
 static void env_free(Env*e){ if(!e) return; for(int i=0;i<e->n;i++){ free(e->b[i].name); vfree(&e->b[i].v);} free(e->b); free(e);} 
 static Bind *env_find_local(Env*e,const char*n){ if(!e||!n) return NULL; for(int i=0;i<e->n;i++) if(strcmp(e->b[i].name,n)==0) return &e->b[i]; return NULL; }
 static Bind *env_find(Env*e,const char*n){ for(Env*c=e;c;c=c->parent){ Bind*b=env_find_local(c,n); if(b) return b; } return NULL; }
-static Bind *env_def(Env*e,const char*n,Val v,int is_const,int is_locked){ Bind*b=env_find_local(e,n); if(b){ vfree(&b->v); b->v=v; b->is_const=is_const; b->is_locked=is_locked; return b; } if(e->n>=e->cap){ int nc=e->cap?e->cap*2:16; Bind*nb=(Bind*)realloc(e->b,nc*sizeof(Bind)); if(!nb){vfree(&v);return NULL;} e->b=nb; e->cap=nc; } e->b[e->n].name=Sdup(n); e->b[e->n].v=v; e->b[e->n].is_const=is_const; e->b[e->n].is_locked=is_locked; e->n++; return &e->b[e->n-1]; }
-static void env_set(Env*e,const char*n,Val v){ Bind*b=env_find(e,n); if(b){ if(!b->is_const){ vfree(&b->v); b->v=v; } else vfree(&v); return; } env_def(e,n,v,0,0); }
+static Bind *env_def(Env*e,const char*n,Val v,int is_const,int is_locked){ Bind*b=env_find_local(e,n); if(b){ vfree(&b->v); b->v=v; b->is_const=is_const; b->is_locked=is_locked; b->cap_box=-1; return b; } if(e->n>=e->cap){ int nc=e->cap?e->cap*2:16; Bind*nb=(Bind*)realloc(e->b,nc*sizeof(Bind)); if(!nb){vfree(&v);return NULL;} e->b=nb; e->cap=nc; } e->b[e->n].name=Sdup(n); e->b[e->n].v=v; e->b[e->n].is_const=is_const; e->b[e->n].is_locked=is_locked; e->b[e->n].cap_box=-1; e->n++; return &e->b[e->n-1]; }
+static char **g_cap_boxes=NULL; static int g_cap_n=0, g_cap_cap=0;
+static void cap_boxes_reset(void){ for(int i=0;i<g_cap_n;i++) free(g_cap_boxes[i]); free(g_cap_boxes); g_cap_boxes=NULL; g_cap_n=0; g_cap_cap=0; }
+static int cap_box_new(const char *val){
+    if(g_cap_n>=g_cap_cap){ int nc=g_cap_cap?g_cap_cap*2:32; char **nb=(char**)realloc(g_cap_boxes,nc*sizeof(char*)); if(!nb) return -1; g_cap_boxes=nb; g_cap_cap=nc; }
+    g_cap_boxes[g_cap_n]=Sdup(val?val:""); return g_cap_n++;
+}
+static const char *cap_box_get(int id){ return (id>=0 && id<g_cap_n && g_cap_boxes[id]) ? g_cap_boxes[id] : ""; }
+static void cap_box_set(int id, const char *val){
+    if(id<0 || id>=g_cap_n || !g_cap_boxes[id]) return;
+    char *nv=Sdup(val?val:""); free(g_cap_boxes[id]); g_cap_boxes[id]=nv;
+}
+static void bind_captures(Env *local, const char *cp){
+    while(cp && *cp){
+        const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\003' && *cp!='\001') cp++;
+        char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0;
+        char *cvv=Sdup(""); int box=-1;
+        if(*cp=='\002'){
+            cp++; const char *v0=cp; while(*cp && *cp!='\001') cp++;
+            size_t cvvl=(size_t)(cp-v0); char *tmp=(char*)malloc(cvvl+1);
+            if(tmp){ memcpy(tmp,v0,cvvl); tmp[cvvl]=0; free(cvv); cvv=tmp; }
+        } else if(*cp=='\003'){
+            cp++; char *e2=NULL; long id=strtol(cp,&e2,10);
+            if(e2 && e2!=cp && id>=0 && id<g_cap_n){ box=(int)id; const char *bv=cap_box_get(box); free(cvv); cvv=Sdup(bv?bv:""); cp=e2; }
+            while(*cp && *cp!='\001') cp++;
+        }
+        if(cvn[0]){ Bind *b=env_def(local,cvn,Vstr(cvv),0,0); if(b) b->cap_box=box; }
+        free(cvv);
+        if(*cp=='\001') cp++;
+    }
+}
+static void env_set(Env*e,const char*n,Val v){ Bind*b=env_find(e,n); if(b){ if(!b->is_const){ vfree(&b->v); b->v=v; if(b->cap_box>=0){ char *sv=vtos(&b->v); cap_box_set(b->cap_box,sv); free(sv); } } else vfree(&v); return; } env_def(e,n,v,0,0); }
 static int env_unset(Env*e,const char*n){ for(Env*c=e;c;c=c->parent){ for(int i=0;i<c->n;i++) if(strcmp(c->b[i].name,n)==0){ free(c->b[i].name); vfree(&c->b[i].v); c->b[i]=c->b[c->n-1]; memset(&c->b[c->n-1],0,sizeof(Bind)); c->n--; return 1; } } return 0; }
 
 static const char*ws(const char*p){ while(p&&(*p==' '||*p=='\t'||*p=='\n'||*p=='\r')) p++; return p; }
@@ -1729,7 +1759,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         ASTNode *fn = find_func(rt,fname2);
                         if(fn){
                             Env *local=env_new(e);
-                            if(capseg2){ const char *cp=capseg2; while(*cp){ const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++; char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0; char cvv[1024]={0}; if(*cp=='\002'){ cp++; const char *v0=cp; while(*cp && *cp!='\001') cp++; size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0; } if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0); if(*cp=='\001') cp++; } }
+                            if(capseg2) bind_captures(local, capseg2);
                             int pi=0;
                             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -3836,22 +3866,8 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
         ASTNode *fn = find_func(rt,fname2);
         if(fn){
             Env *local=env_new(e);
-            /* bind captured vars (read-only snapshot) */
-            if(capseg){
-                const char *cp=capseg;
-                while(*cp){
-                    const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++;
-                    char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0;
-                    char cvv[1024]={0};
-                    if(*cp=='\002'){
-                        cp++;
-                        const char *v0=cp; while(*cp && *cp!='\001') cp++;
-                        size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0;
-                    }
-                    if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0);
-                    if(*cp=='\001') cp++;
-                }
-            }
+            /* bind captured vars (shared box or read-only snapshot) */
+            if(capseg) bind_captures(local, capseg);
             int pi=0;
             for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -4141,15 +4157,15 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
     }
     if (lowered && strstr(lowered, "_ltng_")) {
-        /* Closure construction: build closure string "fn\001name=value..." with captured values.
-         * Only safe for read-only captures (mutable captures need shared box semantics). */
+        /* Closure construction: build closure string "fn\001name\003boxid..." with
+         * shared mutable capture boxes, matching _ltng_cap_mkbox in emitted C. */
         if(strstr(lowered, "_ltng_cap_mkbox(&")){
             const char *q = strchr(lowered,'"');
             if(q){
                 q++; const char *qe=q; while(*qe && *qe!='"') qe++;
                 char fnname[256]={0}; size_t fnl=(size_t)(qe-q); if(fnl<sizeof(fnname)){ memcpy(fnname,q,fnl); fnname[fnl]=0; }
-                /* collect capture names and check mutability */
-                char capnames[16][256]; int capcount=0; int cap_mut=0;
+                /* collect capture names */
+                char capnames[16][256]; int capcount=0;
                 const char *p2=lowered;
                 while((p2=strstr(p2,"_ltng_cap_mkbox(&"))!=NULL){
                     p2 += strlen("_ltng_cap_mkbox(&");
@@ -4157,48 +4173,31 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     size_t vl=(size_t)(p2-id0);
                     if(capcount<16 && vl<256){ memcpy(capnames[capcount],id0,vl); capnames[capcount][vl]=0; capcount++; }
                 }
-                ASTNode *cfn = fnname[0] ? find_func(rt, fnname) : NULL;
-                if(cfn){
-                    /* reject if closure body mutates a captured name (set/push/pop/insert/remove etc.) */
-                    /* conservative scan over AST nodes in body */
-                    /* walk a small stack manually */
-                    ASTNode *stack[256]; int sp=0; stack[sp++]=cfn->body;
-                    while(sp>0 && !cap_mut){
-                        ASTNode *cur=stack[--sp];
-                        for(ASTNode *x=cur; x && !cap_mut; x=x->next){
-                            if(x->name){
-                                for(int ci=0; ci<capcount; ci++){
-                                    if(strcmp(x->name, capnames[ci])==0){
-                                        if(x->type==NODE_SET || x->type==NODE_ARRAY_PUSH || x->type==NODE_ARRAY_POP || x->type==NODE_ARRAY_SET || x->type==NODE_ARRAY_INSERT || x->type==NODE_ARRAY_REMOVE || x->type==NODE_ARRAY_SORT || x->type==NODE_ARRAY_REVERSE || x->type==NODE_ARRAY_FIELD_SET) { cap_mut=1; break; }
-                                    }
-                                }
-                            }
-                            if(x->body && sp<256) stack[sp++]=x->body;
-                            if(x->else_body && sp<256) stack[sp++]=x->else_body;
-                            if(x->args && sp<256) stack[sp++]=x->args;
-                        }
-                    }
-                } else {
-                    cap_mut=1; /* unknown function: be safe */
-                }
-                if(!cap_mut && fnname[0]){
-                    char capbuf[1024]; size_t capn=0; capbuf[0]=0;
+                /* C runtime boxes every captured local via _ltng_cap_mkbox(&local),
+                 * so all closures sharing a local share one box even if one only reads. */
+                if(fnname[0] && capcount>0){
+                    char capbuf[1024]; size_t capn=0; capbuf[0]=0; int okcap=1;
                     for(int ci=0; ci<capcount; ci++){
                         Bind *bb=env_find(e,capnames[ci]);
                         char *vs = bb?vtos(&bb->v):Sdup("");
-                        size_t vsn=strlen(vs); size_t vl=strlen(capnames[ci]);
-                        if(capn+1+vl+1+vsn+1 < sizeof(capbuf)){
+                        int box = bb ? bb->cap_box : -1;
+                        if(box<0){ box=cap_box_new(vs); if(bb && box>=0) bb->cap_box=box; }
+                        if(box<0){ okcap=0; free(vs); break; }
+                        char segbuf[64]; snprintf(segbuf,sizeof(segbuf),"\003%d",box);
+                        size_t sl=strlen(segbuf); size_t vl=strlen(capnames[ci]);
+                        if(capn+1+vl+sl+1 < sizeof(capbuf)){
                             capbuf[capn++]='\001';
                             memcpy(capbuf+capn,capnames[ci],vl); capn+=vl;
-                            capbuf[capn++]='\002';
-                            memcpy(capbuf+capn,vs,vsn); capn+=vsn;
+                            memcpy(capbuf+capn,segbuf,sl); capn+=sl;
                             capbuf[capn]=0;
-                        }
+                        } else { okcap=0; free(vs); break; }
                         free(vs);
                     }
-                    char out[1536]; snprintf(out,sizeof(out),"%s%s", fnname, capbuf); free(src); return Vstr(out);
+                    if(okcap){
+                        char out[1536]; snprintf(out,sizeof(out),"%s%s", fnname, capbuf); free(src); return Vstr(out);
+                    }
                 }
-                /* mutable/unknown: fall through to normal lowered-expr unsup */
+                /* unrepresentable capture: fall through to lowered-expr unsup */
             }
         }
         /* recognize only a single, pure array-get stmt-expr that is the whole
@@ -4582,7 +4581,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                     ASTNode *fn = find_func(rt,fname2);
                     if(fn){
                         Env *local=env_new(e);
-                        if(capseg2){ const char *cp=capseg2; while(*cp){ const char *n0=cp; while(*cp && *cp!='\002' && *cp!='\001') cp++; char cvn[256]={0}; size_t cvnl=(size_t)(cp-n0); if(cvnl>=sizeof(cvn)) cvnl=sizeof(cvn)-1; memcpy(cvn,n0,cvnl); cvn[cvnl]=0; char cvv[1024]={0}; if(*cp=='\002'){ cp++; const char *v0=cp; while(*cp && *cp!='\001') cp++; size_t cvvl=(size_t)(cp-v0); if(cvvl>=sizeof(cvv)) cvvl=sizeof(cvv)-1; memcpy(cvv,v0,cvvl); cvv[cvvl]=0; } if(cvn[0]) env_def(local,cvn,Vstr(cvv),0,0); if(*cp=='\001') cp++; } }
+                        if(capseg2) bind_captures(local, capseg2);
                         int pi=0;
                         for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
@@ -6060,6 +6059,7 @@ static void exec_list(R*rt, Env*e, ASTNode*n){ for(ASTNode*c=n;c && rt->flow==FL
 
 int ltng_interp_run(Program *program, ErrorState *errors, const char *source, const char *source_path) {
     (void)errors;
+    cap_boxes_reset();
     R rt; memset(&rt,0,sizeof(rt)); rt.prog=program; rt.src=source; rt.path=source_path; rt.flow=FL_NONE; rt.ret=Vnull();
     Env *global = env_new(NULL);
     trace_push(&rt, "main", 1, 1);
