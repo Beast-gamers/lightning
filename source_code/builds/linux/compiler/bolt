@@ -113,11 +113,18 @@ extract_resources() {
     # Bundle local tcc if present
     _tcc_done=0
     for _troot in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain"; do
-        if [ -x "$_troot/bin/tcc" ]; then
+        if [ -d "$_troot/tcc" ] || [ -x "$_troot/bin/tcc" ]; then
             mkdir -p /usr/local/lib/bolt/toolchain/bin /usr/local/lib/bolt/toolchain/lib >/dev/null 2>&1 || true
-            cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
-            cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
-            chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            if [ -d "$_troot/tcc" ]; then
+                cp -r "$_troot/tcc" /usr/local/lib/bolt/toolchain/ >/dev/null 2>&1 || true
+            fi
+            if [ -x "$_troot/bin/tcc" ]; then
+                cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+                chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            fi
+            if [ -d "$_troot/lib/tcc" ]; then
+                cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
+            fi
             echo "  tcc: ready (/usr/local/lib/bolt/toolchain/bin/tcc)"
             _tcc_done=1
             break
@@ -214,11 +221,18 @@ install_compiler() {
 
     # Bundle local tcc if shipped with the package
     for _troot in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain"; do
-        if [ -x "$_troot/bin/tcc" ]; then
+        if [ -d "$_troot/tcc" ] || [ -x "$_troot/bin/tcc" ]; then
             mkdir -p /usr/local/lib/bolt/toolchain/bin /usr/local/lib/bolt/toolchain/lib >/dev/null 2>&1 || true
-            cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
-            cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
-            chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            if [ -d "$_troot/tcc" ]; then
+                cp -r "$_troot/tcc" /usr/local/lib/bolt/toolchain/ >/dev/null 2>&1 || true
+            fi
+            if [ -x "$_troot/bin/tcc" ]; then
+                cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+                chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            fi
+            if [ -d "$_troot/lib/tcc" ]; then
+                cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
+            fi
             break
         elif [ -x "$_troot/tcc" ]; then
             mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
