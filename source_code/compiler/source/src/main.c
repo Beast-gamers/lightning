@@ -97,13 +97,16 @@ static char *resolve_cc(const char *argv0) {
         char *copy = strdup(a0);
         char *dir = copy ? dirname(copy) : NULL;
         const char *tcands[] = {
+            "/usr/local/lib/bolt/toolchain/bin/tcc",
             "/usr/local/lib/bolt/toolchain/tcc",
             NULL
         };
         if (dir && dir[0]) {
-            snprintf(tmp, sizeof(tmp), "%s/toolchain/tcc", dir);
+            snprintf(tmp, sizeof(tmp), "%s/toolchain/bin/tcc", dir);
             if (file_exec(tmp)) { free(copy); return strdup(tmp); }
-            snprintf(tmp, sizeof(tmp), "%s/../toolchain/tcc", dir);
+            snprintf(tmp, sizeof(tmp), "%s/../toolchain/bin/tcc", dir);
+            if (file_exec(tmp)) { free(copy); return strdup(tmp); }
+            snprintf(tmp, sizeof(tmp), "%s/toolchain/tcc", dir);
             if (file_exec(tmp)) { free(copy); return strdup(tmp); }
             snprintf(tmp, sizeof(tmp), "%s/tcc", dir);
             if (file_exec(tmp)) { free(copy); return strdup(tmp); }

@@ -3,7 +3,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # Internal bundled toolchain (prefer bundled; no external dependency required)
-for _td in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain" "/usr/local/lib/bolt/toolchain" "/usr/local/zig"; do
+for _td in "$SCRIPT_DIR/toolchain/bin" "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain/bin" "$SCRIPT_DIR/../toolchain" "/usr/local/lib/bolt/toolchain/bin" "/usr/local/lib/bolt/toolchain" "/usr/local/zig"; do
     [ -d "$_td" ] && PATH="$_td:$PATH"
 done
 export PATH
@@ -111,15 +111,31 @@ extract_resources() {
     mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
 
     # Bundle local tcc if present
-    for _tcc in "$SCRIPT_DIR/toolchain/tcc" "$SCRIPT_DIR/../toolchain/tcc" "$SCRIPT_DIR/dist/tcc" "/usr/local/lib/bolt/toolchain/tcc"; do
-        if [ -x "$_tcc" ]; then
-            if [ "$_tcc" != "/usr/local/lib/bolt/toolchain/tcc" ]; then
-                install -m 755 "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
-            fi
+    _tcc_done=0
+    for _troot in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain"; do
+        if [ -x "$_troot/bin/tcc" ]; then
+            mkdir -p /usr/local/lib/bolt/toolchain/bin /usr/local/lib/bolt/toolchain/lib >/dev/null 2>&1 || true
+            cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
+            chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            echo "  tcc: ready (/usr/local/lib/bolt/toolchain/bin/tcc)"
+            _tcc_done=1
+            break
+        elif [ -x "$_troot/tcc" ]; then
+            mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
+            install -m 755 "$_troot/tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_troot/tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
             echo "  tcc: ready (/usr/local/lib/bolt/toolchain/tcc)"
+            _tcc_done=1
             break
         fi
     done
+    if [ "$_tcc_done" = "0" ] && [ -x /usr/local/lib/bolt/toolchain/bin/tcc ]; then
+        echo "  tcc: already present (/usr/local/lib/bolt/toolchain/bin/tcc)"
+    elif [ "$_tcc_done" = "0" ] && [ -x /usr/local/lib/bolt/toolchain/tcc ]; then
+        echo "  tcc: already present (/usr/local/lib/bolt/toolchain/tcc)"
+    elif [ "$_tcc_done" = "0" ]; then
+        echo "  tcc: not bundled for this package/arch"
+    fi
 
     # Download/install zig into internal toolchain directory
     if [ -x /usr/local/lib/bolt/toolchain/zig ]; then
@@ -197,10 +213,16 @@ install_compiler() {
     fi
 
     # Bundle local tcc if shipped with the package
-    for _tcc in "$SCRIPT_DIR/toolchain/tcc" "$SCRIPT_DIR/../toolchain/tcc" "$SCRIPT_DIR/dist/tcc"; do
-        if [ -x "$_tcc" ]; then
+    for _troot in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain"; do
+        if [ -x "$_troot/bin/tcc" ]; then
+            mkdir -p /usr/local/lib/bolt/toolchain/bin /usr/local/lib/bolt/toolchain/lib >/dev/null 2>&1 || true
+            cp -r "$_troot/bin/tcc" /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            cp -r "$_troot/lib/tcc" /usr/local/lib/bolt/toolchain/lib/ >/dev/null 2>&1 || true
+            chmod 755 /usr/local/lib/bolt/toolchain/bin/tcc >/dev/null 2>&1 || true
+            break
+        elif [ -x "$_troot/tcc" ]; then
             mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
-            install -m 755 "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
+            install -m 755 "$_troot/tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_troot/tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
             break
         fi
     done
