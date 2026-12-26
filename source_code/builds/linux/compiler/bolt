@@ -106,6 +106,39 @@ _bundle_zig() {
     return 0
 }
 
+extract_resources() {
+    echo "Extracting/installing Lightning toolchain resources..."
+    mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
+
+    # Bundle local tcc if present
+    for _tcc in "$SCRIPT_DIR/toolchain/tcc" "$SCRIPT_DIR/../toolchain/tcc" "$SCRIPT_DIR/dist/tcc" "/usr/local/lib/bolt/toolchain/tcc"; do
+        if [ -x "$_tcc" ]; then
+            if [ "$_tcc" != "/usr/local/lib/bolt/toolchain/tcc" ]; then
+                install -m 755 "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
+            fi
+            echo "  tcc: ready (/usr/local/lib/bolt/toolchain/tcc)"
+            break
+        fi
+    done
+
+    # Download/install zig into internal toolchain directory
+    if [ -x /usr/local/lib/bolt/toolchain/zig ]; then
+        echo "  zig: already present (/usr/local/lib/bolt/toolchain/zig)"
+    else
+        echo "  zig: downloading..."
+        install_zig
+        if [ -x /usr/local/lib/bolt/toolchain/zig ] || command -v zig >/dev/null 2>&1; then
+            echo "  zig: ready"
+        else
+            echo "  zig: failed to install (check internet/curl/wget/tar)."
+            echo "  You can retry: bolt --extract"
+            exit 1
+        fi
+    fi
+
+    echo "Toolchain resources ready."
+}
+
 print_help() {
     cat <<'EOF'
 Usage: bolt [-d|--debug] [-rc|--check] [-c|--compile] [-e|--emit-c] [-v|--version] [-i|--install] [-u|--uninstall] [-r|--reinstall] [-h|--help] <file.ltng> [args...]
@@ -118,6 +151,7 @@ Options:
   -i,  --install    Install bolt (and internal compiler) to the system
   -u,  --uninstall  Remove bolt and internal compiler from the system
   -r,  --reinstall  Uninstall then install
+  -x,  --extract    Download and extract bundled toolchain resources (zig)
   -h,  --help       Show this help
 EOF
 }
@@ -162,10 +196,17 @@ install_compiler() {
         install -m 755 "$SCRIPT_DIR/bolt" /usr/local/bin/bolt
     fi
 
-    install_zig
+    # Bundle local tcc if shipped with the package
+    for _tcc in "$SCRIPT_DIR/toolchain/tcc" "$SCRIPT_DIR/../toolchain/tcc" "$SCRIPT_DIR/dist/tcc"; do
+        if [ -x "$_tcc" ]; then
+            mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || true
+            install -m 755 "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || cp "$_tcc" /usr/local/lib/bolt/toolchain/tcc >/dev/null 2>&1 || true
+            break
+        fi
+    done
 
     echo "installed bolt (lightning compiler) successfully."
-    print_help
+    echo "Run: bolt --extract  (to extract/download bundled toolchain resources)"
 }
 
 uninstall_compiler() {
@@ -186,6 +227,7 @@ for arg in "$@"; do
         --install|-i) install_compiler; exit 0 ;;
         --uninstall|-u) uninstall_compiler; exit 0 ;;
         --reinstall|-r) uninstall_compiler; install_compiler; exit 0 ;;
+        --extract|-x) extract_resources; exit 0 ;;
         --version|-v) echo "1.0.0"; exit 0 ;;
         --debug|-d) debug="--debug" ;;
         --check|-rc) check="--check" ;;
@@ -277,6 +319,8 @@ if [ -n "$compile_mode" ]; then
         archs="$archs ${native_arch}:gcc:native"
     elif command -v cc >/dev/null 2>&1; then
         archs="$archs ${native_arch}:cc:native"
+    elif command -v tcc >/dev/null 2>&1; then
+        archs="$archs ${native_arch}:tcc:native"
     fi
 
     # Cross compilers via gcc (only add if different from native)

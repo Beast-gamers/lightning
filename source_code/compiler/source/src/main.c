@@ -94,6 +94,32 @@ static char *resolve_cc(const char *argv0) {
     if (cmd_exists("cc")) return strdup("cc");
     if (cmd_exists("gcc")) return strdup("gcc");
     if (cmd_exists("clang")) return strdup("clang");
+
+    /* Bundled/internal tcc (embedded, no dependency) */
+    {
+        char tmp[4096];
+        const char *a0 = argv0 ? argv0 : "";
+        char *copy = strdup(a0);
+        char *dir = copy ? dirname(copy) : NULL;
+        const char *tcands[] = {
+            "/usr/local/lib/bolt/toolchain/tcc",
+            NULL
+        };
+        if (dir && dir[0]) {
+            snprintf(tmp, sizeof(tmp), "%s/toolchain/tcc", dir);
+            if (file_exec(tmp)) { free(copy); return strdup(tmp); }
+            snprintf(tmp, sizeof(tmp), "%s/../toolchain/tcc", dir);
+            if (file_exec(tmp)) { free(copy); return strdup(tmp); }
+            snprintf(tmp, sizeof(tmp), "%s/tcc", dir);
+            if (file_exec(tmp)) { free(copy); return strdup(tmp); }
+        }
+        free(copy);
+        for (int i=0;tcands[i];i++) {
+            if (file_exec(tcands[i])) return strdup(tcands[i]);
+        }
+    }
+    if (cmd_exists("tcc")) return strdup("tcc");
+
     if (cmd_exists("zig")) return strdup("zig cc");
 
     /* Fallback to bundled/internal zig (no system dependency required) */
