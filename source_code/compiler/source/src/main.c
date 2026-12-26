@@ -90,12 +90,7 @@ static char *resolve_cc(const char *argv0) {
     if (env && env[0]) return strdup(env);
     env = getenv("CC");
 
-    /* Prefer system compilers when available */
-    if (cmd_exists("cc")) return strdup("cc");
-    if (cmd_exists("gcc")) return strdup("gcc");
-    if (cmd_exists("clang")) return strdup("clang");
-
-    /* Bundled/internal tcc (embedded, no dependency) */
+    /* Prefer embedded/bundled tcc for native output (no dependency) */
     {
         char tmp[4096];
         const char *a0 = argv0 ? argv0 : "";
@@ -119,6 +114,11 @@ static char *resolve_cc(const char *argv0) {
         }
     }
     if (cmd_exists("tcc")) return strdup("tcc");
+
+    /* Fallback to system compilers */
+    if (cmd_exists("cc")) return strdup("cc");
+    if (cmd_exists("gcc")) return strdup("gcc");
+    if (cmd_exists("clang")) return strdup("clang");
 
     if (cmd_exists("zig")) return strdup("zig cc");
 
@@ -353,7 +353,9 @@ int main(int argc, char *argv[]) {
         char *run_out = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld", (int)getpid(), (long)time(NULL));
         char *run_err = _ltng_cfmt("/tmp/opencode/ltng_run_%d_%ld.err", (int)getpid(), (long)time(NULL));
         const char *wflag = debug ? "" : " -w";
-        char *cmd = _ltng_cfmt("%s -x c -static%s -o \"%s\" - -lm >\"%s\" 2>&1", cc_cmd, wflag, run_out, run_err);
+        int is_tcc = (strstr(cc_cmd, "tcc") != NULL);
+        const char *staticflag = is_tcc ? "" : " -static";
+        char *cmd = _ltng_cfmt("%s -x c%s%s -o \"%s\" - -lm >\"%s\" 2>&1", cc_cmd, staticflag, wflag, run_out, run_err);
         FILE *cc_pipe = popen(cmd, "w");
         if (!cc_pipe) {
             fprintf(stderr, "Error: Cannot invoke C compiler for --run\n");
@@ -523,9 +525,11 @@ int main(int argc, char *argv[]) {
     return 0;
     }
 
+    int is_tcc = (strstr(cc_cmd, "tcc") != NULL);
+    const char *staticflag = is_tcc ? "" : " -static";
     char *cmd = debug
-        ? _ltng_cfmt("%s -static -o \"%s\" \"%s\" -lm 2>&1", cc_cmd, output_name, tmp_c)
-        : _ltng_cfmt("%s -w -static -o \"%s\" \"%s\" -lm 2>&1", cc_cmd, output_name, tmp_c);
+        ? _ltng_cfmt("%s%s -o \"%s\" \"%s\" -lm 2>&1", cc_cmd, staticflag, output_name, tmp_c)
+        : _ltng_cfmt("%s -w%s -o \"%s\" \"%s\" -lm 2>&1", cc_cmd, staticflag, output_name, tmp_c);
 
     if (debug) log_stage("cc", "invoking C compiler");
     /* Run compiler and capture output */
