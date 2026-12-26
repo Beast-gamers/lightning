@@ -1806,8 +1806,8 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                             exec_list(rt,local,fn->body);
                             rt->trace_depth=prev_depth;
                             rt->cur_func = prev_func;
-                            Val rv = Vnull();
-                            if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                            Val rv = Vstr("");
+                            if(rt->flow==FL_RET){ vfree(&rv); rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
                             coerce_return_type(fn, &rv);
                             env_free(local);
                             for(int i=0;i<argc2;i++) vfree(&argv2[i]);
@@ -2133,8 +2133,8 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                             env_def(local, fn->variadic_name, arr, 0, 0);
                                         }
                                         exec_list(rt,local,fn->body);
-                                        Val rv=Vnull();
-                                        if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                                        Val rv=Vstr("");
+                                        if(rt->flow==FL_RET){ vfree(&rv); rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
                             coerce_return_type(fn, &rv);
                                         env_free(local);
                                         for(int i=0;i<vargc;i++) vfree(&vargs[i]);
@@ -2493,6 +2493,12 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             /* try stripping __ah suffix (array handle lowered name) */
             size_t il=strlen(id);
             if(il>4 && strcmp(id+il-4,"__ah")==0){ char *base=Sdup(id); base[il-4]=0; b=env_find(e,base); free(base); }
+        }
+        if(!b){
+            /* lowered param name: _ltng_vp_<name> (and common variants) */
+            if(strncmp(id,"_ltng_vp_",9)==0 && id[9]) b=env_find(e,id+9);
+            else if(strncmp(id,"_ltng_va_",9)==0 && id[9]) b=env_find(e,id+9);
+            else if(strncmp(id,"_ltng_p_",8)==0 && id[8]) b=env_find(e,id+8);
         }
         if(!b){
             /* unsupported error-object fields -> fallback */
@@ -3051,8 +3057,8 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     for(ASTNode*p=fn->params; p; p=p->next){ const char*pn=(p->name&&p->name[0])?p->name:((p->for_var&&p->for_var[0])?p->for_var:""); if(!env_find_local(local,pn)){ if(p->value&&p->value[0]) env_def(local,pn,eval_expr(rt,e,p->value),0,0); else env_def(local,pn,Vnull(),0,0);} }
     Flow prev=rt->flow; rt->flow=FL_NONE; Val prev_ret=rt->ret; rt->ret=Vnull();
     exec_list(rt,local,fn->body);
-    Val out=Vnull();
-    if(rt->flow==FL_RET){ out=rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
+    Val out=Vstr("");
+    if(rt->flow==FL_RET){ vfree(&out); out=rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
     if(rt->flow==FL_NONE){ rt->flow=prev; rt->ret=prev_ret; }
     if(fn && fn->has_return_type){
         if(fn->return_type==TYPE_INT && out.tag!=V_INT){ long long iv=vtoi(&out); vfree(&out); out=Vint(iv); }
@@ -3251,10 +3257,10 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     exec_list(rt, local, fn->body);
     rt->trace_depth=prev_depth;
     rt->cur_func = prev_func;
-    Val out = Vnull();
-    if(rt->flow==FL_RET){ out = rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
-    else if(rt->flow==FL_NONE){ out = Vnull(); }
-    else { /* EXIT/UNSUP/ERR propagate */ out=Vnull(); }
+    Val out = Vstr("");
+    if(rt->flow==FL_RET){ vfree(&out); out = rt->ret; rt->ret=Vnull(); rt->flow=FL_NONE; }
+    else if(rt->flow==FL_NONE){ /* no explicit return -> empty value, matches native */ }
+    else { /* EXIT/UNSUP/ERR propagate */ vfree(&out); out=Vnull(); }
     /* restore if not exit/unsup/err */
     if(rt->flow==FL_NONE) { rt->flow = prev; rt->ret = prev_ret; }
     coerce_return_type(fn, &out);
@@ -3912,9 +3918,9 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     exec_list(rt,local,fn->body);
     rt->trace_depth=prev_depth;
     rt->cur_func = prev_func;
-    Val r = Vnull();
-    if(rt->flow==FL_RET){ r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
-    else if(rt->flow==FL_NONE){ r=Vnull(); }
+    Val r = Vstr("");
+    if(rt->flow==FL_RET){ vfree(&r); r=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+    else if(rt->flow==FL_NONE){ /* no explicit return */ }
     /* else leave flow (ERR/UNSUP/EXIT) */
     coerce_return_type(fn, &r);
     box_like_native(&r, fn_return_hint(fn));
@@ -4015,10 +4021,10 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
             exec_list(rt,local,fn->body);
             rt->trace_depth=prev_depth;
             rt->cur_func = prev_func;
-            Val rv = Vnull();
-            if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
-            else if(rt->flow==FL_NONE){ rv=Vnull(); }
-            else { env_free(local); for(int i=0;i<argc2;i++) vfree(&argv2[i]); if(out) *out=rv; return -1; }
+            Val rv = Vstr("");
+            if(rt->flow==FL_RET){ vfree(&rv); rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+            else if(rt->flow==FL_NONE){ /* no explicit return */ }
+            else { vfree(&rv); rv=Vnull(); env_free(local); for(int i=0;i<argc2;i++) vfree(&argv2[i]); if(out) *out=rv; return -1; }
             env_free(local);
             for(int i=0;i<argc2;i++) vfree(&argv2[i]);
             if(out_fn) *out_fn=fn;
@@ -4754,8 +4760,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                         exec_list(rt,local,fn->body);
                         rt->trace_depth=prev_depth;
                         rt->cur_func = prev_func;
-                        Val rv = Vnull();
-                        if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                        Val rv = Vstr("");
+                        if(rt->flow==FL_RET){ vfree(&rv); rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
                         env_free(local);
                         for(int i=0;i<argc2;i++) vfree(&argv2[i]);
                         free(src); return rv;
@@ -4826,8 +4832,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     env_def(local, fn->variadic_name, arr, 0, 0);
                                 }
                                 exec_list(rt,local,fn->body);
-                                Val rv=Vnull();
-                                if(rt->flow==FL_RET){ rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
+                                Val rv=Vstr("");
+                                if(rt->flow==FL_RET){ vfree(&rv); rv=vcopy(&rt->ret); rt->flow=FL_NONE; vfree(&rt->ret); rt->ret=Vnull(); }
                             coerce_return_type(fn, &rv);
                                 env_free(local);
                                 for(int i=0;i<vargc;i++) vfree(&vargs[i]);
@@ -6020,7 +6026,8 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                             vfree(&rb->v);
                             rb->v = v;
                         }
-                    } else if(v.tag==V_NULL && rb->v.tag==V_ARR && rb->v.a){
+                    } else if((v.tag==V_NULL || (v.tag==V_STR && (!v.s || !v.s[0]))) && rb->v.tag==V_ARR && rb->v.a){
+                        /* no explicit return / void -> keep receiver */
                         vfree(&v);
                     } else {
                         vfree(&v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"base-assign array result"); break;

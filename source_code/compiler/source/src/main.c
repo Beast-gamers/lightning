@@ -82,7 +82,10 @@ static int cmd_exists(const char *cmd) {
 }
 
 static int file_exec(const char *path) {
-    return path && path[0] && access(path, X_OK) == 0;
+    if (!path || !path[0] || access(path, X_OK) != 0) return 0;
+    struct stat st;
+    if (stat(path, &st) != 0) return 0;
+    return S_ISREG(st.st_mode);
 }
 
 static char *resolve_cc(const char *argv0) {
