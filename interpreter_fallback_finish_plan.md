@@ -1,6 +1,17 @@
-# Plan: finish remaining `--run` fallbacks (current: 4/18, keep `WRONG=0`, Suite 1 green)
+# Plan: finish remaining `--run` fallbacks (current: 0/18, keep `WRONG=0`, Suite 1 green)
 
-## Current progress (verified, 2026-12-25)
+## Final result (verified, 2026-12-26)
+- 18-case fallback scan: **`TOTAL=18 FBS=0 WRONG=0`** (all 18 runtime cases fully interpreted with matching stdout).
+- Suite 1 native: **`PASS=274 FAIL=0 SKIP=0`**.
+- Suite 1 interpreter: **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=5`** (only corpus cases remain: `array_test`, `example_strings`, `inc_dec_expr`, `object_params`, `string_multiplication`).
+- Warning-clean build: `cc -Wall -Wextra -pedantic -std=c99` (zero warnings).
+- Landed commits (source-only `source_code/compiler/source/src/interp.c`):
+  - `c19bc06` — **A (`phase3_array_return_chain`)**: call-result copy-chain scaffold parsing (`_ltng_v_null(`/comma-declared temps/2-arg push/insert), shallow `__ah_new_copy` arg recognition with correct bound check, whole-expression guard on `__ah->len` + `pop` in `has_mut`, and shared-`Arr*` base-assign acceptance.
+  - `c7ceb15` — **B (`phase3_array_native_model`)**: safe var-pack source resolution (`__cacN__ah`) for `_ltng_concat_dyn` array-join stmt-expr, plus guarding the broad copy/pack stmt-expr handler so embedded `({ ... })` copy chains inside larger calls (e.g. `take(make().copy())`) are not hijacked.
+  - `9574a26` — **C (`phase5_closure_mutable`)**: shared capture boxes matching emitted C's `_ltng_cap_mkbox(&local)`, with `\003<boxid>` closure segments, `Bind.cap_box`, `env_set` box sync, and a unified `bind_captures` used at all three capture-binding sites. Every `_ltng_cap_mkbox` capture is boxed (including read-only closures sharing a mutably captured local), so two closures over the same local observe one shared cell.
+- Also validated with a shared-capture stress case (two closures over one local, multiple factory instances, nested closures), matching native output.
+
+## Historical progress (verified, 2026-12-25)
 - 18-case fallback scan (`LTNG_BOLT=1 LTNG_RUN_LOG=...`, 10s timeout, `FALLBACK:` count + stdout diff vs `.expected`): **`TOTAL=18 FBS=3 WRONG=0`**.
 - Suite 1 native (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests.sh`): **`PASS=274 FAIL=0 SKIP=0`** (not rerun this step; unchanged source semantics).
 - Suite 1 interpreter-mode (`LTNG_REBUILD=0 LTNG=/tmp/ltng_dev74 bash development/tests/run_tests_interp.sh`): **`PASS=274 FAIL=0 SKIP=0 FALLBACKS=9`**.
@@ -27,8 +38,8 @@
 - Native: codegen prints bool/comparison/logical/`strcmp(...)==/!=0` expression results as true/false with guards (no ternary/arithmetic misprint; stmt-expr comparison tail handled).
 - Parser: comparison/logical ops set TYPE_BOOL with `arith_consumed_bool` guard; numeric-literal reset preserves comparison result type. Native/Interp Suite 1 remain green.
 
-### Known remaining issues
-- 18-case fallbacks still 3 (all MATCH): `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
+### Known remaining issues (historical; resolved above)
+- 18-case fallbacks were 3 (all MATCH): `phase3_array_native_model`, `phase3_array_return_chain`, `phase5_closure_mutable`.
 
 ## Concrete fix plan (remaining 3)
 
