@@ -73,6 +73,59 @@ static char *get_basename(const char *path) {
     return strdup(path);
 }
 
+static int cmd_exists(const char *cmd) {
+    if (!cmd || !cmd[0]) return 0;
+    char *q = _ltng_cfmt("command -v %s >/dev/null 2>&1", cmd);
+    int rc = system(q);
+    free(q);
+    return rc == 0;
+}
+
+static int file_exec(const char *path) {
+    return path && path[0] && access(path, X_OK) == 0;
+}
+
+static char *resolve_cc(const char *argv0) {
+    const char *env = getenv("LTNG_CC");
+    if (env && env[0]) return strdup(env);
+    env = getenv("CC");
+
+    /* Prefer system compilers when available */
+    if (cmd_exists("cc")) return strdup("cc");
+    if (cmd_exists("gcc")) return strdup("gcc");
+    if (cmd_exists("clang")) return strdup("clang");
+    if (cmd_exists("zig")) return strdup("zig cc");
+
+    /* Fallback to bundled/internal zig (no system dependency required) */
+    {
+        char tmp[4096];
+        const char *a0 = argv0 ? argv0 : "";
+        char *copy = strdup(a0);
+        char *dir = copy ? dirname(copy) : NULL;
+        const char *cands[] = {
+            "/usr/local/lib/bolt/toolchain/zig",
+            "/usr/local/lib/bolt/zig",
+            "/usr/local/zig/zig",
+            NULL
+        };
+        if (dir && dir[0]) {
+            snprintf(tmp, sizeof(tmp), "%s/toolchain/zig", dir);
+            if (file_exec(tmp)) { char *r=_ltng_cfmt("%s cc", tmp); free(copy); return r; }
+            snprintf(tmp, sizeof(tmp), "%s/../toolchain/zig", dir);
+            if (file_exec(tmp)) { char *r=_ltng_cfmt("%s cc", tmp); free(copy); return r; }
+            snprintf(tmp, sizeof(tmp), "%s/zig", dir);
+            if (file_exec(tmp)) { char *r=_ltng_cfmt("%s cc", tmp); free(copy); return r; }
+        }
+        free(copy);
+        for (int i=0;cands[i];i++) {
+            if (file_exec(cands[i])) return _ltng_cfmt("%s cc", cands[i]);
+        }
+    }
+
+    if (env && env[0]) return strdup(env);
+    return strdup("cc");
+}
+
 static void run_cmd_capture(const char *cmd, const char *label) {
     FILE *fp = popen(cmd, "r");
     if (!fp) {
@@ -117,7 +170,7 @@ int main(int argc, char *argv[]) {
     int check_only = 0;
     int emit_c = 0;
     int run_mode = 0;
-    char *cc_cmd = "cc";
+    char *cc_cmd = NULL;
     int file_arg = 0;
     int out_arg = 0;
     int positional = 0;
@@ -149,6 +202,20 @@ int main(int argc, char *argv[]) {
         fprintf(stderr, "  --check     Only check for errors, don't compile.\n");
         fprintf(stderr, "  --run       Run source directly (interpreter mode).\n");
         return 1;
+    }
+
+    {
+        int cc_owned = 0;
+        if (!cc_cmd) { cc_cmd = resolve_cc(argv[0]); cc_owned = 1; }
+        else {
+            /* normalize "zig" -> "zig cc" */
+            size_t l = strlen(cc_cmd);
+            if ((l==3 && strcmp(cc_cmd,"zig")==0) || (l>4 && strcmp(cc_cmd+l-4,"/zig")==0)) {
+                cc_cmd = _ltng_cfmt("%s cc", cc_cmd);
+                cc_owned = 1;
+            }
+        }
+        (void)cc_owned;
     }
 
     char *base = get_basename(argv[file_arg]);

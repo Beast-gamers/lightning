@@ -2,6 +2,11 @@
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Internal bundled toolchain (prefer bundled; no external dependency required)
+for _td in "$SCRIPT_DIR/toolchain" "$SCRIPT_DIR/../toolchain" "/usr/local/lib/bolt/toolchain" "/usr/local/zig"; do
+    [ -d "$_td" ] && PATH="$_td:$PATH"
+done
+export PATH
 # Prefer universal compiler when available, then local/native/internal builds
 if [ -f "$SCRIPT_DIR/dist/ltng_universal" ]; then
     LTNG_BIN="$SCRIPT_DIR/dist/ltng_universal"
@@ -37,10 +42,16 @@ run_ltng() {
 }
 
 install_zig() {
+    # Already available (system or bundled)
     if command -v zig >/dev/null 2>&1; then
+        _bundle_zig "$(command -v zig)"
         return 0
     fi
     if [ -x /usr/local/bin/zig ]; then
+        _bundle_zig "/usr/local/bin/zig"
+        return 0
+    fi
+    if [ -x /usr/local/lib/bolt/toolchain/zig ]; then
         return 0
     fi
     ZIG_ARCH=""
@@ -72,8 +83,26 @@ install_zig() {
     fi
     mv "$extracted" "$ZIG_DIR" >/dev/null 2>&1 || { rm -f "$ZIG_TMP"; rm -rf /tmp/zig-extract-$$; return 0; }
     ln -sf "$ZIG_DIR/zig" /usr/local/bin/zig >/dev/null 2>&1 || true
+    _bundle_zig "$ZIG_DIR/zig"
     rm -f "$ZIG_TMP"
     rm -rf /tmp/zig-extract-$$
+    return 0
+}
+
+_bundle_zig() {
+    # Copy/symlink zig into bolt's internal toolchain so Lightning works without
+    # a system dependency. Best-effort.
+    _zig_src="$1"
+    [ -n "$_zig_src" ] && [ -x "$_zig_src" ] || return 0
+    mkdir -p /usr/local/lib/bolt/toolchain >/dev/null 2>&1 || return 0
+    if [ ! -x /usr/local/lib/bolt/toolchain/zig ]; then
+        ln -sf "$_zig_src" /usr/local/lib/bolt/toolchain/zig >/dev/null 2>&1 || cp "$_zig_src" /usr/local/lib/bolt/toolchain/zig >/dev/null 2>&1 || true
+    fi
+    # If zig has an adjacent lib/ dir (real install), link it too.
+    _zig_dir="$(dirname "$_zig_src")"
+    if [ -d "$_zig_dir/lib" ] && [ ! -e /usr/local/lib/bolt/toolchain/lib ]; then
+        ln -s "$_zig_dir/lib" /usr/local/lib/bolt/toolchain/lib >/dev/null 2>&1 || true
+    fi
     return 0
 }
 
@@ -190,6 +219,17 @@ fi
 if ! echo "$input" | grep -q '\.ltng$'; then
     echo "Error: File must have a .ltng extension"
     exit 1
+fi
+
+# Ensure a C compiler is available for modes that compile C (bundled zig bootstrap)
+if [ -z "$check" ] || [ -n "$compile_mode" ] || [ -z "$emit_c" ]; then
+    if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1 && ! command -v zig >/dev/null 2>&1; then
+        install_zig >/dev/null 2>&1 || true
+        for _td in "/usr/local/lib/bolt/toolchain" "/usr/local/zig"; do
+            [ -d "$_td" ] && PATH="$_td:$PATH"
+        done
+        export PATH
+    fi
 fi
 
 if [ -n "$emit_c" ]; then
