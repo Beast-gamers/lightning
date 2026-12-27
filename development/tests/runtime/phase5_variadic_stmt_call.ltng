@@ -1,0 +1,11 @@
+function show(...nums) {
+    let total = 0
+    for (i from 1 to nums.length) {
+        set total = total + int(nums[i])
+    }
+    write(nums.length)
+    write(total)
+}
+
+show(10, 20, 30)
+show()

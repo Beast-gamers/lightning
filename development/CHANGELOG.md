@@ -1,3 +1,18 @@
+## 2026-12-27 (Phase 5 variadic fix + read/write flush)
+
+### Fixed
+- Fixed variadic call handling: codegen `emit_call_expr` now builds rest args as `char**` C strings (not `LtngValue*` array), and interp `call_func_node` now appends `call->rest_args` so statement-form variadic calls receive rest arguments.
+- Fixed prompt-before-read buffering: `read` now flushes stdout before blocking (codegen/interp), and interp `write` flushes stdout after output.
+
+### Added
+- `development/tests/runtime/phase5_variadic_stmt_call.ltng` (+ `.expected`) regression.
+
+### Verified
+- Suite 1 native: PASS=277 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=277 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Phase 1 type/conversion fixes)
 
 ### Fixed

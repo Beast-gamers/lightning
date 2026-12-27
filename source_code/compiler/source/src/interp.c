@@ -3229,8 +3229,9 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
         for(ASTNode*f=rt->prog->functions; f; f=f->next){ if(f->name && strstr(f->name, name)) { fn=f; break; } }
     }
     if(!fn){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported call: %s", name); return Vnull(); }
-    /* eval args */
+    /* eval args (fixed + variadic rest) */
     Val args[64]; int argc=0; ASTNode *a=call->args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
+    a=call->rest_args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
     Env *local = env_new(global_parent);
     /* bind params */
     int pi=0;
@@ -5697,6 +5698,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             char *s = vtos(&v);
             if(n->write_no_nl){ fputs(s, stdout); if(n->write_space) fputc(' ', stdout); }
             else { fputs(s, stdout); fputc('\n', stdout); }
+            fflush(stdout);
             free(s); vfree(&v);
             break;
         }
@@ -5705,6 +5707,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             fprintf(stderr, "Warning: %s\n", s?s:""); free(s); vfree(&v); break;
         }
         case NODE_READ: {
+            fflush(stdout);
             char buf[4096];
             if(fgets(buf, sizeof(buf), stdin)){
                 size_t l=strlen(buf); while(l>0 && (buf[l-1]=='\n'||buf[l-1]=='\r')) buf[--l]=0;

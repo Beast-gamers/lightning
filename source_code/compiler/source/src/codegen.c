@@ -1358,7 +1358,7 @@ static void codegen_write(FILE *out, ASTNode *node, SymbolTable *table, int inde
 
 static void codegen_read(FILE *out, ASTNode *node, int indent) {
     pad(out, indent);
-    fprintf(out, "{ char *_rb=NULL; size_t _rc=0; ssize_t _rn=getline(&_rb,&_rc,stdin); if(_rn>=0){ while(_rn>0 && (_rb[_rn-1]=='\\n' || _rb[_rn-1]=='\\r')) _rb[--_rn]='\\0'; ");
+    fprintf(out, "{ fflush(stdout); char *_rb=NULL; size_t _rc=0; ssize_t _rn=getline(&_rb,&_rc,stdin); if(_rn>=0){ while(_rn>0 && (_rb[_rn-1]=='\\n' || _rb[_rn-1]=='\\r')) _rb[--_rn]='\\0'; ");
     if (node->var_type == TYPE_INT || (node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) || node->var_type == TYPE_NUM) {
         fprintf(out, "if(!_ltng_is_num_str(_rb)){ fprintf(stderr,\"Error: expected integer input for '%s'\\\\n\",_rb); free(_rb); exit(1);} _ltng_ds_setfmt(&%s,\"%%lld\",(long long)atoll(_rb)); ",
             node->name, node->name);
@@ -1706,12 +1706,12 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
     if (fn && fn->is_variadic) {
         int restn = 0;
         for (ASTNode *a = call->rest_args; a; a = a->next) restn++;
-        fprintf(out, "({ int __rn = 0; int __rc = 0; LtngValue *__rv = _ltng_arr_new(%d);",
+        fprintf(out, "({ int __rn = 0; int __rc = %d; char **__rv = (char**)malloc(sizeof(char*) * (size_t)(__rc > 0 ? __rc : 1));",
             restn > 0 ? restn : 1);
         for (ASTNode *a = call->rest_args; a; a = a->next) {
-            fputs(" { char *__av = _ltng_arena_dsfmt(\"%s\", _ltng_v_cstr(", out);
+            fputs(" { char *__av = _ltng_ds_fmt(\"%s\", _ltng_v_cstr(", out);
             emit_arg_expr(out, a, 0);
-            fputs(")); _ltng_arr_push(&__rv, &__rn, &__rc, __av); }", out);
+            fputs(")); if(__rn>=__rc){ __rc=__rc*2; __rv=(char**)realloc(__rv,sizeof(char*)*(size_t)__rc); } __rv[__rn++] = __av; }", out);
         }
         int _ret_arr = _cg_call_returns_array(call->name);
         if (_ret_arr)
@@ -1720,9 +1720,9 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
             fprintf(out, " char *__rr = (char*)_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
         emit_arg_list(out, call->args, call->name, 1);
         if (_ret_arr)
-            fputs(", __rn, (const char**)__rv))); _ltng_arr_free(__rv, __rn); __rr; })", out);
+            fputs(", __rn, (const char**)__rv))); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })", out);
         else
-            fputs(", __rn, (const char**)__rv)); _ltng_arr_free(__rv, __rn); __rr; })", out);
+            fputs(", __rn, (const char**)__rv)); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })", out);
         return;
     }
     int _ret_arr = _cg_call_returns_array(call->name);
