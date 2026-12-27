@@ -578,28 +578,6 @@ WRAPPER_TAIL
     exit 0
 fi
 
-# Normal run mode - compile to temp and run (no compiled output left behind)
-tmpbin="/tmp/ltng_run_$$"
-
-run_ltng $debug $check "$input" "$tmpbin"
-ret=$?
-
-if [ -n "$check" ]; then
-    rm -f "$tmpbin"
-    if [ -n "$debug" ]; then echo "Removed temp binary: $tmpbin"; fi
-    exit $ret
-fi
-
-if [ $ret -ne 0 ]; then
-    rm -f "$tmpbin"
-    if [ -n "$debug" ]; then echo "Removed temp binary: $tmpbin"; fi
-    exit $ret
-fi
-
-"$tmpbin" "$@"
-ret=$?
-
-rm -f "$tmpbin"
-if [ -n "$debug" ]; then echo "Removed temp binary: $tmpbin"; fi
-
-exit $ret
+# Default mode: interpret (same as --run)
+run_ltng $debug --run "$input"
+exit $?
