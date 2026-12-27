@@ -1,0 +1,17 @@
+let o = {"a": 1, "b": "hi", "c": true, "d": null}
+set o.a = 5
+set o.b = "bye"
+set o.c = false
+set o.d = 99
+write(o.a)
+write(o.b)
+write(o.c)
+write(o.d)
+
+let nested = {"addr": {"city": "NY", "zip": 10001}, "name": "Ada"}
+set nested.addr.city = "London"
+set nested.addr.zip = 20002
+set nested.name = "Bob"
+write(nested.addr.city)
+write(nested.addr.zip)
+write(nested.name)

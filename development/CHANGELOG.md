@@ -1,3 +1,16 @@
+## 2026-12-28 (Object field set: `set x.a = 5`)
+
+### Added
+- Object field assignment via `=` form: `set x.a = 5` (including nested paths like `set o.addr.city = "X"`). `set x.a to 5` remains unsupported by design.
+- `development/tests/runtime/phase6_object_field_set.ltng` (+ `.expected`).
+- `development/OBJECT_SYSTEM_AUDIT_PLAN.md` (object-system audit findings and phased fix plan).
+
+### Verified
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Nested JSON object literals)
 
 ### Added

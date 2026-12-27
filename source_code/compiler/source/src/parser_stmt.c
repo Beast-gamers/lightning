@@ -4494,19 +4494,50 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         node->is_expr = 1;
         emit(node);
         return;
-    /* set obj.field[i] = val — array element assignment on object array field */
+    /* set obj.field[.subfield...] = val (object field assignment) */
     } else if (op_tok.type == TOKEN_DOT) {
         Token fname = lexer_next(lexer);
         if (token_is_name(fname)) {
             char *rm = mangle_name_alloc(name.value);
             if (symbol_table_has(table, rm)) {
                 const char *ocname = symbol_table_get_cname(table, rm);
-                ObjSchema *osc = obj_lookup(ocname ? ocname : rm);
+                const char *base_cname = ocname ? ocname : rm;
+                ObjSchema *osc = obj_lookup(base_cname);
                 if (!osc) osc = obj_lookup(rm);
+                /* resolve dotted path (supports nested objects) */
+                char *cur_base = ltng_strdup(base_cname);
+                ObjSchema *cur_sc = osc;
+                Token cur_fname = fname;
+                char *fv = NULL;
                 int _ft = -1;
-                if (osc) { for(int oi=0;oi<osc->count;oi++){ if(strcmp(osc->fields[oi].name,fname.value)==0){ _ft=osc->fields[oi].type; break; } } }
-                if (_ft == TYPE_ARRAY) {
-                    char *fv = obj_resolve_field_alloc(ocname ? ocname : rm, fname.value);
+                int path_ok = 1;
+                while (1) {
+                    _ft = -1;
+                    if (cur_sc) {
+                        for (int oi = 0; oi < cur_sc->count; oi++) {
+                            if (strcmp(cur_sc->fields[oi].name, cur_fname.value) == 0) { _ft = cur_sc->fields[oi].type; break; }
+                        }
+                    }
+                    free(fv);
+                    fv = obj_resolve_field_alloc(cur_base, cur_fname.value);
+                    /* drill into nested object when more .field segments follow */
+                    if (_ft == TYPE_OBJECT && lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                        Token _nf = lexer->tokens[lexer->current + 1];
+                        Token _nf2 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf;
+                        if ((token_is_name(_nf)) && _nf2.type != TOKEN_LPAREN) {
+                            /* consume .name and continue */
+                            lexer_next(lexer); /* . */
+                            cur_fname = lexer_next(lexer);
+                            ObjSchema *next_sc = obj_lookup(fv);
+                            free(cur_base);
+                            cur_base = ltng_strdup(fv);
+                            cur_sc = next_sc;
+                            continue;
+                        }
+                    }
+                    break;
+                }
+                if (path_ok && _ft == TYPE_ARRAY) {
                     if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                         /* set x.a[i] = val */
                         int ic = 0, icap = 4;
@@ -4523,7 +4554,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         if (eq.type != TOKEN_EQUALS && eq.type != TOKEN_TO) {
                             error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in set");
                             for(int i=0;i<ic;i++) free(iexprs[i]);
-                            free(iexprs); free(fv); free(rm); return;
+                            free(iexprs); free(fv); free(cur_base); free(rm); return;
                         }
                         char *rhs = (char*)malloc(256); int rhs_cap256 = 256; if(rhs)rhs[0]=0;
                         VarType rtype = collect_expression(lexer,table,&rhs,&rhs_cap256,0,0,NULL,NULL,NULL,NULL);
@@ -4537,27 +4568,49 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         #undef OFAS
                         ASTNode *sn = create_node(NODE_CALL, "", ce); sn->is_expr=1; emit(sn);
                         for(int i=0;i<ic;i++) free(iexprs[i]);
-                        free(iexprs); free(rhs); free(fv); free(rm);
+                        free(iexprs); free(rhs); free(fv); free(cur_base); free(rm);
                         return;
                     } else if (lexer_peek(lexer).type == TOKEN_EQUALS || lexer_peek(lexer).type == TOKEN_TO) {
                         /* set x.a = <array expr> */
                         lexer_next(lexer); /* = / to */
                         char *rhs = (char*)malloc(256); int rhs_cap256 = 256; if(rhs)rhs[0]=0;
                         VarType rtype = collect_expression(lexer,table,&rhs,&rhs_cap256,0,0,NULL,NULL,NULL,NULL);
-                        if (rtype == TYPE_ARRAY) {
-                            /* rhs is ah handle string */
-                            ASTNode *sn = create_node(NODE_SET, fv, rhs);
-                            sn->var_type = TYPE_STRING; sn->is_expr = 1; emit(sn);
-                        } else {
-                            /* try to accept as string expr that may be ah handle */
-                            ASTNode *sn = create_node(NODE_SET, fv, rhs);
-                            sn->var_type = TYPE_STRING; sn->is_expr = 1; emit(sn);
-                        }
-                        free(fv); free(rm);
+                        (void)rtype;
+                        ASTNode *sn = create_node(NODE_SET, fv, rhs);
+                        sn->var_type = TYPE_STRING; sn->is_expr = 1; emit(sn);
+                        free(fv); free(cur_base); free(rm);
                         return;
                     }
-                    free(fv);
+                } else if (path_ok && _ft != -1) {
+                    /* scalar/nested field assignment: only '=' form is supported */
+                    if (lexer_peek(lexer).type == TOKEN_EQUALS) {
+                        lexer_next(lexer); /* = */
+                        char *rhs = (char*)malloc(256); int rhs_cap256 = 256; if(rhs)rhs[0]=0;
+                        VarType rtype = collect_expression(lexer,table,&rhs,&rhs_cap256,0,0,NULL,NULL,NULL,NULL);
+                        ASTNode *sn = create_node(NODE_SET, fv, rhs);
+                        sn->is_expr = 1;
+                        /* Object fields are char* ds slots; format by RHS type. */
+                        if (rtype == TYPE_INT) sn->var_type = TYPE_INT;
+                        else if (rtype == TYPE_FLOAT) sn->var_type = TYPE_FLOAT;
+                        else if (rtype == TYPE_NUM) sn->var_type = TYPE_NUM;
+                        else if (rtype == TYPE_BOOL) sn->var_type = TYPE_BOOL;
+                        else if (rtype == TYPE_STRING || rtype == TYPE_CHAR || rtype == TYPE_NULL) sn->var_type = TYPE_STRING;
+                        else if (_ft == TYPE_INT || _ft == TYPE_FLOAT || _ft == TYPE_NUM || _ft == TYPE_BOOL) sn->var_type = _ft;
+                        else sn->var_type = TYPE_STRING;
+                        emit(sn);
+                        free(fv); free(cur_base); free(rm);
+                        return;
+                    }
+                    if (lexer_peek(lexer).type == TOKEN_TO) {
+                        error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col,
+                            "Use '=' for object field assignment (e.g. set x.a = 5)");
+                        skip_to_newline(lexer);
+                        free(fv); free(cur_base); free(rm);
+                        return;
+                    }
                 }
+                free(fv);
+                free(cur_base);
             }
             free(rm);
         }
