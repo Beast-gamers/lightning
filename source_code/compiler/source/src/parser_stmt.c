@@ -215,7 +215,11 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
             vtype = TYPE_BOOL;
         } else if (arg.type == TOKEN_IDENT && is_ltng_reserved(arg.value)) {
             result->type = TOKEN_STRING;
-            { free(result->value); result->value = ltng_strdup("reserved"); }
+            if (strcmp(arg.value, "null") == 0) {
+                free(result->value); result->value = ltng_strdup("null");
+            } else {
+                free(result->value); result->value = ltng_strdup("reserved");
+            }
             result->line = typeof_tok.line;
             result->col = typeof_tok.col;
             return 1;

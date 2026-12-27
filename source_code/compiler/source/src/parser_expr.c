@@ -2440,6 +2440,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (fndef) {
                             CE_SNPRINTF_ADD( "\"%s\"", fndef->name);
                             if (!type_locked) result_type = TYPE_STRING;
+                        } else if (strcmp(tok.value, "null") == 0) {
+                            CE_SNPRINTF_ADD("\"null\"");
+                            if (!type_locked) result_type = TYPE_NULL;
                         } else {
                             char *errmsg = _ltng_cfmt("Variable '%s' not declared", tok.value);
                             error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");
@@ -4472,10 +4475,15 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             case TOKEN_FROM: case TOKEN_TO: case TOKEN_STEP: {
                 char *mangled = mangle_name_alloc(tok.value);
                 if (!symbol_table_has(table, mangled)) {
-                    char *errmsg = _ltng_cfmt("Variable '%s' not declared", tok.value);
-                    error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");
-                    free(errmsg);
-                    CE_SNPRINTF_ADD( "0");
+                    if (strcmp(tok.value, "null") == 0) {
+                        CE_SNPRINTF_ADD("\"null\"");
+                        if (!type_locked) result_type = TYPE_NULL;
+                    } else {
+                        char *errmsg = _ltng_cfmt("Variable '%s' not declared", tok.value);
+                        error_state_add(parser_errors, tok.line, tok.col, errmsg ? errmsg : "");
+                        free(errmsg);
+                        CE_SNPRINTF_ADD( "0");
+                    }
                 } else {
                     VarType vtype = symbol_table_get(table, mangled);
                     CE_GROW(4096);

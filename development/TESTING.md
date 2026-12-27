@@ -2,113 +2,96 @@
 
 ## Overview
 
-Testing infrastructure for the Lightning compiler/runtime. The goal is reproducible validation across compiler stages and native executable behavior.
+Reproducible testing infrastructure for the Lightning compiler/interpreter/runtime.
 
-- Compiler source: `source_code/compiler/source/src/*`
-- Build: `cd source_code/compiler && make` (produces compiler binaries under `source_code/builds/bin/`)
-- Test runner: `bash development/tests/run_tests.sh` (run from repo root)
+- Compiler/interpreter source: `source_code/compiler/source/src/*`
+- Compiler build (native): `cd source_code/compiler && make clean && make -j4` (produces `source_code/builds/bin/ltng`)
+- Full multi-arch build/sync: `bash source_code/builds/build.sh`
+- Main test runners (run from repo root): `development/tests/` and `development/tests2/`
 
-The test runner:
-1. Builds the compiler from source (`source_code/compiler`).
-2. Copies the built compiler binary to `/tmp/opencode/ltng` and makes it executable (workaround for environments where workspace binaries may not be directly executable).
-3. Runs regression, negative, and categorized tests (including `development/tests/*` and the existing corpus/regression cases), compiling to `/tmp/opencode/ltng_tests/*` and executing produced native binaries.
-4. Reports `PASS/FAIL/SKIP` counts and exits non-zero on failure.
+## Runners (reproducible)
 
-Latest full suite result (current state): **PASS=161 FAIL=0 SKIP=0**.
+Run from `/main/language` (repo root). Runners create temp artifacts under `/tmp/opencode/*` and print a time summary.
+
+### Suite 1 (main suite)
+- Native compile+execute: `bash development/tests/run_tests.sh`
+- Interpreter (`--run`, no .c/temp exe): `bash development/tests/run_tests_interp.sh`
+
+### Suite 2
+- Native compile+execute: `bash development/tests2/run_tests.sh`
+- Interpreter (`--run`, no .c/temp exe): `bash development/tests2/run_tests_interp.sh`
+
+### All suites
+- `bash development/tests/run_all_suites.sh`
+
+### Useful env vars
+- `LTNG=/path/to/ltng` — use a specific compiler binary
+- `LTNG_REBUILD=0` — skip rebuild/copy in runners (use existing `LTNG`)
+- `LTNG_CC=...` — override C compiler used by `ltng` native compilation
+- `LTNG_BOLT=1` — required for direct `ltng` invocation (bolt/runner sets this)
+
+## What the runners do
+
+`run_tests.sh` / `run_tests_interp.sh`:
+1. Build/copy compiler (unless `LTNG_REBUILD=0`).
+2. Run positive cases by compiling+executing native binaries (or `ltng --run` for interp runner).
+3. Compare stdout to `.expected` when present.
+4. Enforce `.exitcode` and `.stderr` expectations when present.
+5. Run negative/check cases (`--check` expected pass/fail as appropriate).
+6. Report `PASS/FAIL/SKIP` (+ `FALLBACKS` for interp runner) and exit non-zero on failure.
+
+Interp runner also fails on interpreter fallbacks (`FALLBACK:` in log) to prevent silent C-compiler fallback.
 
 ## Test categories
 
-Directories under `development/tests/`:
+Under `development/tests/`:
+- `lexer/` — lexer/tokenization cases.
+- `parser/` — parse/syntax acceptance/rejection.
+- `semantic/` — semantic/front-end validation (`--check`).
+- `runtime/` — runtime behavior (native and/or interp), with `.expected`.
+- `codegen/` — codegen/emit checks.
+- `e2e/` — end-to-end source-to-executable scenarios.
+- `native/` — native executable behavior/CLI/exit behavior.
+- `regression/` — permanent regressions.
+- `adversarial/` — malformed/boundary/interaction stress cases.
 
-- `development/tests/lexer/`: lexer/tokenization-focused cases.
-- `development/tests/parser/`: parser/AST/syntax acceptance and rejection cases.
-- `development/tests/semantic/`: semantic/front-end validation checks (declarations, scopes, type/const rules, invalid conversions, return/type errors, etc.), primarily via `--check`.
-- `development/tests/runtime/`: runtime behavior of compiled native programs (including Phase 1+ feature/regression tests and `.expected` comparisons).
-- `development/tests/codegen/`: code-generation checks (e.g. `--emit-c`).
-- `development/tests/e2e/`: end-to-end source-to-executable scenarios.
-- `development/tests/native/`: native executable execution/argument/exit-code behavior.
-- `development/tests/regression/`: permanent regression cases for fixed bugs and preserved behavior.
-- `development/tests/adversarial/`: fuzz-like, boundary, malformed, and interaction stress cases.
-
-The runner also executes existing corpus/regression cases (e.g. `development/code/*.ltng`) and negative checks as part of the full suite. Category-specific suites continue to expand as features are implemented/fixed.
-
-## How to run
-
-### Full suite (baseline + categorized tests as added)
-
-```bash
-bash tests/run_tests.sh
-```
-
-### Individual program checks
-
-```bash
-# syntax/semantic check only
-/tmp/opencode/ltng --check path/to/file.ltng
-
-# compile and emit C
-/tmp/opencode/ltng --emit-c path/to/file.ltng /tmp/out.c
-
-# compile to native executable
-/tmp/opencode/ltng path/to/file.ltng /tmp/out_bin
-
-# run native executable
-/tmp/out_bin [args...]
-
-# compile-and-run via bolt (forwards args)
-/path/to/bolt path/to/file.ltng [args...]
-```
-
-### Using an existing built compiler in-place
-
-```bash
-cd compiler && make
-# then copy if needed:
-cp source_code/compiler/ltng /tmp/opencode/ltng && chmod +x /tmp/opencode/ltng
-```
-
-## Baseline regression corpus
-
-- Primary corpus: `code/*.ltng` (feature demos, tests, edge cases).
-- Expected-output tests: paired `code/*.expected` files compared against program stdout.
-- Negative/error tests: files expected to fail `--check`/compilation (e.g. `test_err_*`, most `*errors*`, `tc_*errors*`, selected lock/type error cases). `test_errors2.ltng` is comment-only and treated as a valid program.
-- Examples: `examples/*.ltng` can be used for smoke/e2e validation.
+`development/tests2/` contains additional expanded cases (same conventions).
 
 ## Adding tests
 
 - Prefer small, focused tests named by feature/behavior.
-- For positive runtime tests, include an `.expected` file (same basename) when deterministic stdout comparison is desired.
-- For tests that must exit non-zero, add a `.exitcode` file containing the expected integer exit status.
-- For tests with deterministic stderr (for example uncaught exceptions and stack traces), add a `.stderr` file; the harness normalizes absolute source paths to basenames before comparing.
-- For negative tests, ensure they fail with a non-zero compiler exit code; add comments describing the intended error.
-- Add a regression test for every bug fixed (see bug-fixing protocol).
-- When adding generated/native-executable tests, always compile and execute the produced binary (not just check/emit).
+- For deterministic stdout, add `<name>.expected`.
+- For expected exit code, add `<name>.exitcode`.
+- For deterministic stderr, add `<name>.stderr` (runner normalizes paths/basenames as needed).
+- For negative tests, ensure non-zero compiler exit and document intent in comments.
+- For every bug fix, add a regression test (see bug-fixing protocol).
+- Native validation requires executing the produced binary (not just compile/check/emit).
 
-## Native executable validation
+## Native executable / CLI validation
 
-- A test is considered to validate native execution only when the compiler produces an executable and that executable is run with the intended inputs/arguments/environment.
-- Verify exit codes where relevant (success and failure paths).
-- Clean up temporary binaries in `/tmp/opencode`/test temp locations when appropriate.
+A native test is only valid when the produced executable is run. Verify exit codes and stderr when relevant.
 
-## Memory and safety checks (when available)
+## Memory/safety checks (when available)
 
-Use available tooling on representative programs and generated executables, for example:
+Tools vary by environment; record results when run.
+- UBSan script: `bash development/tests/run_ubsan.sh`
+- Sanitizer/memory scripts (when supported): `development/tests/run_asan.sh`, `development/tests/memory_validation.sh`, `development/tests/gc_stress_harness.sh`, `development/tests/gc_invariant_check.sh`
+- Valgrind/proofs when installed: `development/proofs/*`
 
-- C compiler sanitizers on emitted C / rebuilt artifacts where feasible (ASan/UBSan).
-- Valgrind or similar leak/error detectors on native executables when installed.
-- Fuzz/adversarial runs for lexer/parser robustness.
+Note: ASan may be unavailable in some container/proot environments; UBSan is a lighter fallback.
 
-Convenience script (UBSAN-instrumented compiler + full native test suite):
+## Baseline (latest verified this session)
 
-```bash
-bash development/tests/run_ubsan.sh
-```
+- Suite 1 native: `PASS=274 FAIL=0 SKIP=0`
+- Suite 1 interp: `PASS=274 FAIL=0 SKIP=0 FALLBACKS=0`
+- Suite 2 native: `PASS=360 FAIL=0 SKIP=0`
+- Suite 2 interp: `PASS=360 FAIL=0 SKIP=0 FALLBACKS=0`
 
-Note: ASAN can be unusable in some proot/container environments due shadow-memory virtual-address limits; UBSAN is a lighter fallback. Record tool availability and results in `PHASE_STATUS.md` for each phase.
+(Counts change as suites evolve; rerun runners for current totals.)
 
 ## Reproducibility notes
 
-- Run tests from repository root unless noted.
-- Keep temporary artifacts under `/tmp/opencode` (approved temp area) or test-managed temp paths.
-- Do not depend on network access or external services for core compiler/runtime tests.
-- Preserve existing tests and expected outputs; update them only when a documented, intentional behavior change is verified.
+- Run from repo root.
+- Keep temp artifacts under `/tmp/opencode/*`.
+- Do not depend on network/external services for core tests.
+- Preserve existing tests/expected outputs; update only for intentional, verified behavior changes.

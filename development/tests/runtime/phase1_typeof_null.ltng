@@ -1,0 +1,3 @@
+write(typeof(null))
+let n = null
+write(typeof(n))

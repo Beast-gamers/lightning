@@ -2,18 +2,15 @@
 
 ## Current state (latest verification)
 
-- Full native test suite (latest): **PASS=239 FAIL=0 SKIP=0** (`bash development/tests/run_tests.sh`, compile+execute native binaries; includes existing corpus/regression, category/smoke, Phase 1/2/3/4/5 tests, and negative checks). Step 5 coverage: `development/tests/runtime/phase1_step5_inference.*`, `development/tests/runtime/phase1_step5_string_subexpr.*`, `development/tests/parser/phase1_step5_typeof_conv_neg.ltng`, `development/tests/parser/phase1_step5_typeof_interp_conv_neg.ltng`.
-- Compiler/build interface: `bolt` is the user-facing interface; direct compiler invocation requires `LTNG_BOLT` (`Error: lightning compiler must be invoked through bolt`). `bolt --version` returns `1.0.0`; `bolt --emit-c` supported.
-- Phase 1 Step 2 (type conversions/aliases) stabilization fixes landed and pushed (`f4f9c44`).
-- Phase 1 Step 3 (division/modulo and overflow semantics) completed (incremental, pushed in slices): compile-time literal div/mod-by-zero rejection retained; runtime div/mod-by-zero throws `DivisionError: Division by zero` / `DivisionError: Modulo by zero` with traceback in covered contexts (including `let`/`set`, `write`, conditions, returns, call arguments, and for-loop step division for simple/common divisor forms) via runtime helpers/macros, parser-side divisor checks, and codegen guards/rewrites; integer variable/read parsing paths updated to 64-bit (`atoll`/`long long`) in covered numeric contexts; overflow behavior defined/documented and characterized by tests (C/`long long` emitted integer arithmetic and `double` float arithmetic, no explicit overflow trapping). See `development/PHASE1_PLAN.md`.
-- Phase 1 Step 4 (distinct `int`/`float` semantics across paths) **completed** (verified): preserved typed arithmetic for locked/static numeric operands while keeping runtime dynamic `+`/concat for untyped/dynamic values; improved simple-return typing/inference for locked locals and coerced annotated `-> int`/`-> float` returns; `typeof` supports general expression arguments; fixed object property-access type inference/result typing. Additional Step 4 work: typed array element access for known homogeneous `int`/`float`/`bool` array elements in general expressions (arithmetic, comparisons, conditions, typeof, assignments/set contexts, nested access), comparison normalization for numeric expressions vs quoted numeric string literals, bare `write(arr[i])`/`write(arr[i][j]...)` special-case to preserve raw/OOB string output compatibility (multidim, bounded/dynamic emission), and for-each loop variable typing/locking based on inferred array element type to support typed iteration/accumulation in loop bodies. Added `development/tests/runtime/phase1_step4_array_elem.*`.
-- **Phase 1 Step 5 (type inference and numeric promotion) complete (verified):** bool variable/element/expression typing preserved in covered inference paths; comparison/logical results remain `int`/`1`/`0` but now participate in numeric promotion in mixed expressions (e.g. `(1 < 2) + 0.5` infers/evaluates as `float`); chained immediate/indirect call results are treated as dynamic string results in covered expression/sole-call/assignment paths; string conditions (`if`/`while`/`do-while`, including dynamic/untyped simple variable conditions) use string-truthiness semantics consistent with `tobool` (`""`, `"0"`, `"f"`, `"false"` are false); `typeof`/interpolation resolves simple object field access, rejects obvious invalid literal `toint`/`tofloat`/alias conversions in covered fast paths, and correctly handles complex `typeof` expressions in direct and interpolation contexts (including conversion calls in larger arithmetic expressions and general interpolation expression inference with float-literal/dot disambiguation); prefix/postfix `++`/`--` use numeric semantics for `bool`/string/dynamic operands in covered contexts; conversion results (e.g. `toint`/`tobool`) participate correctly in mixed `int`/`float` promotion regardless of operand order (e.g. `1.5 + toint(3)`); scalar compound assignment RHS is parenthesized during expansion to preserve precedence with complex RHS expressions (e.g. ternary); array `.length` in expressions is emitted/typed numerically so equality/inequality comparisons (e.g. `a.length == n`) work correctly. **Ternary/conditional expressions (`cond ? a : b`) implemented** in covered contexts with branch/result type inference and numeric promotion. **String-concat subexpression fixes (final increment):** numeric `+`, `-`, `*`, `/`, `%` in parenthesized subexpressions within string-concat contexts now infer/emit correctly (including mixed int/float, nested expressions, comparisons/logical results, conversions, ternary branches), with type-aware add-vs-concat decisions and dynamic runtime dispatch where appropriate; numeric variables emit in numeric form for comparisons/arithmetic in string-concat subexpressions; ternary expressions in string-concat contexts produce correctly stringified results; logical `&&`/`||` emission avoids bitwise `&`/`|` miscompilation in comparison-chained conditions (e.g. `while (i < 3 && s < 100)`). Step 5 runtime tests: `development/tests/runtime/phase1_step5_inference.*`, `development/tests/runtime/phase1_step5_string_subexpr.*`; parser negatives retained. Full suite: **PASS=239 FAIL=0 SKIP=0**.
-- **Phase 1 Steps 6–8 (completed, verified):** Step 6 tightened conservative type compatibility/operation checks (provably incompatible locked/dtype-fixed assignments including array/bool targets; string/char operands in `/` and `%`; unary numeric operators on string/char literals; provably non-numeric array indices including string/char/bool/null literals and locked non-numeric simple variables in expression/write/set index contexts). Step 7 tightened return validation (void-function value returns rejected; missing return on some control paths rejected for annotated non-void functions; annotated return type mismatches rejected for provable literal/locked-variable cases; `NODE_TRY` always-exits handling made sound for return-path validation; locked-variable returns validated against annotated function return types). Step 8 validation: added semantic negative coverage and kept full regression/native suite green at **PASS=239 FAIL=0 SKIP=0**. Memory tooling (valgrind/sanitizers) not available in this environment (recorded); multi-arch/universal dist binaries not rebuilt in this environment (native `source_code/builds/bin/ltng` updated).
-- **Declaration locking semantics (verified):** value-initialized `let` declarations are now dtype-unlocked by default (dtype-mutable via `set`) across declaration forms; dtype-only declarations remain locked by default. Parameter symbols are now tracked (`is_param`) so typed inference/returns for known-typed unlocked locals are preserved without regressing dynamic/untyped parameter behavior. Array assignment typing/complexity audit (code + runtime helpers): element set is O(1) with bounds-checked in-place replacement; copy/slice/literal reassignment are O(n) in elements with per-element free/dup; insert/remove are O(n) due to shifting; push is amortized O(1); sort is O(n log n) (qsort); array element-type tracking is updated on element assignments and propagated on copies/slices/literal reassignments where applicable.
-- **Step 4 final increment (verified):** default-typed parameters now drive body/expression typing without locking params or breaking `set`; call-result typing and pass-through call-site specialization cover direct/method/sole-call/argument paths, nested/chained calls, and first-class/indirect calls; `typeof` uses specialized call results and handles array elements in string interpolation. Array element assignment preserves homogeneous dtype (coercing RHS values), bool element push/insert/set emits valid string storage, compound element assignment is supported for numeric/string elements, negative indices use live length, OOB/string compatibility is covered across typed/string/condition contexts, deep (>3 indices) non-bare access is stack-safe, and invalid `typeof` array arity is rejected. Full suite after Step 5 completion: **PASS=239 FAIL=0 SKIP=0**.
-- Runtime/generated-code string truncation fixed by moving emitted value/storage handling to dynamic strings/helpers (dynamic locals/params/returns, dynamic concat/repeat, dynamic formatting/return slots, and dynamic `read` input buffers), eliminating the reported 534-char truncation case in validated paths. Indirect-call dispatch now copies/mutates a local target buffer to avoid closure/function-value corruption on repeated calls.
-- Compiler-internal limits made partially dynamic: `ErrorState` (errors/messages/source lines) and `Scope` variable storage now grow dynamically. Many compiler-internal fixed limits/buffers remain (e.g. token/identifier/AST/expression/output fixed-capacity fields and stack buffers in lexer/parser/codegen/IR paths) and require further refactoring for fully dynamic behavior.
-- Multi-arch/universal compiler binaries and dist artifacts resynced for the latest source changes (`source_code/builds/bin/*`, `source_code/builds/linux/compiler/dist/ltng_universal`).
+- Test suites (latest verified this session):
+  - Suite 1 native: **PASS=274 FAIL=0 SKIP=0** (`development/tests/run_tests.sh`)
+  - Suite 1 interpreter (`--run`): **PASS=274 FAIL=0 SKIP=0 FALLBACKS=0** (`development/tests/run_tests_interp.sh`)
+  - Suite 2 native: **PASS=360 FAIL=0 SKIP=0** (`development/tests2/run_tests.sh`)
+  - Suite 2 interpreter (`--run`): **PASS=360 FAIL=0 SKIP=0 FALLBACKS=0** (`development/tests2/run_tests_interp.sh`)
+- Compiler/build interface: `bolt` is the user-facing wrapper; direct `ltng` invocation requires `LTNG_BOLT=1`. `ltng` default is now interpreter mode (`--run` behavior); use `-n/--native` or `ltng <file> <output>` for native compile. `bolt` default also interprets; `bolt -n/--native` compiles a native executable (prefers bundled `tcc`).
+- Toolchain bundling (Linux package): bundled per-arch `tcc` toolchain + universal `tcc` wrapper (`source_code/builds/linux/compiler/toolchain/...`); `bolt --extract` installs/caches zig for cross-arch builds.
+- Phase 0 testing infrastructure: **complete (100% scope)** — reproducible runners for native+interp suites, category coverage, time reporting, updated `development/TESTING.md`, and `development/index.md`.
+- Earlier phase history below is retained (some older pass counts are historical snapshots; use runner output for current totals).
 
 ## Baseline (pre-Phase 0)
 
@@ -22,43 +19,27 @@
 
 ## Phase 0 — Testing infrastructure
 
-**Status:** Complete (baseline infrastructure established)
+**Status:** Complete (100% for Phase 0 scope)
 
 ### Implemented
-- Created `tests/` structure: `lexer/`, `parser/`, `semantic/`, `runtime/`, `codegen/`, `e2e/`, `native/`, `regression/`, `adversarial/`, `helpers/`.
-- Added `development/tests/run_tests.sh` reproducible test runner (builds compiler, copies to `/tmp/opencode/ltng`, runs category tests + existing corpus/regression + negative checks, compiles and executes native binaries, compares `.expected` outputs, supports `--check`/`--emit-c` modes).
-- Created `TESTING.md` documenting test categories, how to run, conventions, and native-executable validation.
-- Added initial category smoke tests: `tests/lexer/lexer_smoke.ltng`, `tests/parser/parser_smoke.ltng`, `tests/semantic/semantic_smoke.ltng`, `tests/runtime/runtime_smoke.ltng`, `tests/codegen/codegen_smoke.ltng` (emit-C), `tests/e2e/e2e_smoke.ltng`, `tests/native/native_smoke.ltng`, `tests/regression/regression_placeholder.ltng`.
+- Reproducible test infrastructure in place for lexer/parser/semantic/runtime/codegen/e2e/native/regression/adversarial categories (`development/tests/`, `development/tests2/`).
+- Native test runner: `development/tests/run_tests.sh` (build/copy compiler, compile+execute native binaries, compare `.expected`, enforce `.exitcode`/`.stderr`, non-zero on failure).
+- Interpreter runner: `development/tests/run_tests_interp.sh` (runs all cases via `ltng --run`, no generated `.c`/temp exe, fails on interpreter fallbacks).
+- Suite 2 runners: `development/tests2/run_tests.sh`, `development/tests2/run_tests_interp.sh`.
+- Aggregate runner: `development/tests/run_all_suites.sh`.
+- Time/throughput reporting added to runners (`TIME=MM:SS`, `AVG_PER_TEST`, `TESTS`).
+- `development/TESTING.md` updated with current commands, runner behavior, env vars, and baseline.
+- `development/index.md` added as file-purpose index.
 
-### Test results
-- Baseline infrastructure milestone: **PASS=101 FAIL=0 SKIP=0** (`bash tests/run_tests.sh` at that stage)
-  - Category smokes: 8 passing (including emit-C check)
-  - Existing corpus positive/runtime cases: 77 passing (with expected-output comparisons where present)
-  - Existing negative/error cases: 16 passing (expected compile/check failures)
-- Latest full suite (current): **PASS=161 FAIL=0 SKIP=0** (`bash development/tests/run_tests.sh`)
+### Baseline / latest verified (this session)
+- Suite 1 native: **PASS=274 FAIL=0 SKIP=0**
+- Suite 1 interp: **PASS=274 FAIL=0 SKIP=0 FALLBACKS=0**
+- Suite 2 native: **PASS=360 FAIL=0 SKIP=0**
+- Suite 2 interp: **PASS=360 FAIL=0 SKIP=0 FALLBACKS=0**
 
-### Changed files
-- `DEVELOPMENT_AUDIT.md` (new)
-- `TESTING.md` (new)
-- `PHASE_STATUS.md` (new)
-- `tests/run_tests.sh` (new)
-- `tests/lexer/lexer_smoke.ltng` (new)
-- `tests/parser/parser_smoke.ltng` (new)
-- `tests/semantic/semantic_smoke.ltng` (new)
-- `tests/runtime/runtime_smoke.ltng` (new)
-- `tests/codegen/codegen_smoke.ltng` (new)
-- `tests/e2e/e2e_smoke.ltng` (new)
-- `tests/native/native_smoke.ltng` (new)
-- `tests/regression/regression_placeholder.ltng` (new)
-
-### Known issues / limitations
-- Compiler stages are not exposed as separate unit-testable libraries; stage-specific tests are expressed via `--check`, `--emit-c`, and compile+run of native executables.
-- Sanitizer/fuzz tooling availability varies by environment; to be used and recorded when available.
-- `test_errors2.ltng` is comment-only (valid program) and excluded from negative classification.
-
-### Notes
-- Existing user changes/untracked files preserved (e.g. `code/compiled/`).
-- Compiler build produces warnings (format truncation, unused function, switch handling) to be addressed in later phases as appropriate.
+### Notes / remaining limits (outside Phase 0 core)
+- Sanitizer/fuzz/metamorphic/differential/random-generation campaigns are still limited by environment/tools and are tracked under later hardening phases.
+- `LTNG_BOLT=1` is required for direct `ltng` invocation (runners handle this).
 
 ## Phase 1 — Type system
 

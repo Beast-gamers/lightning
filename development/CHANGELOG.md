@@ -1,3 +1,16 @@
+## 2026-12-27 (Phase 0 testing infrastructure completion pass)
+
+### Changed
+- Updated `development/TESTING.md` to match current reproducible runners (`development/tests/run_tests.sh`, `development/tests/run_tests_interp.sh`, `development/tests2/*`, `run_all_suites.sh`), env vars, and current baseline.
+- Updated `development/PHASE_STATUS.md` current-state section and marked Phase 0 as complete (100% scope) with latest verified suite totals.
+- Added `development/index.md` mapping documentation/planning files to their purpose.
+
+### Verified
+- Suite 1 native: PASS=274 FAIL=0 SKIP=0
+- Suite 1 interpreter (`--run`): PASS=274 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interpreter (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-05 (Tier 4 item 19 - cleanup sweep UB fix)
 
 ### Fixed
