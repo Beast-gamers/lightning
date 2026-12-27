@@ -4,7 +4,7 @@ write(x)
 set x = [5,4,3]
 write(x[1])
 write(x[3])
-set x = {hi=2, bye=[5,4,3]}
+set x = {"hi":2, "bye":[5,4,3]}
 write(x.hi)
 write(x.bye[1])
 write(x.bye.length)

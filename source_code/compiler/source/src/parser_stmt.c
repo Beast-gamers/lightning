@@ -2154,18 +2154,18 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
         if (lexer_peek(lexer).type == TOKEN_RBRACE) break;
 
         Token fname = lexer_next(lexer);
-        if (!token_is_name(fname)) {
+        /* JSON-style quoted keys only */
+        if (fname.type != TOKEN_STRING) {
             error_state_add(parser_errors, fname.line, fname.col,
-                "Expected field name in object literal");
-            /* try to recover: skip token */
+                "Expected JSON string key in object literal");
             if (fname.type == TOKEN_EOF) break;
             continue;
         }
 
-        Token eq = lexer_next(lexer);
-        if (eq.type != TOKEN_EQUALS) {
-            error_state_add(parser_errors, eq.line, eq.col,
-                "Expected '=' after object field name");
+        Token sep = lexer_next(lexer);
+        if (sep.type != TOKEN_COLON) {
+            error_state_add(parser_errors, sep.line, sep.col,
+                "Expected ':' after object key");
             skip_to_newline(lexer);
             while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
             continue;
@@ -2195,10 +2195,6 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
                 } else {
                     { free(f->value); f->value = ltng_strdup(val.value); }
                 }
-            } else if (val.type == TOKEN_CHAR) {
-                lexer_next(lexer);
-                f->type = TYPE_STRING;
-                { free(f->value); f->value = ltng_strdup(val.value); }
             } else if (val.type == TOKEN_INT_LIT) {
                 lexer_next(lexer);
                 f->type = TYPE_INT;
@@ -2207,10 +2203,14 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
                 lexer_next(lexer);
                 f->type = TYPE_FLOAT;
                 { free(f->value); f->value = ltng_strdup(val.value); }
-            } else if ((val.type == TOKEN_IDENT || token_is_name(val)) && is_bool_value(val.value)) {
+            } else if ((val.type == TOKEN_IDENT || token_is_name(val)) && (strcmp(val.value, "true") == 0 || strcmp(val.value, "false") == 0)) {
                 lexer_next(lexer);
                 f->type = TYPE_BOOL;
-                { const char *_bv = (strcmp(val.value,"true")==0||strcmp(val.value,"t")==0) ? "true" : "false"; free(f->value); f->value = ltng_strdup(_bv); }
+                { free(f->value); f->value = ltng_strdup(val.value); }
+            } else if ((val.type == TOKEN_IDENT || token_is_name(val)) && strcmp(val.value, "null") == 0) {
+                lexer_next(lexer);
+                f->type = TYPE_NULL;
+                { free(f->value); f->value = ltng_strdup("null"); }
             } else if (val.type == TOKEN_MINUS && (lexer->current+1 < lexer->count) &&
                        (lexer->tokens[lexer->current+1].type == TOKEN_INT_LIT || lexer->tokens[lexer->current+1].type == TOKEN_FLOAT_LIT)) {
                 lexer_next(lexer); /* - */
@@ -2250,9 +2250,19 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
             schema.count++;
         }
 
-        /* skip optional comma and newlines */
-        if (lexer_peek(lexer).type == TOKEN_COMMA) lexer_next(lexer);
+        /* JSON member separator: comma required between members, no trailing comma */
         while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+        if (lexer_peek(lexer).type == TOKEN_COMMA) {
+            Token comma = lexer_next(lexer);
+            while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+            if (lexer_peek(lexer).type == TOKEN_RBRACE) {
+                error_state_add(parser_errors, comma.line, comma.col,
+                    "Trailing comma is not allowed in JSON object literal");
+            }
+        } else if (lexer_peek(lexer).type != TOKEN_RBRACE && lexer_peek(lexer).type != TOKEN_EOF) {
+            error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col,
+                "Expected ',' or '}' after object field");
+        }
     }
 
     if (lexer_peek(lexer).type == TOKEN_RBRACE) lexer_next(lexer);

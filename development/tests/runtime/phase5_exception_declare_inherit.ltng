@@ -2,7 +2,7 @@ exception BaseErr { code }
 exception ChildErr extends BaseErr { detail }
 
 try {
-    throw {type="ChildErr", message="boom", code="E1", detail="D1"}
+    throw {"type":"ChildErr", "message":"boom", "code":"E1", "detail":"D1"}
 } catch (BaseErr e) {
     write(e.type)
     write(e.message)

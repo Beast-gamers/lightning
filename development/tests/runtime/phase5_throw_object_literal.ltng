@@ -1,6 +1,6 @@
 # Tier 3 limitation 15 (slice): throw object literal with type/message
 try {
-  throw {type = "MyErr", message = "hi"}
+  throw {"type": "MyErr", "message": "hi"}
 } catch (e) {
   write(e.type)
   write(e.message)

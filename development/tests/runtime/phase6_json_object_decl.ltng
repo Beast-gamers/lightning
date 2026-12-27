@@ -1,0 +1,13 @@
+let person = {"name": "Alice", "age": 30, "active": true}
+write(person.name)
+write(person.age)
+write(person.active)
+
+let p2 = {"x": 1, "y": 2, "z": null}
+write(p2.x)
+write(p2.y)
+write(p2.z)
+
+let nested_arr = {"items": [1, 2, 3], "label": "nums"}
+write(nested_arr.items[2])
+write(nested_arr.label)

@@ -1,3 +1,22 @@
+## 2026-12-27 (JSON object declaration syntax)
+
+### Changed
+- Object literals now use JSON-style syntax: double-quoted string keys, `:` separator only (no `=`), no trailing commas, and JSON scalar values (`string`/number/`true`/`false`/`null`) plus arrays.
+- Removed special `default` property handling in object schema build.
+- Removed synthetic `x.obj` field generation in object schema build.
+
+### Added
+- `development/tests/runtime/phase6_json_object_decl.ltng` (+ `.expected`).
+
+### Updated
+- Migrated existing runtime object-literal tests to JSON-style quoted keys/colons.
+
+### Verified
+- Suite 1 native: PASS=280 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=280 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Phase 5 interp closure-arg fix)
 
 ### Fixed

@@ -47,7 +47,7 @@ if ("f") { write("bad") } else { write("okf") }
 if ("hello") { write("okstr") } else { write("bad") }
 
 # typeof in interpolation with object field
-let o = { n = 1 }
+let o = { "n": 1 }
 write("{(typeof(o.n))}")
 
 # inc/dec typing on string/bool

@@ -1,14 +1,14 @@
 # arrays of objects / jagged arrays (item 18)
 
 # object literal in array
-let a = [{x=1, y=2}, {x=3, y=4}]
+let a = [{"x":1, "y":2}, {"x":3, "y":4}]
 write(a[1].x)
 write(a[2].y)
 
 # push object literal
 let b = []
-b.push({name="alice", age=30})
-b.push({name="bob", age=25})
+b.push({"name":"alice", "age":30})
+b.push({"name":"bob", "age":25})
 write(b[1].name)
 write(b[2].age)
 
@@ -25,7 +25,7 @@ write(j[2][3])
 
 # for-in over array of objects (read field)
 let sum = 0
-let nums = [{v=1},{v=2},{v=3}]
+let nums = [{"v":1},{"v":2},{"v":3}]
 for (n in nums) {
     set sum = sum + n.v
 }
@@ -34,8 +34,8 @@ write(sum)
 # UDM method call on array element (objh)
 function greet(base) { return "hi " + base.name }
 let ppl = []
-ppl.push({name="Ann"})
-ppl.push({name="Bob"})
+ppl.push({"name":"Ann"})
+ppl.push({"name":"Bob"})
 write(ppl[1].greet())
 write(ppl[2].greet())
 for (p in ppl) { write(p.greet()) }

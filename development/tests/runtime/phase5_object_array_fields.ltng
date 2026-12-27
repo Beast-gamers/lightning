@@ -1,4 +1,4 @@
-let x = {a=[3,1,2], b=[10,20]}
+let x = {"a":[3,1,2], "b":[10,20]}
 write(x.a[1])
 write(x.a.length)
 x.a.push(4)

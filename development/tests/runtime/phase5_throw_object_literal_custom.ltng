@@ -1,5 +1,5 @@
 try {
-    throw {type = "AppError", message = "bad", code = "E42", detail = "more"}
+    throw {"type": "AppError", "message": "bad", "code": "E42", "detail": "more"}
 } catch (e) {
     write(e.type)
     write(e.message)
