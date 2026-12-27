@@ -1,3 +1,20 @@
+## 2026-12-27 (Nested JSON object literals)
+
+### Added
+- Nested JSON object values in object literals (e.g. `{"a": {"b": 1}}`) with nested field access (`x.a.b`).
+- `development/tests/runtime/phase6_nested_json_object.ltng` (+ `.expected`).
+
+### Fixed
+- Codegen: emit/declare nested object fields recursively (including preamble global declarations).
+- Interpreter: materialize nested object schemas recursively for flattened field access.
+- Parser expression: drill down chained object field access for nested object schemas.
+
+### Verified
+- Suite 1 native: PASS=281 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=281 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (JSON object declaration syntax)
 
 ### Changed

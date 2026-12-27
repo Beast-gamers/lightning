@@ -470,6 +470,11 @@ static Val schema_object_val_d(R*rt, Env*e, const char *name, int depth){
                 tok=strtok_r(NULL,"|",&save);
             }
             free(tmp);
+        } else if(sc->fields[i].type==TYPE_OBJECT){
+            char fnm2[512];
+            const char *subname = (fv && fv[0]) ? fv : fnm2;
+            if(!(fv && fv[0])) snprintf(fnm2,sizeof(fnm2),"%s__%s", name, sc->fields[i].name);
+            vv = schema_object_val_d(rt,e,subname,depth+1);
         } else {
             size_t fl=strlen(fv);
             if(fl>=2 && fv[0]=='"' && fv[fl-1]=='"'){

@@ -1,0 +1,8 @@
+let person = {"name": "Ada", "addr": {"city": "London", "zip": 123}, "age": 30}
+write(person.name)
+write(person.addr.city)
+write(person.addr.zip)
+write(person.age)
+
+let deep = {"a": {"b": {"c": 7}}}
+write(deep.a.b.c)

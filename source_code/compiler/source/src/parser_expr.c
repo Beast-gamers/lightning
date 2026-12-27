@@ -2155,6 +2155,26 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 if (strcmp(osc->fields[oi].name, mname.value) == 0) { ftype = osc->fields[oi].type; _f_found = 1; break; }
                             }
                         }
+                        /* nested JSON object field access: drill down x.a.b */
+                        while (ftype == TYPE_OBJECT && lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                            Token _nf2 = lexer->tokens[lexer->current + 1];
+                            Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                            if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                            if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                            lexer_next(lexer); /* consume . */
+                            Token _nft = lexer_next(lexer); /* consume field */
+                            ObjSchema *_subsc = obj_lookup(fv);
+                            char *_nfv = obj_resolve_field_alloc(fv, _nft.value);
+                            ftype = TYPE_STRING; _f_found = 0;
+                            if (_subsc) {
+                                for (int _oi = 0; _oi < _subsc->count; _oi++) {
+                                    if (strcmp(_subsc->fields[_oi].name, _nft.value) == 0) { ftype = _subsc->fields[_oi].type; _f_found = 1; break; }
+                                }
+                            }
+                            free(fv);
+                            fv = _nfv;
+                            osc = _subsc;
+                        }
                         int _is_catch_like = 0;
                         if (osc) {
                             int _ht=0,_hm=0,_hf=0;
@@ -2185,6 +2205,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         } else if (ftype == TYPE_FLOAT || ftype == TYPE_NUM) {
                             CE_SNPRINTF_ADD( "atof(%s)", fv);
                             if (!type_locked) result_type = ftype;
+                        } else if (ftype == TYPE_OBJECT) {
+                            CE_SNPRINTF_ADD("%s", fv);
+                            if (!type_locked) result_type = TYPE_OBJECT;
                         } else if (ftype == TYPE_ARRAY) {
                             if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
                                 char *_cur = _ltng_cfmt("%s", fv);

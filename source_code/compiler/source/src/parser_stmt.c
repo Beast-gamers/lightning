@@ -2140,11 +2140,11 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
 }
 
 
-int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, int is_const, int is_assignment) {
-    /* assumes '{' consumed. is_assignment: 1 when used in set (not a new declaration). */
-    ObjSchema schema;
-    memset(&schema, 0, sizeof(schema));
-    schema.var = ltng_strdup(""); schema.default_val = ltng_strdup("");
+static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const char *cname, ObjSchema *schema) {
+    /* assumes '{' consumed. fills schema and registers nested object schemas. */
+    memset(schema, 0, sizeof(*schema));
+    schema->var = ltng_strdup(cname ? cname : "");
+    schema->default_val = ltng_strdup("");
 
     /* skip leading newlines */
     while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
@@ -2172,8 +2172,8 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
         }
 
         Token val = lexer_peek(lexer);
-        objschema_ensure(&schema, schema.count + 1);
-        ObjField *f = (schema.count < schema.cap) ? &schema.fields[schema.count] : NULL;
+        objschema_ensure(schema, schema->count + 1);
+        ObjField *f = (schema->count < schema->cap) ? &schema->fields[schema->count] : NULL;
         if (f) {
             { free(f->name); f->name = ltng_strdup(fname.value); }
             f->array_elem_count = 0; f->array_dim_count = 0; f->array_elem_type = TYPE_NULL;
@@ -2240,6 +2240,23 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
                     if (f->array_dims) memcpy(f->array_dims, an->array_dims, sizeof(int)*an->array_dim_count);
                 }
                 free_node_list(an); free(_tm);
+            } else if (val.type == TOKEN_LBRACE) {
+                /* nested JSON object */
+                lexer_next(lexer); /* consume { */
+                char *subname = obj_resolve_field_alloc(cname, fname.value);
+                ObjSchema sub;
+                if (!parse_object_literal_schema(lexer, table, subname, &sub)) {
+                    free(subname);
+                    objschema_free(&sub);
+                    skip_to_newline(lexer);
+                    while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+                    continue;
+                }
+                obj_register(subname, &sub);
+                f->type = TYPE_OBJECT;
+                free(f->value); f->value = ltng_strdup(subname);
+                objschema_free(&sub);
+                free(subname);
             } else {
                 error_state_add(parser_errors, val.line, val.col,
                     "Expected a literal value for object field");
@@ -2247,7 +2264,7 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
                 while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
                 continue;
             }
-            schema.count++;
+            schema->count++;
         }
 
         /* JSON member separator: comma required between members, no trailing comma */
@@ -2266,10 +2283,26 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
     }
 
     if (lexer_peek(lexer).type == TOKEN_RBRACE) lexer_next(lexer);
+    obj_build_all(schema);
+    return 1;
+}
 
+int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, int is_const, int is_assignment) {
+    /* assumes '{' consumed. is_assignment: 1 when used in set (not a new declaration). */
     const char *cname = symbol_table_get_cname(table, mangled);
-    { free(schema.var); schema.var = ltng_strdup(cname); }
-    obj_build_all(&schema);
+    /* for new declarations cname may not exist yet; compute early */
+    char *cname_owned = NULL;
+    if (!cname || !cname[0] || strcmp(cname, mangled) == 0) {
+        /* get_cname returns mangled if missing; for new decl use mangled_name result */
+        cname_owned = ltng_strdup(cname ? cname : mangled);
+        cname = cname_owned;
+    }
+    ObjSchema schema;
+    if (!parse_object_literal_schema(lexer, table, cname, &schema)) {
+        objschema_free(&schema);
+        free(cname_owned);
+        return 0;
+    }
     obj_register(cname, &schema);
 
     if (!is_assignment) {
@@ -2289,6 +2322,7 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
     node->var_type = TYPE_OBJECT;
     node->is_expr = 0;
     emit(node);
+    free(cname_owned);
     return 1;
 }
 

@@ -818,6 +818,104 @@ static void mark_obj_fields_declared(const char *name) {
 }
 
 
+static void cg_emit_preamble_obj_fields(FILE *out, const char *obj_name, ObjSchema *sc, int is_global_promoted) {
+    if (!sc) return;
+    for (int fi = 0; fi < sc->count; fi++) {
+        char *fv = obj_resolve_field_alloc(obj_name, sc->fields[fi].name);
+        if (is_global_promoted) fprintf(out, "    %s = _ltng_ds_new(\"", fv);
+        else fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
+        if (sc->fields[fi].type == TYPE_OBJECT) {
+            fprintf(out, "object");
+        } else {
+            const char *_v = sc->fields[fi].value ? sc->fields[fi].value : "";
+            write_c_string(out, _v);
+        }
+        fprintf(out, "\");\n");
+        fprintf(out, "    _ltng_locals_track_slot(&%s);\n", fv);
+        if (sc->fields[fi].type == TYPE_OBJECT) {
+            ObjSchema *_sub = obj_lookup(fv);
+            if (_sub) cg_emit_preamble_obj_fields(out, fv, _sub, is_global_promoted);
+        }
+        free(fv);
+    }
+}
+
+static void cg_emit_object_fields(FILE *out, const char *obj_name, ObjSchema *sc, int indent, int need_field_decl) {
+    if (!sc) return;
+    for (int i = 0; i < sc->count; i++) {
+        char *fv = obj_resolve_field_alloc(obj_name, sc->fields[i].name);
+        if (need_field_decl) {
+            pad(out, indent);
+            fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
+            pad(out, indent);
+            fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
+        }
+        if (sc->fields[i].type == TYPE_ARRAY) {
+            int _slots = sc->fields[i].array_elem_count; if(_slots<1)_slots=1;
+            pad(out, indent);
+            fprintf(out, "{ int __fl=0,__fc=0; LtngValue *__fd=_ltng_arr_new(%d); ", _slots);
+            const char *av = sc->fields[i].value ? sc->fields[i].value : "";
+            int _ec = 0;
+            while (*av && _ec < sc->fields[i].array_elem_count) {
+                if (*av=='|') av++;
+                const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
+                int alen = (int)(ae-av);
+                if (alen > 1 && (unsigned char)av[0] == 0x01) {
+                    if (alen > 3 && av[1] == '(' && av[2] == '{') {
+                        fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,");
+                        fwrite(av+1, 1, (size_t)alen-1, out);
+                        fprintf(out, "); ");
+                    } else {
+                    char *_ename = (char*)malloc((size_t)alen);
+                    if (_ename) {
+                        memcpy(_ename, av+1, (size_t)alen-1);
+                        _ename[alen-1] = 0;
+                        ObjSchema *_eosc = obj_lookup(_ename);
+                        if (_eosc) {
+                            fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
+                            for (int _oi = 0; _oi < _eosc->count; _oi++) {
+                                char *_fv2 = obj_resolve_field_alloc(_ename, _eosc->fields[_oi].name);
+                                fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv2, _fv2);
+                                free(_fv2);
+                            }
+                            fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&__fd,&__fl,&__fc,__apv); } ");
+                        } else {
+                            fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
+                            for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
+                            fprintf(out, "\"); ");
+                        }
+                        free(_ename);
+                    }
+                    }
+                } else {
+                    fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
+                    for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
+                    fprintf(out, "\"); ");
+                }
+                av = ae; _ec++;
+            }
+            fprintf(out, "char *__ah=_ltng_ah_pack(__fd,__fl,__fc); _ltng_ds_set(&%s, __ah); _ltng_arr_free(__fd,__fl); }\n", fv);
+        } else if (sc->fields[i].type == TYPE_OBJECT) {
+            pad(out, indent);
+            fprintf(out, "_ltng_ds_set(&%s, \"object\");\n", fv);
+            ObjSchema *_sub = obj_lookup(fv);
+            if (_sub) cg_emit_object_fields(out, fv, _sub, indent, need_field_decl);
+        } else {
+            const char *_fv = sc->fields[i].value ? sc->fields[i].value : "";
+            if ((unsigned char)_fv[0] == 0x01 && _fv[1] == '(' && _fv[2] == '{' && strchr(_fv + 1, '\x01') == NULL) {
+                pad(out, indent);
+                fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, _fv + 1);
+            } else {
+                pad(out, indent);
+                fprintf(out, "_ltng_ds_set(&%s, \"", fv);
+                { const char *v=_fv; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
+                fprintf(out, "\");\n");
+            }
+        }
+        free(fv);
+    }
+}
+
 static void codegen_assign(FILE *out, ASTNode *node, int indent) {
     int declare_here = 1;
     if (codegen_table && symbol_table_has_local(codegen_table, node->name)) {
@@ -844,73 +942,7 @@ static void codegen_assign(FILE *out, ASTNode *node, int indent) {
             fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
             { const char *v=sc->default_val; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
             fprintf(out, "\");\n");
-            for (int i = 0; i < sc->count; i++) {
-                char *fv = obj_resolve_field_alloc(node->name, sc->fields[i].name);
-                if (need_field_decl && declare_here) {
-                    pad(out, indent);
-                    fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
-                    pad(out, indent);
-                    fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
-                }
-                if (sc->fields[i].type == TYPE_ARRAY) {
-                    int _slots = sc->fields[i].array_elem_count; if(_slots<1)_slots=1;
-                    pad(out, indent);
-                    fprintf(out, "{ int __fl=0,__fc=0; LtngValue *__fd=_ltng_arr_new(%d); ", _slots);
-                    const char *av = sc->fields[i].value ? sc->fields[i].value : "";
-                    int _ec = 0;
-                    while (*av && _ec < sc->fields[i].array_elem_count) {
-                        if (*av=='|') av++;
-                        const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
-                        int alen = (int)(ae-av);
-                        if (alen > 1 && (unsigned char)av[0] == 0x01) {
-                            if (alen > 3 && av[1] == '(' && av[2] == '{') {
-                                fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,");
-                                fwrite(av+1, 1, (size_t)alen-1, out);
-                                fprintf(out, "); ");
-                            } else {
-                            char *_ename = (char*)malloc((size_t)alen);
-                            if (_ename) {
-                                memcpy(_ename, av+1, (size_t)alen-1);
-                                _ename[alen-1] = 0;
-                                ObjSchema *_eosc = obj_lookup(_ename);
-                                if (_eosc) {
-                                    fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
-                                    for (int _oi = 0; _oi < _eosc->count; _oi++) {
-                                        char *_fv2 = obj_resolve_field_alloc(_ename, _eosc->fields[_oi].name);
-                                        fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv2, _fv2);
-                                        free(_fv2);
-                                    }
-                                    fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&__fd,&__fl,&__fc,__apv); } ");
-                                } else {
-                                    fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
-                                    for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
-                                    fprintf(out, "\"); ");
-                                }
-                                free(_ename);
-                            }
-                            }
-                        } else {
-                            fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
-                            for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
-                            fprintf(out, "\"); ");
-                        }
-                        av = ae; _ec++;
-                    }
-                    fprintf(out, "char *__ah=_ltng_ah_pack(__fd,__fl,__fc); _ltng_ds_set(&%s, __ah); _ltng_arr_free(__fd,__fl); }\n", fv);
-                } else {
-                    const char *_fv = sc->fields[i].value ? sc->fields[i].value : "";
-                    if ((unsigned char)_fv[0] == 0x01 && _fv[1] == '(' && _fv[2] == '{' && strchr(_fv + 1, '\x01') == NULL) {
-                        pad(out, indent);
-                        fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, _fv + 1);
-                    } else {
-                        pad(out, indent);
-                        fprintf(out, "_ltng_ds_set(&%s, \"", fv);
-                        { const char *v=_fv; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
-                        fprintf(out, "\");\n");
-                    }
-                }
-                free(fv);
-            }
+            cg_emit_object_fields(out, node->name, sc, indent, need_field_decl && declare_here);
             if (need_field_decl) mark_obj_fields_declared(node->name);
         } else {
             pad(out, indent);
@@ -1422,73 +1454,7 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
             fprintf(out, "_ltng_ds_set(&%s, \"", node->name);
             { const char *v=sc->default_val; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
             fprintf(out, "\");\n");
-            for (int i = 0; i < sc->count; i++) {
-                char *fv = obj_resolve_field_alloc(node->name, sc->fields[i].name);
-                if (need_field_decl) {
-                    pad(out, indent);
-                    fprintf(out, "char *%s = _ltng_ds_new(\"\");\n", fv);
-                    pad(out, indent);
-                    fprintf(out, "_ltng_locals_track_slot(&%s);\n", fv);
-                }
-                if (sc->fields[i].type == TYPE_ARRAY) {
-                    int _slots = sc->fields[i].array_elem_count; if(_slots<1)_slots=1;
-                    pad(out, indent);
-                    fprintf(out, "{ int __fl=0,__fc=0; LtngValue *__fd=_ltng_arr_new(%d); ", _slots);
-                    const char *av = sc->fields[i].value ? sc->fields[i].value : "";
-                    int _ec = 0;
-                    while (*av && _ec < sc->fields[i].array_elem_count) {
-                        if (*av=='|') av++;
-                        const char *ae = av; while(*ae && !(*ae == '|' && *(ae+1) != '|')) { if (*ae=='|' && *(ae+1)=='|') { ae+=2; continue; } ae++; }
-                        int alen = (int)(ae-av);
-                        if (alen > 1 && (unsigned char)av[0] == 0x01) {
-                            if (alen > 3 && av[1] == '(' && av[2] == '{') {
-                                fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,");
-                                fwrite(av+1, 1, (size_t)alen-1, out);
-                                fprintf(out, "); ");
-                            } else {
-                            char *_ename = (char*)malloc((size_t)alen);
-                            if (_ename) {
-                                memcpy(_ename, av+1, (size_t)alen-1);
-                                _ename[alen-1] = 0;
-                                ObjSchema *_eosc = obj_lookup(_ename);
-                                if (_eosc) {
-                                    fprintf(out, "{ _ltng_objh *__oh = _ltng_objh_new(%d); ", _eosc->count);
-                                    for (int _oi = 0; _oi < _eosc->count; _oi++) {
-                                        char *_fv2 = obj_resolve_field_alloc(_ename, _eosc->fields[_oi].name);
-                                        fprintf(out, "_ltng_objh_set(__oh, \"%s\", %s ? %s : \"\"); ", _eosc->fields[_oi].name, _fv2, _fv2);
-                                        free(_fv2);
-                                    }
-                                    fprintf(out, "char *__apv = _ltng_objh_box(__oh); _ltng_arr_push(&__fd,&__fl,&__fc,__apv); } ");
-                                } else {
-                                    fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
-                                    for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
-                                    fprintf(out, "\"); ");
-                                }
-                                free(_ename);
-                            }
-                            }
-                        } else {
-                            fprintf(out, "_ltng_arr_push(&__fd,&__fl,&__fc,\"");
-                            for(int k=0;k<alen;k++){ if(av[k]=='"'||av[k]=='\\') fputc('\\',out); fputc(av[k],out); }
-                            fprintf(out, "\"); ");
-                        }
-                        av = ae; _ec++;
-                    }
-                    fprintf(out, "char *__ah=_ltng_ah_pack(__fd,__fl,__fc); _ltng_ds_set(&%s, __ah); _ltng_arr_free(__fd,__fl); }\n", fv);
-                } else {
-                    const char *_fv = sc->fields[i].value ? sc->fields[i].value : "";
-                    if ((unsigned char)_fv[0] == 0x01 && _fv[1] == '(' && _fv[2] == '{' && strchr(_fv + 1, '\x01') == NULL) {
-                        pad(out, indent);
-                        fprintf(out, "_ltng_ds_set(&%s, %s);\n", fv, _fv + 1);
-                    } else {
-                        pad(out, indent);
-                        fprintf(out, "_ltng_ds_set(&%s, \"", fv);
-                        { const char *v=_fv; for(;*v;v++){ if(*v=='\\'||*v=='"') fputc('\\',out); if(*v=='\n'){fputs("\\n",out);} else if(*v=='\t'){fputs("\\t",out);} else fputc(*v,out);} }
-                        fprintf(out, "\");\n");
-                    }
-                }
-                free(fv);
-            }
+            cg_emit_object_fields(out, node->name, sc, indent, need_field_decl);
             if (need_field_decl) mark_obj_fields_declared(node->name);
         } else {
             pad(out, indent);
@@ -3843,18 +3809,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             fprintf(out, "\");\n");
             fprintf(out, "    _ltng_locals_track_slot(&%s);\n", table->vars[i].name);
             if (sc) {
-                for (int fi = 0; fi < sc->count; fi++) {
-                    char *fv = obj_resolve_field_alloc(table->vars[i].name, sc->fields[fi].name);
-                    if (_is_global_promoted) {
-                        fprintf(out, "    %s = _ltng_ds_new(\"", fv);
-                    } else {
-                        fprintf(out, "    char *%s = _ltng_ds_new(\"", fv);
-                    }
-                    write_c_string(out, sc->fields[fi].value);
-                    fprintf(out, "\");\n");
-                    fprintf(out, "    _ltng_locals_track_slot(&%s);\n", fv);
-                    free(fv);
-                }
+                cg_emit_preamble_obj_fields(out, table->vars[i].name, sc, _is_global_promoted);
                 mark_obj_fields_declared(table->vars[i].name);
             }
         } else {
