@@ -1,3 +1,19 @@
+## 2026-12-27 (Phase 1 type/conversion fixes)
+
+### Fixed
+- Fixed `null` literal handling in conversion-argument compilation (`toint/tofloat/tonum/tobool/tostring/tochar` paths): `null` no longer emits a bare C identifier (which caused native compile/internal error), and is handled as a typed null literal.
+- `tobool(null)` / `bool(null)` now evaluate to `false` (interp + native).
+- `toint/tofloat/tonum(null)` (and aliases) now raise clean `ValueError: cannot convert "null" ...` (removed double `ValueError:` prefix in interp/codegen messages).
+
+### Added
+- `development/tests/runtime/phase1_toint_null.ltng` (+ `.expected`) regression for null conversion behavior.
+
+### Verified
+- Suite 1 native: PASS=276 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=276 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Phase 0 testing infrastructure completion pass)
 
 ### Changed

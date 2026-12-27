@@ -1,0 +1,10 @@
+try {
+    write(toint(null))
+} catch (ValueError e) {
+    write("caught")
+}
+try {
+    write(tofloat(null))
+} catch (ValueError e) {
+    write("caught")
+}

@@ -3,8 +3,8 @@
 ## Current state (latest verification)
 
 - Test suites (latest verified this session):
-  - Suite 1 native: **PASS=274 FAIL=0 SKIP=0** (`development/tests/run_tests.sh`)
-  - Suite 1 interpreter (`--run`): **PASS=274 FAIL=0 SKIP=0 FALLBACKS=0** (`development/tests/run_tests_interp.sh`)
+  - Suite 1 native: **PASS=276 FAIL=0 SKIP=0** (`development/tests/run_tests.sh`)
+  - Suite 1 interpreter (`--run`): **PASS=276 FAIL=0 SKIP=0 FALLBACKS=0** (`development/tests/run_tests_interp.sh`)
   - Suite 2 native: **PASS=360 FAIL=0 SKIP=0** (`development/tests2/run_tests.sh`)
   - Suite 2 interpreter (`--run`): **PASS=360 FAIL=0 SKIP=0 FALLBACKS=0** (`development/tests2/run_tests_interp.sh`)
 - Compiler/build interface: `bolt` is the user-facing wrapper; direct `ltng` invocation requires `LTNG_BOLT=1`. `ltng` default is now interpreter mode (`--run` behavior); use `-n/--native` or `ltng <file> <output>` for native compile. `bolt` default also interprets; `bolt -n/--native` compiles a native executable (prefers bundled `tcc`).

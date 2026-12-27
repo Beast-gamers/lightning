@@ -1678,6 +1678,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             } else if (is_bool_value(inner)) {
                                 inner_ctype = TYPE_BOOL;
                                 inner_expr = inner;
+                            } else if (strcmp(inner, "null") == 0) {
+                                inner_ctype = TYPE_NULL;
+                                inner_expr = "\"null\"";
                             } else {
                                 inner_ctype = TYPE_STRING;
                                 inner_expr = inner;
@@ -1693,8 +1696,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
 
                     /* helper: inner is a runtime C numeric value only when compiled to numeric expr */
                     int inner_is_cnum = inner_compiled && (inner_ctype == TYPE_INT || inner_ctype == TYPE_FLOAT || inner_ctype == TYPE_NUM || inner_ctype == TYPE_BOOL);
+                    int inner_is_null_lit = (!inner_compiled && inner_ctype == TYPE_NULL);
                     if (_ck_int) {
-                        if (is_simple_str_lit) {
+                        if (inner_is_null_lit) {
+                            CE_SNPRINTF_ADD( "_ltng_strict_toint(\"null\", %d, %d)", tok.line, tok.col);
+                        } else if (is_simple_str_lit) {
                             int sval_cap = (lit_end-lit_start+1); if (sval_cap < 64) sval_cap = 64;
                             char *sval = (char*)malloc(sval_cap);
                             int sp=0;
@@ -1715,7 +1721,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             else result_type = TYPE_INT;
                         }
                     } else if (_ck_float) {
-                        if (is_simple_str_lit) {
+                        if (inner_is_null_lit) {
+                            CE_SNPRINTF_ADD( "_ltng_strict_tofloat(\"null\", %d, %d)", tok.line, tok.col);
+                        } else if (is_simple_str_lit) {
                             int sval_cap = (lit_end-lit_start+1); if (sval_cap < 64) sval_cap = 64;
                             char *sval = (char*)malloc(sval_cap);
                             int sp=0;
@@ -1733,7 +1741,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (!type_locked) result_type = TYPE_FLOAT;
                     } else if (_ck_num) {
-                        if (is_simple_str_lit) {
+                        if (inner_is_null_lit) {
+                            CE_SNPRINTF_ADD( "_ltng_strict_tofloat(\"null\", %d, %d)", tok.line, tok.col);
+                        } else if (is_simple_str_lit) {
                             int sval_cap = (lit_end-lit_start+1); if (sval_cap < 64) sval_cap = 64;
                             char *sval = (char*)malloc(sval_cap);
                             int sp=0;
@@ -1751,7 +1761,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (!type_locked) result_type = TYPE_NUM;
                     } else if (_ck_str) {
-                        if (ipos == 4 && memcmp(inner, "true", 4) == 0) {
+                        if (inner_is_null_lit) {
+                            CE_SNPRINTF_ADD("\"null\"");
+                        } else if (ipos == 4 && memcmp(inner, "true", 4) == 0) {
                             CE_SNPRINTF_ADD( "\"true\"");
                         } else if (ipos == 5 && memcmp(inner, "false", 5) == 0) {
                             CE_SNPRINTF_ADD( "\"false\"");
@@ -1772,7 +1784,9 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         if (!type_locked) result_type = TYPE_STRING;
                     } else if (_ck_bool) {
-                        if (ipos == 1 && inner[0] == '0') {
+                        if (inner_is_null_lit) {
+                            CE_SNPRINTF_ADD("0");
+                        } else if (ipos == 1 && inner[0] == '0') {
                             CE_SNPRINTF_ADD( "0");
                         } else if (is_num_lit) {
                             CE_SNPRINTF_ADD( "%d", (atof(inner)!=0.0)?1:0);

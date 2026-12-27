@@ -2828,7 +2828,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         if((n==4&&strncmp(t,"true",4)==0)||(n==1&&*t=='t')){ free(s); return Vint(1); }
         if((n==5&&strncmp(t,"false",5)==0)||(n==1&&*t=='f')){ free(s); return Vint(0); }
         const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0,dot=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p=='.'&&!dot) dot=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
-        if(!digits){ char m[320]; snprintf(m,sizeof(m),"ValueError: cannot convert \"%.200s\" to int", s?s:""); free(s); rt_throw(rt,"ValueError",m,0,0); return Vnull(); }
+        if(!digits){ char m[320]; snprintf(m,sizeof(m),"cannot convert \"%.200s\" to int", s?s:""); free(s); rt_throw(rt,"ValueError",m,0,0); return Vnull(); }
         long long v=(long long)atoll(t); free(s); return Vint(v);
     }
     if(strcmp(name,"_ltng_strict_tofloat")==0){
@@ -2838,7 +2838,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         if((n==4&&strncmp(t,"true",4)==0)||(n==1&&*t=='t')){ free(s); return Vfloat(1.0); }
         if((n==5&&strncmp(t,"false",5)==0)||(n==1&&*t=='f')){ free(s); return Vfloat(0.0); }
         const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0,dot=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p=='.'&&!dot) dot=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
-        if(!digits){ char m[320]; snprintf(m,sizeof(m),"ValueError: cannot convert \"%.200s\" to float", s?s:""); free(s); rt_throw(rt,"ValueError",m,0,0); return Vnull(); }
+        if(!digits){ char m[320]; snprintf(m,sizeof(m),"cannot convert \"%.200s\" to float", s?s:""); free(s); rt_throw(rt,"ValueError",m,0,0); return Vnull(); }
         double v=atof(t); free(s); return Vfloat(v);
     }
     if(strcmp(name,"_ltng_strict_tochar")==0){
@@ -2846,7 +2846,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
         /* numeric */
         const char *p=t; if(*p=='+'||*p=='-') p++; int digits=0; for(;*p;p++){ if(isdigit((unsigned char)*p)) digits=1; else if(*p==' '||*p=='\t'||*p=='\n'||*p=='\r'){ for(;*p;p++){ if(*p!=' '&&*p!='\t'&&*p!='\n'&&*p!='\r'){ digits=0; break; } } break; } else { digits=0; break; } }
         if(digits){ int cv=(int)atoll(t); char tmp[2]={(char)cv,0}; free(s); return Vstr(tmp); }
-        if(!t[0]){ free(s); rt_throw(rt,"ValueError","ValueError: cannot convert empty string to char",0,0); return Vnull(); }
+        if(!t[0]){ free(s); rt_throw(rt,"ValueError","cannot convert empty string to char",0,0); return Vnull(); }
         char tmp[2]={t[0],0}; free(s); return Vstr(tmp);
     }
     if(strcmp(name,"_ltng_str_truthy")==0){
