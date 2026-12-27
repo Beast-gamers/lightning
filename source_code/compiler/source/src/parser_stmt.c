@@ -3479,8 +3479,18 @@ void parse_const(Lexer *lexer, SymbolTable *table) {
                 symbol_table_add_locked(root, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(root, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(root, mangled);
+                ASTNode *_rfn = find_function_ast_by_name(ref_cname);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                if (_rfn && _rfn->capture_count > 0) {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                    for (int _ci = 0; _ci < _rfn->capture_count; _ci++) {
+                        char *_old = fval;
+                        fval = _ltng_cfmt("_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", _old ? _old : "\"\"", _rfn->captures[_ci]);
+                        free(_old);
+                    }
+                } else {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                }
                 ASTNode *node = create_node(NODE_CONST, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
@@ -4804,8 +4814,18 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     return;
                 symbol_table_update(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
+                ASTNode *_rfn = find_function_ast_by_name(ref_cname);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                if (_rfn && _rfn->capture_count > 0) {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                    for (int _ci = 0; _ci < _rfn->capture_count; _ci++) {
+                        char *_old = fval;
+                        fval = _ltng_cfmt("_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", _old ? _old : "\"\"", _rfn->captures[_ci]);
+                        free(_old);
+                    }
+                } else {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                }
                 ASTNode *node = create_node(NODE_SET, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
