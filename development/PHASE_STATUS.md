@@ -241,7 +241,7 @@
 
 ## Phase 5 — Function system
 
-**Status:** In progress
+**Status:** Complete (core prompt items implemented; minor capture-packing hardening remains)
 
 ### Delivered increments
 - **Default parameters:** `function f(a, b = 100) { ... }` — omitted call arguments use the declared default. Defaults may be numeric/string literals or expressions (including enclosing-scope references). Fill-missing logic applied in `parse_call_node` for all call paths (statement, expression, UFCS, nested call arguments). Tests: `tests/runtime/phase5_defaults.ltng`.
