@@ -2433,7 +2433,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                         memcpy(tmp,id,idl); memcpy(tmp+idl,sc,(size_t)(qe-sc)); tmp[callen]=0;
                         Val rv=Vnull(); ASTNode *cfn=NULL;
                         int irc = try_eval_indirect_call_expr(rt,e,tmp,&rv,&cfn);
-                        if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); free(tmp); *pp=qe; free(id); return rv; }
+                                        if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); free(tmp); *pp=qe; free(id); return rv; }
                         if(irc<0){ free(tmp); *pp=qe; free(id); return rv; }
                         vfree(&rv); free(tmp);
                     }
@@ -2736,7 +2736,18 @@ static Val parse_ternary(R*rt,Env*e,const char**pp){
     *pp=p; return cond;
 }
 static Val eval_expr_p(R*rt, Env*e, const char**pp){ if(!pp||!*pp) return Vnull(); return parse_ternary(rt,e,pp); }
-static Val eval_expr(R*rt, Env*e, const char*ex){ if(!ex) return Vnull(); const char*p=ex; return parse_ternary(rt,e,&p); }
+static Val eval_expr(R*rt, Env*e, const char*ex){ 
+    if(!ex) return Vnull(); 
+    if(strstr(ex,"__ltng_call_indirect(")){
+        Val rv=Vnull(); ASTNode*cfn=NULL;
+        int irc=try_eval_indirect_call_expr(rt,e,ex,&rv,&cfn);
+        if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); return rv; }
+        if(irc<0) return Vnull();
+        vfree(&rv);
+        /* fall through */
+    }
+    const char*p=ex; return parse_ternary(rt,e,&p); 
+}
 
 
 
@@ -3545,6 +3556,14 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     size_t fnlen = (size_t)(fnend-fnstart);
     if(fnlen==0 || fnlen>=128) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: bad name"); return Vnull(); }
     char fname[128]; memcpy(fname,fnstart,fnlen); fname[fnlen]=0;
+    /* indirect call */
+    if(strcmp(fname,"__ltng_call_indirect")==0){
+        Val rv=Vnull(); ASTNode *cfn=NULL;
+        int irc=try_eval_indirect_call_expr(rt,e,lowered,&rv,&cfn);
+        if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); return rv; }
+        if(irc<0) return Vnull();
+        vfree(&rv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported indirect call"); return Vnull();
+    }
     /* skip internal helper names */
     if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: internal %s", fname); return Vnull(); }
     /* only accept if this call is the top-level expression we were given */
@@ -4317,9 +4336,17 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         }
     }
     if (lowered && strstr(lowered, "_ltng_")) {
+        if(strstr(lowered,"__ltng_call_indirect(")){
+            Val rv=Vnull(); ASTNode *cfn=NULL;
+            int irc=try_eval_indirect_call_expr(rt,e,lowered,&rv,&cfn);
+            if(irc==1){ box_like_native(&rv, fn_return_hint(cfn)); free(src); return rv; }
+            if(irc<0){ free(src); return Vnull(); }
+            vfree(&rv);
+        }
         /* Closure construction: build closure string "fn\001name\003boxid..." with
-         * shared mutable capture boxes, matching _ltng_cap_mkbox in emitted C. */
-        if(strstr(lowered, "_ltng_cap_mkbox(&")){
+         * shared mutable capture boxes, matching _ltng_cap_mkbox in emitted C.
+         * Skip when embedded inside a real lowered call (which also contains _ltng_v_null()). */
+        if(strstr(lowered, "_ltng_cap_mkbox(&") && !strstr(lowered, "_ltng_v_null()")){
             const char *q = strchr(lowered,'"');
             if(q){
                 q++; const char *qe=q; while(*qe && *qe!='"') qe++;

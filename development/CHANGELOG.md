@@ -1,3 +1,17 @@
+## 2026-12-27 (Phase 5 interp closure-arg fix)
+
+### Fixed
+- Interpreter: when a lowered call passed a captured named-nested function ref as an argument, `eval_node` incorrectly took the closure-construction path (matched `_ltng_cap_mkbox`) and returned the packed closure string instead of evaluating the call. Guarded closure-construction so it does not trigger for real lowered calls (`_ltng_v_null()` metadata present), and added indirect-call eval fast paths for robustness.
+
+### Added
+- `development/tests/runtime/phase5_closure_arg.ltng` (+ `.expected`) regression.
+
+### Verified
+- Suite 1 native: PASS=279 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=279 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Phase 5 nested closure/capture fix)
 
 ### Fixed
