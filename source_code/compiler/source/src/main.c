@@ -202,6 +202,7 @@ int main(int argc, char *argv[]) {
     int check_only = 0;
     int emit_c = 0;
     int run_mode = 0;
+    int native_mode = 0;
     char *cc_cmd = NULL;
     int file_arg = 0;
     int out_arg = 0;
@@ -217,6 +218,8 @@ int main(int argc, char *argv[]) {
             emit_c = 1;
         } else if (strcmp(argv[i], "--run") == 0) {
             run_mode = 1;
+        } else if (strcmp(argv[i], "--native") == 0 || strcmp(argv[i], "-n") == 0) {
+            native_mode = 1;
         } else if (strcmp(argv[i], "--cc") == 0) {
             if (i + 1 < argc) {
                 cc_cmd = argv[++i];
@@ -229,11 +232,17 @@ int main(int argc, char *argv[]) {
     }
 
     if (file_arg == 0) {
-        fprintf(stderr, "Usage: ltng [--debug] [--check] [--emit-c] [--run] [--cc <compiler>] <file.ltng> [output]\n");
-        fprintf(stderr, "  Compiles a .ltng file to a native executable.\n");
+        fprintf(stderr, "Usage: ltng [--debug] [--check] [--emit-c] [--run] [-n|--native] [--cc <compiler>] <file.ltng> [output]\n");
+        fprintf(stderr, "  Default: interpret source directly (like --run).\n");
         fprintf(stderr, "  --check     Only check for errors, don't compile.\n");
         fprintf(stderr, "  --run       Run source directly (interpreter mode).\n");
+        fprintf(stderr, "  -n,--native Compile to a native executable.\n");
         return 1;
+    }
+
+    /* Default to interpreter mode unless an explicit compile/output mode is requested. */
+    if (!run_mode && !check_only && !emit_c && !native_mode && out_arg == 0) {
+        run_mode = 1;
     }
 
     {
