@@ -139,6 +139,13 @@ int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
                     } else {
                         int _cpos = 0;
                         STMT_APPEND(_cb,_cbcap,_cpos, "%s(_ltng_v_null(), %d, %d", tcall->name, tcall->line>0?tcall->line:1, tcall->col>0?tcall->col:1);
+                        {
+                            ASTNode *_cfn = find_function_ast_by_name(tcall->name);
+                            if (_cfn && _cfn->capture_count > 0) {
+                                for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
+                                    STMT_APPEND(_cb,_cbcap,_cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                            }
+                        }
                         for (ASTNode *_a=tcall->args; _a; _a=_a->next) { STMT_APPEND(_cb,_cbcap,_cpos,", "); append_arg_expr(&_cb,&_cpos,&_cbcap,_a,0, table); }
                         STMT_APPEND(_cb,_cbcap,_cpos,")");
                     }
@@ -1431,6 +1438,13 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap, SymbolTable *
             else
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos,
                     " char *__rr = (char*)_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+            {
+                ASTNode *_cfn = find_function_ast_by_name(call->name);
+                if (_cfn && _cfn->capture_count > 0) {
+                    for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
+                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                }
+            }
             int ai = 0;
             for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
@@ -1448,6 +1462,13 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap, SymbolTable *
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
             else
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+            {
+                ASTNode *_cfn = find_function_ast_by_name(call->name);
+                if (_cfn && _cfn->capture_count > 0) {
+                    for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
+                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                }
+            }
             int ai = 0;
             for (ASTNode *a = call->args; a; a = a->next, ai++) {
                 STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
@@ -2634,8 +2655,18 @@ void parse_let(Lexer *lexer, SymbolTable *table) {
                 symbol_table_add(table, mangled, TYPE_STRING);
                 symbol_table_set_func_ref(table, mangled, ref_cname, ref_pc);
                 const char *cname = symbol_table_get_cname(table, mangled);
+                ASTNode *_rfn = find_function_ast_by_name(ref_cname);
                 char *fval = (char*)malloc(256); if(fval) fval[0]=0;
-                SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                if (_rfn && _rfn->capture_count > 0) {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                    for (int _ci = 0; _ci < _rfn->capture_count; _ci++) {
+                        char *_old = fval;
+                        fval = _ltng_cfmt("_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", _old ? _old : "\"\"", _rfn->captures[_ci]);
+                        free(_old);
+                    }
+                } else {
+                    SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                }
                 ASTNode *node = create_node(NODE_LET, cname, fval);
                 node->var_type = TYPE_STRING;
                 node->is_expr = 1;
@@ -7855,7 +7886,18 @@ void parse_return(Lexer *lexer, SymbolTable *table) {
                 char *ref_cname = NULL; int ref_pc = -1;
                 if (!is_var && resolve_func_ref_info(table, next.value, &ref_cname, &ref_pc)) {
                     lexer_next(lexer);
-                    char *fval = (char*)malloc(256); if(fval) fval[0]=0; SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                    ASTNode *_rfn = find_function_ast_by_name(ref_cname);
+                    char *fval = (char*)malloc(256); if(fval) fval[0]=0;
+                    if (_rfn && _rfn->capture_count > 0) {
+                        SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                        for (int _ci = 0; _ci < _rfn->capture_count; _ci++) {
+                            char *_old = fval;
+                            fval = _ltng_cfmt("_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", _old ? _old : "\"\"", _rfn->captures[_ci]);
+                            free(_old);
+                        }
+                    } else {
+                        SNPRINTF_FULL(fval, (int){0}, "\"%s\"", ref_cname);
+                    }
                     ASTNode *node = create_node(NODE_RETURN, "", fval);
                     node->line = kw.line; node->col = kw.col;
                     node->var_type = TYPE_STRING;

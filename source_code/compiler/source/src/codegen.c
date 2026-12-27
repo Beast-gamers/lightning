@@ -1718,6 +1718,10 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
             fprintf(out, " char *__rr = _ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
         else
             fprintf(out, " char *__rr = (char*)_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+        if (fn && fn->capture_count > 0) {
+            for (int ci = 0; ci < fn->capture_count; ci++)
+                fprintf(out, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", fn->captures[ci]);
+        }
         emit_arg_list(out, call->args, call->name, 1);
         if (_ret_arr)
             fputs(", __rn, (const char**)__rv))); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })", out);
@@ -1728,10 +1732,18 @@ static void emit_call_expr(FILE *out, ASTNode *call) {
     int _ret_arr = _cg_call_returns_array(call->name);
     if (_ret_arr) {
         fprintf(out, "_ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+        if (fn && fn->capture_count > 0) {
+            for (int ci = 0; ci < fn->capture_count; ci++)
+                fprintf(out, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", fn->captures[ci]);
+        }
         emit_arg_list(out, call->args, call->name, 1);
         fputs(")))", out);
     } else {
         fprintf(out, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+        if (fn && fn->capture_count > 0) {
+            for (int ci = 0; ci < fn->capture_count; ci++)
+                fprintf(out, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", fn->captures[ci]);
+        }
         emit_arg_list(out, call->args, call->name, 1);
         fputs("))", out);
     }

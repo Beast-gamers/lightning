@@ -2452,7 +2452,17 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                         ASTNode *fndef = find_function_ast_by_name(tok.value);
                         if (fndef) {
-                            CE_SNPRINTF_ADD( "\"%s\"", fndef->name);
+                            if (fndef->capture_count > 0) {
+                                char *_fnref = _ltng_cfmt("\"%s\"", fndef->name);
+                                for (int _ci = 0; _ci < fndef->capture_count; _ci++) {
+                                    char *_fnref2 = _ltng_cfmt("_ltng_add_sn(_ltng_add_sn(%s,\"\\001\"),_ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s)))", _fnref ? _fnref : "\"\"", fndef->captures[_ci]);
+                                    free(_fnref); _fnref = _fnref2;
+                                }
+                                CE_SNPRINTF_ADD("%s", _fnref ? _fnref : "\"\"");
+                                free(_fnref);
+                            } else {
+                                CE_SNPRINTF_ADD( "\"%s\"", fndef->name);
+                            }
                             if (!type_locked) result_type = TYPE_STRING;
                         } else if (strcmp(tok.value, "null") == 0) {
                             CE_SNPRINTF_ADD("\"null\"");

@@ -1,3 +1,18 @@
+## 2026-12-27 (Phase 5 nested closure/capture fix)
+
+### Fixed
+- Fixed direct calls to captured nested functions by passing capture box args in codegen/parser call emitters.
+- Fixed named function reference packing (return/let) to include capture boxes, preserving mutable captured locals across closure calls.
+
+### Added
+- `development/tests/runtime/phase5_nested_named_closure.ltng` (+ `.expected`) regression.
+
+### Verified
+- Suite 1 native: PASS=278 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=278 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-27 (Phase 5 variadic fix + read/write flush)
 
 ### Fixed

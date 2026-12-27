@@ -1,0 +1,8 @@
+function outer(x) {
+    function inner(y) {
+        return x + y
+    }
+    return inner(10)
+}
+write(outer(5))
+write(outer(20))
