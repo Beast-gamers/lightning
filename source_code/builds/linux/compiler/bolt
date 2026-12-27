@@ -164,9 +164,10 @@ extract_resources() {
 
 print_help() {
     cat <<'EOF'
-Usage: bolt [-d|--debug] [-rc|--check] [--run] [-c|--compile] [-e|--emit-c] [-v|--version] [-i|--install] [-u|--uninstall] [-r|--reinstall] [-h|--help] <file.ltng> [args...]
+Usage: bolt [-d|--debug] [-rc|--check] [--run] [-c|--compile] [-n|--native] [-e|--emit-c] [-v|--version] [-i|--install] [-u|--uninstall] [-r|--reinstall] [-h|--help] <file.ltng> [args...]
 Options:
   -c,  --compile    Compile to a universal executable in the compiled folder
+  -n,  --native     Compile a native executable (prefers tcc)
   -rc, --check      Only check for errors, don't compile
       --run         Run source directly (interpreter mode)
   -e,  --emit-c     Emit generated C code
@@ -256,6 +257,7 @@ uninstall_compiler() {
 debug=""
 check=""
 compile_mode=""
+native_mode=""
 emit_c=""
 run_mode=""
 ltng_args=""
@@ -270,6 +272,7 @@ for arg in "$@"; do
         --debug|-d) debug="--debug" ;;
         --check|-rc) check="--check" ;;
         --compile|-c) compile_mode="1" ;;
+        --native|-n) native_mode="1" ;;
         --emit-c|-e) emit_c="--emit-c" ;;
         --run) run_mode="--run" ;;
         --help|-h) print_help; exit 0 ;;
@@ -331,6 +334,46 @@ fi
 if [ -n "$check" ]; then
     run_ltng $debug --check "$input"
     exit $?
+fi
+
+if [ -n "$native_mode" ]; then
+    src_dir="$(cd "$(dirname "$input")" && pwd)"
+    base="$(basename "$input" .ltng)"
+    out="$src_dir/$base"
+    if [ -n "$1" ]; then
+        out="$1"
+    fi
+    tmpc="/tmp/ltng_native_$$_${base}.c"
+    run_ltng $debug --emit-c "$input" "$tmpc"
+    if [ $? -ne 0 ]; then
+        rm -f "$tmpc"
+        exit 1
+    fi
+    tccbin=""
+    for _t in tcc /usr/local/lib/bolt/toolchain/bin/tcc "$SCRIPT_DIR/toolchain/bin/tcc" "$SCRIPT_DIR/../toolchain/bin/tcc"; do
+        if command -v "$_t" >/dev/null 2>&1 || [ -x "$_t" ]; then
+            tccbin="$_t"
+            break
+        fi
+    done
+    if [ -n "$tccbin" ]; then
+        "$tccbin" -w -o "$out" "$tmpc" -lm 2>/tmp/ltng_native_cc_$$_${base}.err
+        rc=$?
+    else
+        cbin="cc"
+        command -v cc >/dev/null 2>&1 || cbin="gcc"
+        "$cbin" -w -static -o "$out" "$tmpc" -lm 2>/tmp/ltng_native_cc_$$_${base}.err
+        rc=$?
+    fi
+    if [ $rc -ne 0 ]; then
+        cat "/tmp/ltng_native_cc_$$_${base}.err" >&2
+        rm -f "$tmpc" "/tmp/ltng_native_cc_$$_${base}.err"
+        exit 1
+    fi
+    rm -f "$tmpc" "/tmp/ltng_native_cc_$$_${base}.err"
+    chmod +x "$out" 2>/dev/null || true
+    echo "Compiled native: $out"
+    exit 0
 fi
 
 if [ -n "$compile_mode" ]; then
