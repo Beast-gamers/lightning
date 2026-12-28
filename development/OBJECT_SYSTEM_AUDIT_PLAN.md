@@ -87,10 +87,10 @@ Goal: support JSON-object field assignment using `=` form only.
 - Parser (`parser_stmt.c`): detect duplicate key in `parse_object_literal_schema` (same object scope) and emit parse error.
 - Add negative compile/runtime-parse test.
 
-### Phase C — plain-object representation / param+return correctness (PARTIAL)
+### Phase C — plain-object representation / param+return correctness (DONE)
 - **Done (2026-12-28):** box known-schema plain object vars at call-arg boundary (parser arg emission) so dynamic `_ltng_objh_field(...)` sees a real handle; interp direct lowered `_ltng_objh_field` now reads V_OBJ fields / flattened fallback; interp lowered-call path allows `_ltng_objh_field` and `_ltng_v_*cstr*`; preserves V_OBJ/V_ARR (no stringify).
 - **Done (2026-12-28, follow-up):** interp recovers object-typed let/set results that were stringified by lowered call wrapping (`"object"`/`[object]`) by retrying the lowered call and binding flattened fields; fixes object-return -> field access in `--run`.
-- **Still broken:** nested dynamic param field access like `p.addr.city` on unknown-schema params is a parser/semantic gap.
+- **Done (2026-12-29):** parser supports chained unknown-schema object field access (`p.addr.city`) by nesting `_ltng_objh_field(...)`; codegen declares nested object fields recursively for promoted globals.
 
 
 Goal: make plain objects behave like real object values.

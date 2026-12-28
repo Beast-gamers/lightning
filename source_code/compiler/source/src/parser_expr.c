@@ -2190,7 +2190,19 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             if (!type_locked) result_type = TYPE_STRING;
                         } else if (!osc) {
                             /* Could be an objh handle at runtime (e.g. array of objects element) */
-                            CE_SNPRINTF_ADD("_ltng_objh_field(%s, \"%s\")", field_base, mname.value);
+                            char *_cur = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", field_base, mname.value);
+                            while (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                                Token _nf2 = lexer->tokens[lexer->current + 1];
+                                Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                                if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                                if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                                lexer_next(lexer); /* consume . */
+                                Token _nft = lexer_next(lexer); /* consume field */
+                                char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                free(_cur); _cur = _next;
+                            }
+                            CE_SNPRINTF_ADD("%s", _cur);
+                            free(_cur);
                             if (!type_locked) result_type = TYPE_NULL;
                             array_access_used = 1;
                         } else if (ftype == TYPE_BOOL) {

@@ -818,6 +818,19 @@ static void mark_obj_fields_declared(const char *name) {
 }
 
 
+static void cg_emit_static_obj_field_decls(FILE *out, const char *obj_name, ObjSchema *sc) {
+    if (!sc) return;
+    for (int fi = 0; fi < sc->count; fi++) {
+        char *fv = obj_resolve_field_alloc(obj_name, sc->fields[fi].name);
+        fprintf(out, "static char *%s = NULL;\n", fv);
+        if (sc->fields[fi].type == TYPE_OBJECT) {
+            ObjSchema *sub = obj_lookup(fv);
+            if (sub) cg_emit_static_obj_field_decls(out, fv, sub);
+        }
+        free(fv);
+    }
+}
+
 static void cg_emit_preamble_obj_fields(FILE *out, const char *obj_name, ObjSchema *sc, int is_global_promoted) {
     if (!sc) return;
     for (int fi = 0; fi < sc->count; fi++) {
@@ -3521,13 +3534,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             } else if (st->var_type == TYPE_OBJECT) {
                 ObjSchema *sc = obj_lookup(st->name);
                 fprintf(out, "static char *%s = NULL;\n", st->name);
-                if (sc) {
-                    for (int fi = 0; fi < sc->count; fi++) {
-                        char *fv = obj_resolve_field_alloc(st->name, sc->fields[fi].name);
-                        fprintf(out, "static char *%s = NULL;\n", fv);
-                        free(fv);
-                    }
-                }
+                if (sc) cg_emit_static_obj_field_decls(out, st->name, sc);
                 _had = 1;
             } else {
                 fprintf(out, "static char *%s = NULL;\n", st->name);
@@ -3553,13 +3560,7 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
             } else if (st->var_type == TYPE_OBJECT) {
                 ObjSchema *sc = obj_lookup(st->name);
                 fprintf(out, "static char *%s = NULL;\n", st->name);
-                if (sc) {
-                    for (int fi = 0; fi < sc->count; fi++) {
-                        char *fv = obj_resolve_field_alloc(st->name, sc->fields[fi].name);
-                        fprintf(out, "static char *%s = NULL;\n", fv);
-                        free(fv);
-                    }
-                }
+                if (sc) cg_emit_static_obj_field_decls(out, st->name, sc);
                 _had = 1;
             } else {
                 fprintf(out, "static char *%s = NULL;\n", st->name);

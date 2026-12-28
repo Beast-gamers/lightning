@@ -1,3 +1,15 @@
+## 2026-12-29 (Nested unknown-schema object field access)
+
+### Fixed
+- Parser: chained field access on unknown-schema objects now works (e.g. `p.addr.city`) by nesting `_ltng_objh_field(...)` calls.
+- Codegen: promoted-global nested object field declarations are emitted recursively (fixes missing nested field decls).
+
+### Verified
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-28 (Interp object-return field access fix)
 
 ### Fixed
