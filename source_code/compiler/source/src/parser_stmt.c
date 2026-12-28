@@ -2162,12 +2162,54 @@ static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const c
             continue;
         }
 
+        int _dup_key = 0;
+        for (int _dk = 0; _dk < schema->count; _dk++) {
+            if (schema->fields[_dk].name && strcmp(schema->fields[_dk].name, fname.value) == 0) {
+                error_state_add(parser_errors, fname.line, fname.col,
+                    "Duplicate key in object literal");
+                _dup_key = 1;
+                break;
+            }
+        }
+
         Token sep = lexer_next(lexer);
         if (sep.type != TOKEN_COLON) {
             error_state_add(parser_errors, sep.line, sep.col,
                 "Expected ':' after object key");
             skip_to_newline(lexer);
             while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+            continue;
+        }
+        if (_dup_key) {
+            /* consume value token(s) conservatively so we can continue parsing */
+            Token v = lexer_peek(lexer);
+            if (v.type == TOKEN_LBRACE) {
+                lexer_next(lexer);
+                ObjSchema _tmp;
+                parse_object_literal_schema(lexer, table, "__dup_obj__", &_tmp);
+                objschema_free(&_tmp);
+            } else if (v.type == TOKEN_LBRACKET) {
+                static int _dup_arr = 0; _dup_arr++;
+                char *_tn = _ltng_cfmt("__dup_arr_%d", _dup_arr);
+                char *_tm = mangle_name_alloc(_tn); free(_tn);
+                ASTNode *an = create_node(NODE_ARRAY_LIT, _tm, "");
+                lexer_next(lexer);
+                parse_array_literal(lexer, table, an);
+                free_node_list(an); free(_tm);
+            } else {
+                /* simple literal / ident / -number */
+                if (v.type == TOKEN_MINUS && lexer->current + 1 < lexer->count &&
+                    (lexer->tokens[lexer->current+1].type == TOKEN_INT_LIT || lexer->tokens[lexer->current+1].type == TOKEN_FLOAT_LIT)) {
+                    lexer_next(lexer); lexer_next(lexer);
+                } else if (v.type != TOKEN_RBRACE && v.type != TOKEN_COMMA && v.type != TOKEN_NEWLINE && v.type != TOKEN_EOF) {
+                    lexer_next(lexer);
+                }
+            }
+            while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+            if (lexer_peek(lexer).type == TOKEN_COMMA) {
+                lexer_next(lexer);
+                while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
+            }
             continue;
         }
 

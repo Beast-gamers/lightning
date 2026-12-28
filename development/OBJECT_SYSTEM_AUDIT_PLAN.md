@@ -82,7 +82,7 @@ Goal: support JSON-object field assignment using `=` form only.
   - `runtime/phase6_object_field_set.ltng` (`set o.a = 5`, string/bool/null/number updates, nested field update).
   - negative test: `set o.a to 5` remains unsupported.
 
-### Phase B — duplicate key error
+### Phase B — duplicate key error (DONE)
 
 - Parser (`parser_stmt.c`): detect duplicate key in `parse_object_literal_schema` (same object scope) and emit parse error.
 - Add negative compile/runtime-parse test.

@@ -1,3 +1,14 @@
+## 2026-12-28 (JSON object duplicate-key error)
+
+### Fixed
+- Object literals now reject duplicate keys with a clear parse error (prevents interp/native inconsistency and native C redeclaration).
+
+### Verified
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+
 ## 2026-12-28 (Object field set: `set x.a = 5`)
 
 ### Added
