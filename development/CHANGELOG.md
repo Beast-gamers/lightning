@@ -1,3 +1,14 @@
+## 2026-12-28 (Interp object-return field access fix)
+
+### Fixed
+- `--run`: object-typed assignments from lowered calls that were stringified (`"object"`/`[object]`) are recovered by retrying the lowered call, restoring object-return field access in interp (e.g. `make()` returning object then `p.name`).
+
+### Verified
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-28 (Object param-field access partial fix)
 
 ### Fixed

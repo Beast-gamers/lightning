@@ -5759,6 +5759,15 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             else if(n->var_type==TYPE_FLOAT && v.tag!=V_FLOAT){ double dv=vton(&v); vfree(&v); v=Vfloat(dv); }
             else if(n->var_type==TYPE_NUM && n->is_expr){ double dv=vton(&v); vfree(&v); Val nv; memset(&nv,0,sizeof(nv)); nv.tag=V_NUM; nv.numf=1; nv.f=dv; nv.s=Sdup(""); v=nv; }
             else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
+            /* Recovery: object-typed let got stringified "[object]"/"object" from a lowered call. */
+            if(n->var_type==TYPE_OBJECT && v.tag==V_STR && n->value && strstr(n->value,"_ltng_v_null()")){
+                const char *_vs = v.s ? v.s : "";
+                if(strcmp(_vs,"object")==0 || strcmp(_vs,"[object]")==0){
+                    Val _rv = try_eval_lowered_call(rt,e,n->value);
+                    if(rt->flow==FL_NONE && _rv.tag==V_OBJ){ vfree(&v); v=_rv; }
+                    else { vfree(&_rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                }
+            }
             env_def(e, n->name, v, 0, 0);
             if(v.tag==V_OBJ && n->name) bind_obj_fields_flat(e, n->name, &v, 0);
             break;
@@ -5775,6 +5784,14 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
              * field reads (name__field) resolve in the interpreter. */
             Val v = (n->var_type==TYPE_OBJECT && !n->is_expr && obj_lookup(n->name)) ? schema_object_val(rt,e,n->name) : eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
+            if(n->var_type==TYPE_OBJECT && v.tag==V_STR && n->value && strstr(n->value,"_ltng_v_null()")){
+                const char *_vs = v.s ? v.s : "";
+                if(strcmp(_vs,"object")==0 || strcmp(_vs,"[object]")==0){
+                    Val _rv = try_eval_lowered_call(rt,e,n->value);
+                    if(rt->flow==FL_NONE && _rv.tag==V_OBJ){ vfree(&v); v=_rv; }
+                    else { vfree(&_rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                }
+            }
             env_set(e, n->name, v);
             if(v.tag==V_OBJ && n->name) bind_obj_fields_flat(e, n->name, &v, 0);
             break;
