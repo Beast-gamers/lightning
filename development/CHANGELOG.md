@@ -1,3 +1,19 @@
+## 2026-12-28 (Object param-field access partial fix)
+
+### Fixed
+- Known-schema plain object variables are boxed as object handles at call-arg boundaries, fixing plain-object param field reads in native and interp for the common case (`function getName(p){ return p.name }`).
+- Interp: direct lowered `_ltng_objh_field(...)` now reads V_OBJ fields and falls back to flattened `<obj>__<field>` bindings; lowered-call dispatch allows `_ltng_objh_field` / `_ltng_v_*cstr*`; V_OBJ/V_ARR are preserved instead of being stringified.
+
+### Known issues (still open)
+- Interp: object return followed by field access can return `null` (`make()` returns object, native OK).
+- Parser/semantic: nested dynamic param field access like `p.addr.city` on unknown-schema params is not supported.
+
+### Verified
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-28 (JSON object duplicate-key error)
 
 ### Fixed

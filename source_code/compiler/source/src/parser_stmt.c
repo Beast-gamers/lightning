@@ -1332,7 +1332,33 @@ void append_arg_expr(char **outp, int *pos, int *cap, ASTNode *a, int native_arr
             STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
         }
     } else if (a->is_variable && a->value[0] != '\0') {
-        STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
+        ObjSchema *_osc = obj_lookup(a->value);
+        if (_osc) {
+            STMT_APPEND(*outp, *cap, *pos, "({ _ltng_objh *__oh=_ltng_objh_new(%d);", _osc->count);
+            for(int _oi=0; _oi<_osc->count; _oi++){
+                char *_fv = obj_resolve_field_alloc(a->value, _osc->fields[_oi].name);
+                if (_osc->fields[_oi].type == TYPE_OBJECT) {
+                    ObjSchema *_sub = obj_lookup(_fv);
+                    if (_sub) {
+                        STMT_APPEND(*outp, *cap, *pos, " { _ltng_objh *__sh=_ltng_objh_new(%d);", _sub->count);
+                        for(int _si=0; _si<_sub->count; _si++){
+                            char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                            STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__sh,\"%s\",%s?%s:\"\");", _sub->fields[_si].name, _sf, _sf);
+                            free(_sf);
+                        }
+                        STMT_APPEND(*outp, *cap, *pos, " char *__sb=_ltng_objh_box(__sh); _ltng_objh_set(__oh,\"%s\",__sb); }", _osc->fields[_oi].name);
+                    } else {
+                        STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                    }
+                } else {
+                    STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                }
+                free(_fv);
+            }
+            STMT_APPEND(*outp, *cap, *pos, " _ltng_v_from_cstr(_ltng_objh_box(__oh)); })");
+        } else {
+            STMT_APPEND(*outp, *cap, *pos, "_ltng_v_from_cstr(%s)", a->value);
+        }
     } else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0') {
         if (table && strstr(a->value, "{(")) {
             const char *_raw = a->value; size_t _sl = strlen(a->value); size_t _rl = _sl;

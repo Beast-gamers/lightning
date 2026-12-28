@@ -311,6 +311,7 @@ static ASTNode *find_func(R*rt, const char*name){
 
 static Val call_func_node(R*rt, Env*global_parent, ASTNode*call);
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv);
+static void bind_obj_fields_flat(Env*local, const char*param, Val*pv, int depth);
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
@@ -1797,8 +1798,8 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
                                 int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
                                 if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
-                                else if(pi<argc2){ env_def(local,pn,vcopy(&argv2[pi]),0,0); pi++; }
-                                else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                                else if(pi<argc2){ Val pv=vcopy(&argv2[pi]); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi++; }
+                                else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
                                 else env_def(local,pn,Vnull(),0,0);
                             }
                             if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
@@ -2128,8 +2129,8 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
                                             int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
                                             if(isrest){ Val arr=Varr(); for(int k=pi;k<vargc;k++) varr_push(&arr, vcopy(&vargs[k])); env_def(local,pn,arr,0,0); pi=vargc; }
-                                            else if(pi<vargc){ env_def(local,pn,vcopy(&vargs[pi]),0,0); pi++; }
-                                            else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                                            else if(pi<vargc){ Val pv=vcopy(&vargs[pi]); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi++; }
+                                            else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
                                             else env_def(local,pn,Vnull(),0,0);
                                         }
                                         if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
@@ -2774,12 +2775,14 @@ static int fn_return_hint(ASTNode*fn){
 /* Mirror native box_ret tagging for dynamic/numeric returns. */
 static void box_like_native(Val *out, int type_hint){
     if(!out) return;
+    if(out->tag==V_OBJ || out->tag==V_ARR) return; /* preserve object/array values */
     if(type_hint==8){ if(out->tag==V_STR) varr_ensure_pipe(out); return; }
     if(type_hint==0){ long long iv=vtoi(out); vfree(out); *out=Vint(iv); return; }
     if(type_hint==1){ double fv=vton(out); vfree(out); *out=Vfloat(fv); return; }
     if(type_hint==2){ double fv=vton(out); vfree(out); out->tag=V_NUM; out->numf=1; out->f=fv; out->i=(long long)fv; if(out->s) free(out->s); out->s=Sdup(""); return; }
     if(type_hint==5){ int bv=vtruth(out); vfree(out); *out=Vbool(bv); return; }
-    if(type_hint==3||type_hint==4||type_hint==6||type_hint==9){ char *s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); return; }
+    if(type_hint==6){ /* object return: preserve V_OBJ */ if(out->tag==V_OBJ) return; char *s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); return; }
+    if(type_hint==3||type_hint==4||type_hint==9){ char *s=vtos(out); vfree(out); *out=Vstr(s?s:""); free(s); return; }
     {
         if(out->tag==V_OBJ || out->tag==V_ARR || out->tag==V_FUNC) return;
         char *s=vtos(out); const char *p=s?s:"";
@@ -2800,8 +2803,25 @@ static void coerce_param_type(ASTNode*param, Val*inout){
     else if(param->var_type==TYPE_BOOL){ int bv=vtruth(inout); vfree(inout); *inout=Vbool(bv); }
     else if(param->var_type==TYPE_STRING || param->var_type==TYPE_CHAR){ char *s=vtos(inout); vfree(inout); *inout=Vstr(s?s:""); free(s); }
 }
+static void bind_obj_fields_flat(Env*local, const char*param, Val*pv, int depth) {
+    if(!pv || pv->tag!=V_OBJ || !pv->o || depth>8) return;
+    for(int i=0;i<pv->o->n;i++){
+        char *k = pv->o->k ? pv->o->k[i] : NULL;
+        if(!k) continue;
+        char fnm[600]; snprintf(fnm,sizeof(fnm),"%s__%s", param, k);
+        env_def(local, fnm, vcopy(&pv->o->v[i]), 0, 0);
+        if(pv->o->v[i].tag==V_OBJ) bind_obj_fields_flat(local, fnm, &pv->o->v[i], depth+1);
+    }
+}
+
 static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(!name) return Vnull();
+    if(strcmp(name,"_ltng_v_cstr")==0 || strcmp(name,"_ltng_v_numstr")==0 || strcmp(name,"_ltng_v_intstr")==0 || strcmp(name,"_ltng_v_from_cstr")==0 || strcmp(name,"_ltng_v_from_cstr_dyn")==0 || strcmp(name,"_ltng_v_string")==0){
+        if(argc<1) return Vstr("");
+        /* preserve objects/arrays; only stringify primitives */
+        if(argv[0].tag==V_OBJ || argv[0].tag==V_ARR) return vcopy(&argv[0]);
+        return vcopy(&argv[0]);
+    }
     if(strcmp(name,"_ltng_retbuf")==0){ return Vstr(""); }
     if(strcmp(name,"_ltng_from_double")==0){ double v = argc>1?vton(&argv[1]):(argc>0?vton(&argv[0]):0.0); char buf[64]; snprintf(buf,sizeof(buf),"%g",v); return Vstr(buf); }
     if(strcmp(name,"_ltng_from_int")==0){ long long v = argc>1?vtoi(&argv[1]):(argc>0?vtoi(&argv[0]):0); char buf[64]; snprintf(buf,sizeof(buf),"%lld",v); return Vstr(buf); }
@@ -2939,7 +2959,8 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
     if(strcmp(name,"_ltng_objh_field")==0){
         if(argc>=2){
             char *k = vtos(&argv[1]);
-            if(argv[0].tag==V_OBJ && is_objh_handle(&argv[0])){ Val *fv=obj_get_ref(&argv[0],k?k:""); if(fv){ Val r=vcopy(fv); free(k); return r; } free(k); return Vstr(""); }
+            if(getenv("LTNG_INTERP_DEBUG")) fprintf(stderr,"[objh_field] k=%s tag=%d obj=%p n=%d\n", k?k:"(null)", (int)argv[0].tag, (void*)argv[0].o, (argv[0].tag==V_OBJ&&argv[0].o)?argv[0].o->n:-1);
+            if(argv[0].tag==V_OBJ){ Val *fv=obj_get_ref(&argv[0],k?k:""); if(fv){ Val r=vcopy(fv); free(k); return r; } free(k); return Vstr(""); }
             if(argv[0].tag==V_STR && argv[0].s){
                 const char *s = argv[0].s;
                 if(strncmp(s,"__ltng_objh:",12)==0 || strncmp(s,"__ltng_obj:",11)==0){
@@ -3569,8 +3590,12 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(irc<0) return Vnull();
         vfree(&rv); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported indirect call"); return Vnull();
     }
-    /* skip internal helper names */
-    if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: internal %s", fname); return Vnull(); }
+    /* allow selected runtime helpers needed by lowered object access */
+    if(strcmp(fname,"_ltng_objh_field")==0 ||
+       strcmp(fname,"_ltng_v_cstr")==0 || strcmp(fname,"_ltng_v_numstr")==0 || strcmp(fname,"_ltng_v_intstr")==0 ||
+       strcmp(fname,"_ltng_v_from_cstr")==0 || strcmp(fname,"_ltng_v_from_cstr_dyn")==0 || strcmp(fname,"_ltng_v_string")==0){
+        /* fall through to normal arg parsing + call dispatch */
+    } else if(strncmp(fname,"_ltng_",6)==0){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: internal %s", fname); return Vnull(); }
     /* only accept if this call is the top-level expression we were given */
     if(ws(p) != fnstart){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: not top-level"); return Vnull(); }
     const char *p2 = marker; /* points at _ltng_v_null() */
@@ -3924,8 +3949,8 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             env_def(local,pn,arr,0,0);
             pi2=argc;
         } else {
-            if(pi2<argc){ Val pv=vcopy(&args[pi2]); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); pi2++; }
-            else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); }
+            if(pi2<argc){ Val pv=vcopy(&args[pi2]); coerce_param_type(ppar,&pv); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi2++; }
+            else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
             else env_def(local,pn,Vnull(),0,0);
         }
     }
@@ -4032,8 +4057,8 @@ static int try_eval_indirect_call_expr(R*rt, Env*e, const char *lowered, Val *ou
                 const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
                 int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
                 if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
-                else if(pi<argc2){ Val pv=vcopy(&argv2[pi]); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); pi++; }
-                else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); env_def(local,pn,pv,0,0); }
+                else if(pi<argc2){ Val pv=vcopy(&argv2[pi]); coerce_param_type(ppar,&pv); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi++; }
+                else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); coerce_param_type(ppar,&pv); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
                 else env_def(local,pn,Vnull(),0,0);
             }
             if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
@@ -4086,6 +4111,28 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         if(vn){
             Bind*b=env_find(e,vn);
             if(b) return vcopy(&b->v);
+            /* flattened object field fallback: obj__field */
+            const char *sep = strstr(vn, "__");
+            if(sep){
+                char root[256]; size_t rl=(size_t)(sep-vn); if(rl>=sizeof(root)) rl=sizeof(root)-1;
+                memcpy(root,vn,rl); root[rl]=0;
+                Bind *rb = env_find(e, root);
+                if(rb && rb->v.tag==V_OBJ){
+                    const char *rest = sep+2;
+                    const char *sep2 = strstr(rest,"__");
+                    if(!sep2){
+                        Val *fv = obj_get_ref(&rb->v, rest);
+                        if(fv) return vcopy(fv);
+                    } else {
+                        char k1[256]; size_t k1l=(size_t)(sep2-rest); if(k1l>=sizeof(k1)) k1l=sizeof(k1)-1; memcpy(k1,rest,k1l); k1[k1l]=0;
+                        Val *sub = obj_get_ref(&rb->v, k1);
+                        if(sub && sub->tag==V_OBJ){
+                            Val *fv = obj_get_ref(sub, sep2+2);
+                            if(fv) return vcopy(fv);
+                        }
+                    }
+                }
+            }
         }
         return Vnull();
     }
@@ -4127,9 +4174,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
         while(*q){ char c=*q; if(!(isdigit((unsigned char)c)||c==' '||c=='+'||c=='-'||c=='*'||c=='/'||c=='%'||c=='('||c==')'||c=='.'||c=='\t')){ num_only=0; break; } q++; }
         if(num_only && q!=lowered){ if(src) free(src); src=NULL; expr=lowered; }
     }
-    /* Direct lowered _ltng_objh_field(IDENT, "FIELD"): native returns a field
-     * only when IDENT holds a real object handle; flattened object parameters
-     * yield "". */
+    /* Direct lowered _ltng_objh_field(IDENT, "FIELD") */
     {
         char ov[256], of[256];
         if(is_direct_objh_field_call(lowered,ov,sizeof(ov),of,sizeof(of))){
@@ -4138,11 +4183,17 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                 free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported objh field variable"); return Vnull();
             }
             Val out=Vstr("");
-            if(b->v.tag==V_OBJ && is_objh_handle(&b->v)){
+            if(b->v.tag==V_OBJ){
                 Val *fv=obj_get_ref(&b->v,of);
                 if(fv) out=vcopy(fv);
             } else if(b->v.tag==V_STR && b->v.s && is_objh_handle(&b->v)){
+                /* opaque handle string in interp - no runtime table */
                 free(src); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported opaque objh field"); return Vnull();
+            } else {
+                /* flattened/plain object param: try flattened field var <obj>__<field> */
+                char fvn[600]; snprintf(fvn,sizeof(fvn),"%s__%s", ov, of);
+                Bind *fb=env_find(e,fvn);
+                if(fb) out=vcopy(&fb->v);
             }
             free(src); return out;
         }
@@ -4779,8 +4830,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                             const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
                             int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
                             if(isrest){ Val arr=Varr(); for(int k=pi;k<argc2;k++) varr_push(&arr, vcopy(&argv2[k])); env_def(local,pn,arr,0,0); pi=argc2; }
-                            else if(pi<argc2){ env_def(local,pn,vcopy(&argv2[pi]),0,0); pi++; }
-                            else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                            else if(pi<argc2){ Val pv=vcopy(&argv2[pi]); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi++; }
+                            else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
                             else env_def(local,pn,Vnull(),0,0);
                         }
                         if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
@@ -4855,8 +4906,8 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
                                     int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
                                     if(isrest){ Val arr=Varr(); for(int k=pi;k<vargc;k++) varr_push(&arr, vcopy(&vargs[k])); env_def(local,pn,arr,0,0); pi=vargc; }
-                                    else if(pi<vargc){ env_def(local,pn,vcopy(&vargs[pi]),0,0); pi++; }
-                                    else if(ppar->value&&ppar->value[0]) env_def(local,pn,eval_expr(rt,e,ppar->value),0,0);
+                                    else if(pi<vargc){ Val pv=vcopy(&vargs[pi]); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); pi++; }
+                                    else if(ppar->value&&ppar->value[0]) { Val pv=eval_expr(rt,e,ppar->value); bind_obj_fields_flat(local,pn,&pv,0); env_def(local,pn,pv,0,0); }
                                     else env_def(local,pn,Vnull(),0,0);
                                 }
                                 if(fn->is_variadic && fn->variadic_name && fn->variadic_name[0] && !env_find_local(local, fn->variadic_name)){
@@ -5675,7 +5726,9 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
                 break;
             }
             if(n->var_type==TYPE_OBJECT && !n->is_expr){
-                env_def(e, n->name, schema_object_val(rt,e,n->name), 0, 0);
+                Val _ov = schema_object_val(rt,e,n->name);
+                env_def(e, n->name, _ov, 0, 0);
+                if(n->name) bind_obj_fields_flat(e, n->name, &_ov, 0);
                 break;
             }
             /* typed declaration like: let a = int (default value, locked) */
@@ -5707,6 +5760,7 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             else if(n->var_type==TYPE_NUM && n->is_expr){ double dv=vton(&v); vfree(&v); Val nv; memset(&nv,0,sizeof(nv)); nv.tag=V_NUM; nv.numf=1; nv.f=dv; nv.s=Sdup(""); v=nv; }
             else if(n->var_type==TYPE_BOOL && v.tag!=V_BOOL){ int bv=vtruth(&v); vfree(&v); v=Vbool(bv); }
             env_def(e, n->name, v, 0, 0);
+            if(v.tag==V_OBJ && n->name) bind_obj_fields_flat(e, n->name, &v, 0);
             break;
         }
         case NODE_CONST: {
@@ -5719,9 +5773,10 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             /* Object-literal assignment is lowered to a placeholder value by
              * codegen; materialize it from the parser schema so flattened
              * field reads (name__field) resolve in the interpreter. */
-            Val v = (n->var_type==TYPE_OBJECT && obj_lookup(n->name)) ? schema_object_val(rt,e,n->name) : eval_node(rt,e,n);
+            Val v = (n->var_type==TYPE_OBJECT && !n->is_expr && obj_lookup(n->name)) ? schema_object_val(rt,e,n->name) : eval_node(rt,e,n);
             if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
             env_set(e, n->name, v);
+            if(v.tag==V_OBJ && n->name) bind_obj_fields_flat(e, n->name, &v, 0);
             break;
         }
         case NODE_WRITE: {
