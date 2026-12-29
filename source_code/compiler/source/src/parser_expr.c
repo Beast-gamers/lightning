@@ -2093,6 +2093,77 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         free(mangled);
                         goto collect_ident_var;
                     }
+                } else if (lexer_peek(lexer).type == TOKEN_LBRACKET) {
+                    /* JS-style object bracket property access: obj["key"] */
+                    char *_ob_m = mangle_name_alloc(tok.value);
+                    VarType _ob_vt = symbol_table_get(table, _ob_m);
+                    const char *_ob_cname = symbol_table_get_cname(table, _ob_m);
+                    if (!_ob_cname || !_ob_cname[0]) _ob_cname = _ob_m;
+                    ObjSchema *_ob_sc = (_ob_vt == TYPE_OBJECT || obj_lookup(_ob_cname) || obj_lookup(_ob_m)) ? (obj_lookup(_ob_cname) ? obj_lookup(_ob_cname) : obj_lookup(_ob_m)) : NULL;
+                    Token _bk1 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : lexer_peek(lexer);
+                    if (_ob_vt != TYPE_ARRAY && (_ob_vt == TYPE_OBJECT || _ob_sc != NULL) && _bk1.type == TOKEN_STRING) {
+                        lexer_next(lexer); /* [ */
+                        Token _k = lexer_next(lexer); /* string key */
+                        if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
+                        char *fv = obj_resolve_field_alloc(_ob_cname, _k.value);
+                        VarType ftype = TYPE_STRING;
+                        if (_ob_sc) {
+                            for (int oi = 0; oi < _ob_sc->count; oi++) {
+                                if (strcmp(_ob_sc->fields[oi].name, _k.value) == 0) { ftype = _ob_sc->fields[oi].type; break; }
+                            }
+                        }
+                        /* chained access: .field or ["key"] while object */
+                        while (ftype == TYPE_OBJECT && lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                            Token _nf2 = lexer->tokens[lexer->current + 1];
+                            Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                            if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                            if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                            lexer_next(lexer); Token _nft = lexer_next(lexer);
+                            ObjSchema *_subsc = obj_lookup(fv);
+                            char *_nfv = obj_resolve_field_alloc(fv, _nft.value);
+                            ftype = TYPE_STRING;
+                            if (_subsc) { for (int _oi=0; _oi<_subsc->count; _oi++) { if (strcmp(_subsc->fields[_oi].name,_nft.value)==0){ ftype=_subsc->fields[_oi].type; break; } } }
+                            free(fv); fv=_nfv; _ob_sc=_subsc;
+                        }
+                        while (ftype == TYPE_OBJECT && lexer_peek(lexer).type == TOKEN_LBRACKET && lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_STRING) {
+                            lexer_next(lexer); /* [ */ Token _nft = lexer_next(lexer); if (lexer_peek(lexer).type==TOKEN_RBRACKET) lexer_next(lexer);
+                            ObjSchema *_subsc = obj_lookup(fv);
+                            char *_nfv = obj_resolve_field_alloc(fv, _nft.value);
+                            ftype = TYPE_STRING;
+                            if (_subsc) { for (int _oi=0; _oi<_subsc->count; _oi++) { if (strcmp(_subsc->fields[_oi].name,_nft.value)==0){ ftype=_subsc->fields[_oi].type; break; } } }
+                            free(fv); fv=_nfv; _ob_sc=_subsc;
+                        }
+                        if (!_ob_sc && ftype == TYPE_STRING) {
+                            /* no schema: first access was objh_field; if we already drilled, fv is flat name but schema missing */
+                        }
+                        if (!_ob_sc) {
+                            CE_SNPRINTF_ADD("_ltng_objh_field(%s, \"%s\")", _ob_cname, _k.value);
+                            if (!type_locked) result_type = TYPE_NULL;
+                            array_access_used = 1;
+                            free(fv); free(_ob_m);
+                            break;
+                        }
+                        if (ftype == TYPE_BOOL) {
+                            CE_SNPRINTF_ADD("(%s[0]=='t'?1:0)", fv);
+                            if (!type_locked) result_type = TYPE_BOOL;
+                        } else if (ftype == TYPE_INT) {
+                            CE_SNPRINTF_ADD("atoll(%s)", fv);
+                            if (!type_locked) result_type = TYPE_INT;
+                        } else if (ftype == TYPE_FLOAT || ftype == TYPE_NUM) {
+                            CE_SNPRINTF_ADD("atof(%s)", fv);
+                            if (!type_locked) result_type = ftype;
+                        } else if (ftype == TYPE_OBJECT) {
+                            CE_SNPRINTF_ADD("%s", fv);
+                            if (!type_locked) result_type = TYPE_OBJECT;
+                        } else {
+                            CE_SNPRINTF_ADD("%s", fv);
+                            if (!type_locked) result_type = TYPE_STRING;
+                        }
+                        free(fv); free(_ob_m);
+                        break;
+                    }
+                    free(_ob_m);
+                    goto collect_ident_var;
                 } else if (lexer_peek(lexer).type == TOKEN_DOT) {
                     /* Check for array methods - let TYPE_ARRAY case handle
                        these as inline C expressions (with chaining support) */

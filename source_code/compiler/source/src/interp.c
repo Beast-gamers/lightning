@@ -474,7 +474,7 @@ static Val schema_object_val_d(R*rt, Env*e, const char *name, int depth){
         } else if(sc->fields[i].type==TYPE_OBJECT){
             char fnm2[512];
             const char *subname = (fv && fv[0]) ? fv : fnm2;
-            if(!(fv && fv[0])) snprintf(fnm2,sizeof(fnm2),"%s__%s", name, sc->fields[i].name);
+            if(!(fv && fv[0])) { char *_mf=mangle_name_alloc(sc->fields[i].name); snprintf(fnm2,sizeof(fnm2),"%s__%s", name, _mf?_mf:""); free(_mf); }
             vv = schema_object_val_d(rt,e,subname,depth+1);
         } else {
             size_t fl=strlen(fv);
@@ -486,7 +486,7 @@ static Val schema_object_val_d(R*rt, Env*e, const char *name, int depth){
         }
         obj_set(&obj, sc->fields[i].name, vcopy(&vv));
         {
-            char fnm[512]; snprintf(fnm,sizeof(fnm),"%s__%s", name, sc->fields[i].name);
+            char fnm[512]; char *_mf=mangle_name_alloc(sc->fields[i].name); snprintf(fnm,sizeof(fnm),"%s__%s", name, _mf?_mf:""); free(_mf);
             env_def(e, fnm, vcopy(&vv), 0, 0);
         }
         vfree(&vv);
@@ -2812,7 +2812,9 @@ static void bind_obj_fields_flat(Env*local, const char*param, Val*pv, int depth)
     for(int i=0;i<pv->o->n;i++){
         char *k = pv->o->k ? pv->o->k[i] : NULL;
         if(!k) continue;
-        char fnm[600]; snprintf(fnm,sizeof(fnm),"%s__%s", param, k);
+        char *_mf=mangle_name_alloc(k);
+        char fnm[600]; snprintf(fnm,sizeof(fnm),"%s__%s", param, _mf?_mf:"");
+        free(_mf);
         env_def(local, fnm, vcopy(&pv->o->v[i]), 0, 0);
         if(pv->o->v[i].tag==V_OBJ) bind_obj_fields_flat(local, fnm, &pv->o->v[i], depth+1);
     }

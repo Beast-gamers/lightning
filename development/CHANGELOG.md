@@ -1,3 +1,20 @@
+## 2026-12-29 (JS-style object bracket property access)
+
+### Fixed/Added
+- Object keys with spaces/symbols are accepted safely (mangled in native codegen; interp naming aligned).
+- JS-style bracket property access for schema-known objects: `o["x hi"]` read and `set o["x hi"] = ...` assignment (`=` form only) work in native and interp.
+- Added regression: `development/tests/runtime/phase6_object_bracket_access.ltng`.
+
+### Notes
+- Bracket assignment is currently supported for schema-known objects (not no-schema/dynamic object handles).
+- Bracket read emits `_ltng_objh_field` for no-schema object handles.
+
+### Verified
+- Suite 1 interp (`--run`): PASS=283 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=284 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-29 (Inline object literal expression parsing + equality regression)
 
 ### Fixed

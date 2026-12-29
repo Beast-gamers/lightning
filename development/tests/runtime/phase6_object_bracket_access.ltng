@@ -1,0 +1,5 @@
+let o = {"x hi": 5, "ok": "yes"}
+write(o["x hi"])
+write(o["ok"])
+set o["ok"] = "no"
+write(o["ok"])
