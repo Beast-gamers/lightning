@@ -645,6 +645,15 @@ void mangle_name(const char *in, char *out, int out_size) {
     }
 }
 
+static int _ltng_is_safe_c_ident(const char *s) {
+    if (!s || !s[0]) return 0;
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return 0;
+    for (const char *p = s + 1; *p; p++) {
+        if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
+    }
+    return 1;
+}
+
 char *mangle_name_alloc(const char *in) {
     if (!in) return ltng_strdup("");
     if (is_c_reserved(in)) {
@@ -654,7 +663,23 @@ char *mangle_name_alloc(const char *in) {
         snprintf(out, n, "%s_res", in);
         return out;
     }
-    return ltng_strdup(in);
+    if (_ltng_is_safe_c_ident(in)) return ltng_strdup(in);
+    /* Encode unsafe names (e.g. object keys with spaces/symbols) to a safe C identifier. */
+    {
+        size_t n = strlen(in);
+        size_t cap = n * 3 + 8;
+        char *out = (char*)malloc(cap);
+        if (!out) return ltng_strdup("");
+        size_t j = 0;
+        out[j++] = '_'; out[j++] = 'k'; out[j++] = '_';
+        for (size_t i = 0; i < n && j + 4 < cap; i++) {
+            unsigned char c = (unsigned char)in[i];
+            if (isalnum(c) || c == '_') { out[j++] = (char)c; }
+            else { static const char *hex = "0123456789abcdef"; out[j++] = '_'; out[j++] = hex[(c>>4)&0xF]; out[j++] = hex[c&0xF]; }
+        }
+        out[j] = 0;
+        return out;
+    }
 }
 
 VarType type_keyword_to_vartype(const char *name) {
