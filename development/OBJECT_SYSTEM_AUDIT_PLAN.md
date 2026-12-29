@@ -104,7 +104,7 @@ Goal: make plain objects behave like real object values.
 ### Phase D — equality/print semantics (PARTIAL)
 
 - **Done (2026-12-29):** fixed wrong-true object comparison for named object vars (`a == b` no longer returns true for different vars; native emits identity check for known object schema vars; interp compares V_OBJ/V_ARR by identity instead of numeric fallback). Interp whole-object print normalized to `object` (matches native).
-- **Still open:** deep structural equality/content comparison not implemented; inline object-literal equality expressions may be unsupported by parser; define final semantics and add regressions (including `{"x":1} == {"x":999}` form).
+- **Still open:** deep structural equality/content comparison not implemented; inline object-literal expressions now parse, but equality is identity-based and inline comparison formatting may fall back to numeric `0/1` in compiled path; define final semantics and add regressions.
 
 ## Acceptance criteria
 

@@ -1054,7 +1054,46 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     while (lexer->current < lexer->count) {
         Token tok = lexer_peek(lexer);
         if (tok.type == TOKEN_NEWLINE || tok.type == TOKEN_EOF) break;
-        if (tok.type == TOKEN_LBRACE) break;
+        if (tok.type == TOKEN_LBRACE) {
+            /* Object literal expression: parse and emit as objh handle. */
+            static int _obj_expr_ctr = 0;
+            char *_tmpn = _ltng_cfmt("__expr_obj_%d", ++_obj_expr_ctr);
+            char *_tmpm = mangle_name_alloc(_tmpn ? _tmpn : "__expr_obj");
+            if (_tmpn) free(_tmpn);
+            lexer_next(lexer); /* consume { */
+            parse_object_literal(lexer, table, _tmpm, 0, 0);
+            const char *_ocname = symbol_table_get_cname(table, _tmpm);
+            ObjSchema *_osc = obj_lookup(_ocname ? _ocname : _tmpm);
+            if (_osc) {
+                CE_SNPRINTF_ADD("({ _ltng_objh *__oh=_ltng_objh_new(%d);", _osc->count);
+                for (int _oi = 0; _oi < _osc->count; _oi++) {
+                    char *_fv = obj_resolve_field_alloc(_ocname ? _ocname : _tmpm, _osc->fields[_oi].name);
+                    if (_osc->fields[_oi].type == TYPE_OBJECT) {
+                        ObjSchema *_sub = obj_lookup(_fv);
+                        if (_sub) {
+                            CE_SNPRINTF_ADD(" { _ltng_objh *__sh=_ltng_objh_new(%d);", _sub->count);
+                            for (int _si = 0; _si < _sub->count; _si++) {
+                                char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                                CE_SNPRINTF_ADD(" _ltng_objh_set(__sh,\"%s\",%s?%s:\"\");", _sub->fields[_si].name, _sf, _sf);
+                                free(_sf);
+                            }
+                            CE_SNPRINTF_ADD(" char *__sb=_ltng_objh_box(__sh); _ltng_objh_set(__oh,\"%s\",__sb); }", _osc->fields[_oi].name);
+                        } else {
+                            CE_SNPRINTF_ADD(" _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                        }
+                    } else {
+                        CE_SNPRINTF_ADD(" _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                    }
+                    free(_fv);
+                }
+                CE_SNPRINTF_ADD(" char *__ob=_ltng_objh_box(__oh); __ob; })");
+            } else {
+                CE_SNPRINTF_ADD("\"object\"");
+            }
+            free(_tmpm);
+            result_type = TYPE_OBJECT;
+            continue;
+        }
         if (tok.type == TOKEN_RBRACE && paren_depth == 0) break;
         if ((tok.type == TOKEN_RPAREN || tok.type == TOKEN_RBRACKET) && paren_depth == 0 && stop_on_rparen) break;
         if (tok.type == TOKEN_COMMA && stop_on_comma) break;

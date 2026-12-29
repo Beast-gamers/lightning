@@ -929,7 +929,7 @@ void parse_write(Lexer *lexer, SymbolTable *table) {
         }
     }
 
-    if (first.type == TOKEN_LBRACKET ||
+    if (first.type == TOKEN_LBRACKET || first.type == TOKEN_LBRACE ||
         first.type == TOKEN_LPAREN || first.type == TOKEN_MINUS || first.type == TOKEN_BANG ||
         first.type == TOKEN_PLUS_PLUS || first.type == TOKEN_MINUS_MINUS ||
         has_operator_ahead(lexer) || is_conv_call ||

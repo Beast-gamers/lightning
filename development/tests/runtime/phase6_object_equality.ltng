@@ -1,0 +1,7 @@
+let a = {"x": 1}
+let b = {"x": 999}
+let c = a
+write(a == b)
+write(a == a)
+write(a == c)
+write(a != b)

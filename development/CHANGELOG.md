@@ -1,3 +1,17 @@
+## 2026-12-29 (Inline object literal expression parsing + equality regression)
+
+### Fixed
+- Parser: accept object-literal expressions starting with `{...}` in expression contexts (including write-arg expression path), enabling inline object literal comparison/parsing cases.
+
+### Added
+- Regression: `development/tests/runtime/phase6_object_equality.ltng` (named-object equality identity semantics).
+
+### Verified
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-29 (Object equality/print consistency partial fix)
 
 ### Fixed
