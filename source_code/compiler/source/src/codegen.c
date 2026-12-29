@@ -1417,6 +1417,27 @@ static void codegen_read(FILE *out, ASTNode *node, int indent) {
 }
 
 static void codegen_set(FILE *out, ASTNode *node, int indent) {
+    /* No-schema object bracket property set: set o["key"] = expr */
+    if (node->array_index && node->array_index[0] && node->type == NODE_SET) {
+        pad(out, indent);
+        if (node->var_type == TYPE_INT) {
+            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_int((long long)(%s))); } }\n",
+                node->name, node->array_index, node->value);
+        } else if (node->var_type == TYPE_FLOAT) {
+            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_float((double)(%s))); } }\n",
+                node->name, node->array_index, node->value);
+        } else if (node->var_type == TYPE_NUM) {
+            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_num((double)(%s))); } }\n",
+                node->name, node->array_index, node->value);
+        } else if (node->var_type == TYPE_BOOL) {
+            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_bool((%s)?1:0)); } }\n",
+                node->name, node->array_index, node->value);
+        } else {
+            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_set(__oh, \"%s\", (%s)?(%s):\"\"); } }\n",
+                node->name, node->array_index, node->value, node->value);
+        }
+        return;
+    }
     if (node->var_type == TYPE_ARRAY) {
         char *arrname = _ltng_cfmt("%s__ah->d", node->name ? node->name : "");
         if (node->is_expr && node->array_elem_count == 0) {

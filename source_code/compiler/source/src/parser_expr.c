@@ -2101,7 +2101,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                     if (!_ob_cname || !_ob_cname[0]) _ob_cname = _ob_m;
                     ObjSchema *_ob_sc = (_ob_vt == TYPE_OBJECT || obj_lookup(_ob_cname) || obj_lookup(_ob_m)) ? (obj_lookup(_ob_cname) ? obj_lookup(_ob_cname) : obj_lookup(_ob_m)) : NULL;
                     Token _bk1 = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : lexer_peek(lexer);
-                    if (_ob_vt != TYPE_ARRAY && (_ob_vt == TYPE_OBJECT || _ob_sc != NULL) && _bk1.type == TOKEN_STRING) {
+                    if (_ob_vt != TYPE_ARRAY && _bk1.type == TOKEN_STRING) {
                         lexer_next(lexer); /* [ */
                         Token _k = lexer_next(lexer); /* string key */
                         if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);

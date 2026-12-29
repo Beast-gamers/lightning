@@ -4203,7 +4203,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             VarType _ovt = symbol_table_get(table, mangled);
             ObjSchema *_osc2 = obj_lookup(cname); if(!_osc2) _osc2 = obj_lookup(mangled);
             Token _bk1 = lexer_peek(lexer);
-            if (_ovt != TYPE_ARRAY && _osc2 != NULL && _bk1.type == TOKEN_STRING) {
+            if (_ovt != TYPE_ARRAY && _bk1.type == TOKEN_STRING) {
                 Token _k = lexer_next(lexer);
                 if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
                     error_state_add(parser_errors, _k.line, _k.col, "Expected ']' after object key");
@@ -4217,19 +4217,24 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 }
                 char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
                 VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
-                char *fv = obj_resolve_field_alloc(cname, _k.value);
-                /* find field type if schema known */
-                VarType ftype = TYPE_STRING;
                 if (_osc2) {
+                    char *fv = obj_resolve_field_alloc(cname, _k.value);
+                    VarType ftype = TYPE_STRING;
                     for (int oi=0; oi<_osc2->count; oi++) { if (strcmp(_osc2->fields[oi].name,_k.value)==0){ ftype=_osc2->fields[oi].type; break; } }
-                } else if (et != TYPE_NULL) {
-                    ftype = et;
+                    ASTNode *sn = create_node(NODE_SET, fv, expr);
+                    sn->var_type = ftype;
+                    sn->is_expr = 1;
+                    emit(sn);
+                    free(fv);
+                } else {
+                    /* no-schema objh handle: mutate object property at runtime */
+                    ASTNode *sn = create_node(NODE_SET, cname, expr);
+                    sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
+                    sn->is_expr = 1;
+                    sn->array_index = ltng_strdup(_k.value); /* property key marker */
+                    emit(sn);
                 }
-                ASTNode *sn = create_node(NODE_SET, fv, expr);
-                sn->var_type = ftype;
-                sn->is_expr = 1;
-                emit(sn);
-                free(fv); free(expr); free(mangled);
+                free(expr); free(mangled);
                 return;
             }
         }

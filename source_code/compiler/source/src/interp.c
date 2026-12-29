@@ -5785,6 +5785,21 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_SET: {
+            /* No-schema object bracket property set: set o["key"] = expr */
+            if (n->array_index && n->array_index[0]) {
+                Val v = eval_node(rt,e,n);
+                if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
+                Bind *bb = env_find(e, n->name);
+                if (bb && bb->v.tag == V_OBJ) {
+                    obj_set(&bb->v, n->array_index, v);
+                } else {
+                    /* unsupported object handle form: avoid wrong output */
+                    vfree(&v);
+                    rt->flow = FL_UNSUP;
+                    snprintf(rt->err, sizeof(rt->err), "unsupported object bracket set on non-V_OBJ");
+                }
+                break;
+            }
             /* Object-literal assignment is lowered to a placeholder value by
              * codegen; materialize it from the parser schema so flattened
              * field reads (name__field) resolve in the interpreter. */

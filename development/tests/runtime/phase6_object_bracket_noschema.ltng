@@ -1,0 +1,6 @@
+let arr = [{"name": "a", "x hi": 1}]
+let o = arr[1]
+set o["name"] = "b"
+set o["x hi"] = 9
+write(o["name"])
+write(o["x hi"])

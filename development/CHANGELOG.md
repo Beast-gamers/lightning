@@ -1,3 +1,18 @@
+## 2026-12-29 (Object bracket assignment no-schema fix)
+
+### Fixed
+- Bracket property assignment now works for no-schema/dynamic object handles too (e.g. object pulled from array/object-handle value): `set o["key"] = ...` updates handle in native and V_OBJ in interp (safe fallback when not V_OBJ).
+- Bracket read condition loosened to allow string-key property access on non-array dynamic values.
+
+### Added
+- Regression: `development/tests/runtime/phase6_object_bracket_noschema.ltng`.
+
+### Verified
+- Suite 1 interp (`--run`): PASS=285 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=285 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-29 (JS-style object bracket property access)
 
 ### Fixed/Added
