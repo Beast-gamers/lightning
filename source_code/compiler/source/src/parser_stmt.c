@@ -2396,6 +2396,7 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
     node->var_type = TYPE_OBJECT;
     node->is_expr = 0;
     emit(node);
+    objschema_free(&schema);
     free(cname_owned);
     return 1;
 }
