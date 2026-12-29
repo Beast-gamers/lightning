@@ -1,0 +1,4 @@
+let o = {nested: {"x y": 1, ok: 2}}
+write(o.nested["x y"])
+write(o.nested["ok"])
+write(o["nested"]["x y"])
