@@ -1,0 +1,4 @@
+let o = {hi: 5, bye: 6, name: "ok"}
+write(o.hi)
+write(o.bye)
+write(o.name)

@@ -1,3 +1,17 @@
+## 2026-12-30 (Unquoted identifier object keys)
+
+### Changed
+- Object literals now accept unquoted identifier keys when they match variable naming standards (e.g. `{hi: 5, bye: 6}`), while still supporting quoted JSON-style keys.
+
+### Added
+- Regression: `development/tests/runtime/phase6_object_unquoted_keys.ltng`.
+
+### Verified
+- Suite 1 interp (`--run`): PASS=286 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=286 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-29 (Object bracket assignment no-schema fix)
 
 ### Fixed

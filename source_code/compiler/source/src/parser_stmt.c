@@ -2180,11 +2180,17 @@ static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const c
         if (lexer_peek(lexer).type == TOKEN_RBRACE) break;
 
         Token fname = lexer_next(lexer);
-        /* JSON-style quoted keys only */
-        if (fname.type != TOKEN_STRING) {
+        /* JSON-style quoted keys, or unquoted identifier keys (variable naming standard) */
+        if (fname.type != TOKEN_STRING && fname.type != TOKEN_IDENT && !token_is_name(fname)) {
             error_state_add(parser_errors, fname.line, fname.col,
-                "Expected JSON string key in object literal");
+                "Expected object key (quoted string or identifier) in object literal");
             if (fname.type == TOKEN_EOF) break;
+            continue;
+        }
+        /* reject true/false/null as bare keys to avoid ambiguity with value literals */
+        if (fname.type != TOKEN_STRING && (strcmp(fname.value, "true") == 0 || strcmp(fname.value, "false") == 0 || strcmp(fname.value, "null") == 0)) {
+            error_state_add(parser_errors, fname.line, fname.col,
+                "Expected object key (quoted string or identifier) in object literal");
             continue;
         }
 
