@@ -1,3 +1,20 @@
+## 2026-12-29 (Object equality/print consistency partial fix)
+
+### Fixed
+- Named object var comparisons no longer return wrong-true due to shared `"object"` backing (native emits identity check for known object schema vars).
+- Interp: V_OBJ/V_ARR comparisons use identity (pointer) instead of numeric/stringified fallback.
+- Interp: whole-object print now outputs `object` (consistent with native).
+
+### Known issues (still open)
+- Deep structural object equality/content comparison is not implemented.
+- Inline object-literal equality expressions may be unsupported by parser.
+
+### Verified
+- Suite 1 interp (`--run`): PASS=282 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 2 interp (`--run`): PASS=360 FAIL=0 SKIP=0 FALLBACKS=0
+- Suite 1 native: PASS=282 FAIL=0 SKIP=0
+- Suite 2 native: PASS=360 FAIL=0 SKIP=0
+
 ## 2026-12-29 (Nested unknown-schema object field access)
 
 ### Fixed

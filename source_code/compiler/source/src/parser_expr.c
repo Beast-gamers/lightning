@@ -660,6 +660,22 @@ void normalize_or_expr(char **bufp, int *cap, int array_access_used, SymbolTable
                 }
                 free(ltmp); free(rtmp); }
             }
+            /* Object equality: known object vars are compared by identity (var name), not backing string. */
+            if ((strcmp(ops[i], "==") == 0 || strcmp(ops[i], "!=") == 0)) {
+                char *_ol = ltng_strdup(left ? left : ""); char *_or2 = ltng_strdup(right ? right : "");
+                if(_ol && _or2){ trim_c_expr(_ol); trim_c_expr(_or2);
+                    ObjSchema *_osl = obj_lookup(_ol); ObjSchema *_osr = obj_lookup(_or2);
+                    if(_osl && _osr){
+                        int _same = (strcmp(_ol,_or2)==0);
+                                                int _res = (strcmp(ops[i],"!=")==0) ? (_same ? 0 : 1) : (_same ? 1 : 0);
+                        if (_res) BUF_SET(bufp, cap, "(1==1)");
+                        else BUF_SET(bufp, cap, "(1==0)");
+                        free(_ol); free(_or2); free(left); free(right);
+                        return;
+                    }
+                }
+                free(_ol); free(_or2);
+            }
             if (is_str_cmp) {
                 /* But if it's actually a numeric-conversion helper vs numeric literal/value, compare numerically */
                 {

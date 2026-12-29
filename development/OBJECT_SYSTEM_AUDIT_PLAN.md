@@ -101,11 +101,10 @@ Goal: make plain objects behave like real object values.
 - Keep existing array-of-object behavior.
 - Add regressions: param field read, nested param field read, object return in interp/native.
 
-### Phase D — equality/print semantics
+### Phase D — equality/print semantics (PARTIAL)
 
-- Define semantics explicitly (content/deep equality vs identity; JSON-style print or stable object print).
-- Implement consistently in native+interp.
-- Add regressions (including previous failing case `{"x":1} == {"x":999}` => false).
+- **Done (2026-12-29):** fixed wrong-true object comparison for named object vars (`a == b` no longer returns true for different vars; native emits identity check for known object schema vars; interp compares V_OBJ/V_ARR by identity instead of numeric fallback). Interp whole-object print normalized to `object` (matches native).
+- **Still open:** deep structural equality/content comparison not implemented; inline object-literal equality expressions may be unsupported by parser; define final semantics and add regressions (including `{"x":1} == {"x":999}` form).
 
 ## Acceptance criteria
 

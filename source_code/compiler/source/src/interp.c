@@ -216,7 +216,7 @@ static char *vtos(const Val*v){
             }
             return out;
         }
-        case V_OBJ:return Sdup("[object]");
+        case V_OBJ:return Sdup("object");
         default:return Sdup("");
     }
 }
@@ -2711,7 +2711,11 @@ static Val parse_cmp(R*rt,Env*e,const char**pp){
     for(;;){ const char*p=ws(*pp); int op=0; if(p[0]=='='&&p[1]=='='){op=1;p+=2;} else if(p[0]=='!'&&p[1]=='='){op=2;p+=2;} else if(p[0]=='<'&&p[1]=='='){op=5;p+=2;} else if(p[0]=='>'&&p[1]=='='){op=6;p+=2;} else if(p[0]=='<'&&p[1]!='<'){op=3;p+=1;} else if(p[0]=='>'&&p[1]!='>'){op=4;p+=1;} else { *pp=p; return l; }
         *pp=p; Val r=parse_add(rt,e,pp); if(rt->flow!=FL_NONE){ vfree(&l); vfree(&r); return Vnull(); }
         int res=0;
-        if(l.tag==V_STR||r.tag==V_STR){ char*ls=vtos(&l),*rs=vtos(&r); int c=strcmp(ls,rs); free(ls); free(rs); if(op==1)res=c==0; else if(op==2)res=c!=0; else if(op==3)res=c<0; else if(op==4)res=c>0; else if(op==5)res=c<=0; else res=c>=0; }
+        if((l.tag==V_OBJ && r.tag==V_OBJ) || (l.tag==V_ARR && r.tag==V_ARR)){
+            int same = (l.tag==V_OBJ) ? (l.o == r.o) : (l.a == r.a);
+            if(op==1) res=same; else if(op==2) res=!same; else { double a=vton(&l),b=vton(&r); if(op==3)res=a<b; else if(op==4)res=a>b; else if(op==5)res=a<=b; else res=a>=b; }
+        }
+        else if(l.tag==V_STR||r.tag==V_STR){ char*ls=vtos(&l),*rs=vtos(&r); int c=strcmp(ls,rs); free(ls); free(rs); if(op==1)res=c==0; else if(op==2)res=c!=0; else if(op==3)res=c<0; else if(op==4)res=c>0; else if(op==5)res=c<=0; else res=c>=0; }
         else { double a=vton(&l),b=vton(&r); if(op==1)res=a==b; else if(op==2)res=a!=b; else if(op==3)res=a<b; else if(op==4)res=a>b; else if(op==5)res=a<=b; else res=a>=b; }
         vfree(&l); vfree(&r); l=Vbool_cmp(res?1:0);
     }
