@@ -1019,7 +1019,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     int out_size = *out_cap;
     int pos = 0;
 #define CE_SYNC() do { *outp = out; *out_cap = out_size; } while(0)
-#define CE_GROW(need) do {     int _need = (need);     if (pos + _need + 1 > out_size) {         int _nc = out_size * 2;         if (_nc < pos + _need + 1) _nc = pos + _need + 1;         char *_nb = (char*)realloc(out, _nc);         if (!_nb) { CE_SYNC(); return result_type; }         out = _nb; out_size = _nc; CE_SYNC();     } } while(0)
+#define CE_GROW(need) do {     int _need = (need);     if (pos + _need + 1 > out_size) {         int _nc = out_size * 2;         if (_nc < pos + _need + 1) _nc = pos + _need + 1;         char *_nb = (char*)realloc(out, _nc);         if (!_nb) { CE_SYNC(); if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type; }         out = _nb; out_size = _nc; CE_SYNC();     } } while(0)
 #define CE_SNPRINTF_ADD(...) do { \
     for(;;) { CE_GROW(256); int _sn = snprintf(out + pos, out_size - pos, __VA_ARGS__); \
         if (_sn < 0) { out[pos]=0; break; } \
@@ -1335,7 +1335,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         if (out_sc) *out_sc = sc;
                         if (out_el) *out_el = el;
                         if (out_ec) *out_ec = ec;
-                        return result_type;
+                        if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type;
                     }
                     /* Inside parens: continue so outer paren/ops are processed */
                     continue;
@@ -2906,7 +2906,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                                 "(int)(%s)", lenname);
                                             result_type = TYPE_INT;
                                             free(arrname); free(lenname); free(capname);
-                                            return result_type;
+                                            if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type;
                                         }
 
                                         /* Array methods with (args) */
@@ -4776,7 +4776,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 if (out_sc) *out_sc = sc;
                 if (out_el) *out_el = el;
                 if (out_ec) *out_ec = ec;
-                return result_type;
+                if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type;
             }
         }
     }
@@ -4805,7 +4805,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
             if (out_sc) *out_sc = sc;
             if (out_el) *out_el = el;
             if (out_ec) *out_ec = ec;
-            return result_type;
+            if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type;
         }
     }
     if (has_string_concat || has_string_mult || array_access_used || (result_type == TYPE_STRING && (strstr(out, "+") != NULL || strstr(out, "*") != NULL))) {
@@ -5151,7 +5151,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
     if (out_sc) *out_sc = sc;
     if (out_el) *out_el = el;
     if (out_ec) *out_ec = ec;
-    return result_type;
+    if (!type_locked && comparison_or_logical && !arithmetic_used && !arith_consumed_bool && result_type == TYPE_INT) { result_type = TYPE_BOOL; } return result_type;
 }
 
 const char *var_type_name(VarType t) {

@@ -40,13 +40,13 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **What:** if base is not `V_OBJ` (e.g. boxed handle string form), interp returns `FL_UNSUP` (safe fallback to native compile path) instead of mutating handle form directly.
 - **Impact:** no interp-native mutation for that representation; safe but slower and indicates representation split.
 
-### 6) BUG/GAP — Equality semantics incomplete (Phase D partial)
-- **Where:** `parser_expr.c` (native expr equality), `interp.c` (`parse_cmp`, `vtos`)
+### 6) PARTIAL FIX — Equality semantics/printing
+- **Where:** `parser_expr.c` (native expr equality/type), `interp.c` (`parse_cmp`, `vtos`)
 - **What:** named schema-object var comparisons use identity (not deep/content equality). Interp compares V_OBJ/V_ARR by pointer identity. Whole-object print is `"object"`.
-- **Known symptoms:**
-  - Inline object-literal equality parses but bool formatting may degrade to numeric `0/1` in compiled expression path (not `true/false`) (e.g. `write({"x":1} == {"x":999})` prints `0` in both modes; not wrong-true, but wrong display/type).
-  - Deep structural equality not implemented.
-- **Needs:** explicit semantics decision (identity vs structural) + tests.
+- **Fixed:** inline object-literal comparisons no longer print numeric `0/1`; comparison/logical result type is normalized to bool (`write({"x":1} == {"x":999})` -> `false`, `!=` -> `true`).
+- **Regression:** `development/tests/runtime/phase6_object_inline_compare.ltng`
+- **Still open:** deep structural equality not implemented (identity semantics remain).
+
 
 ### 7) RISK — No-schema bracket read typing is weak
 - **Where:** `parser_expr.c` no-schema bracket read emits `_ltng_objh_field(...)`
