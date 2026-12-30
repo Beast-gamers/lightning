@@ -42,3 +42,5 @@ Index of documentation/planning files and their purpose.
 ## Build/source (reference)
 - `source_code/compiler/` — Compiler/interpreter source (`source/src/*.c`).
 - `source_code/builds/` — Build scripts, packaged binaries, platform wrappers/installers.
+
+- `OBJECT_SYSTEM_FIX_PLAN.md`: detailed implementation plan for remaining object bugs/gaps (desync, computed keys, parity, semantics).
