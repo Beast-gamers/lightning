@@ -4210,7 +4210,7 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
             VarType _ovt = symbol_table_get(table, mangled);
             ObjSchema *_osc2 = obj_lookup(cname); if(!_osc2) _osc2 = obj_lookup(mangled);
             Token _bk1 = lexer_peek(lexer);
-            if (_ovt != TYPE_ARRAY && _bk1.type == TOKEN_STRING) {
+            if ((_ovt != TYPE_ARRAY || symbol_table_is_param(table, mangled)) && _bk1.type == TOKEN_STRING) {
                 Token _k = lexer_next(lexer);
                 if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
                     error_state_add(parser_errors, _k.line, _k.col, "Expected ']' after object key");

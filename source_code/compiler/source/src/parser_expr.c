@@ -3441,6 +3441,41 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         VarType vt = symbol_table_get(table, mangled);
 
                         if (vt == TYPE_ARRAY) {
+                            Token _idx1s = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : nxt;
+                            if (_idx1s.type == TOKEN_STRING && symbol_table_is_param(table, mangled)) {
+                                /* object property access (string key) on dynamic/unknown-typed param */
+                                lexer_next(lexer); /* [ */
+                                Token _k = lexer_next(lexer); /* string key */
+                                if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
+                                const char *cname2 = symbol_table_get_cname(table, mangled);
+                                if (!cname2 || !cname2[0]) cname2 = mangled;
+                                char *_cur = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", cname2, _k.value);
+                                while (1) {
+                                    if (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                                        Token _nf2 = lexer->tokens[lexer->current + 1];
+                                        Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                                        if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                                        if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                                        lexer_next(lexer); Token _nft = lexer_next(lexer);
+                                        char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                        free(_cur); _cur = _next; continue;
+                                    }
+                                    if (lexer_peek(lexer).type == TOKEN_LBRACKET && lexer->current + 2 < lexer->count &&
+                                        lexer->tokens[lexer->current + 1].type == TOKEN_STRING &&
+                                        lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                                        lexer_next(lexer); Token _nft = lexer_next(lexer); lexer_next(lexer);
+                                        char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                        free(_cur); _cur = _next; continue;
+                                    }
+                                    break;
+                                }
+                                CE_SNPRINTF_ADD("%s", _cur);
+                                free(_cur);
+                                if (!type_locked) result_type = TYPE_NULL;
+                                array_access_used = 1;
+                                free(mangled);
+                                continue;
+                            }
                             int idx_cap_ie = 4, index_count = 0;
                             char **index_exprs = (char**)malloc(idx_cap_ie * sizeof(char*));
                             if (!index_exprs) { error_state_add(parser_errors, nxt.line, nxt.col, "Out of memory"); skip_to_newline(lexer); return TYPE_NULL; }

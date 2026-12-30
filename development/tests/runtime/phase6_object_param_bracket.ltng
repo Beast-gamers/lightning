@@ -1,0 +1,10 @@
+function get(o) {
+    return o["name"]
+}
+function get2(o) {
+    return o["x hi"]
+}
+let o = {name: "ok", "x hi": 5}
+set o["x hi"] = 9
+write(get(o))
+write(get2(o))

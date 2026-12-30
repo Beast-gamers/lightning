@@ -3657,6 +3657,12 @@ void codegen(Program *program, SymbolTable *table, FILE *out, ErrorState *errors
                     fprintf(out, "    _ltng_ah *%s__ah = _ltng_v_ah(_a_%s); if(!%s__ah) %s__ah = _ltng_ah_new_copy(NULL,0,0);\n",
                         p->name, p->name, p->name, p->name);
                     fprintf(out, "    _ltng_at_track(&%s__ah);\n", p->name);
+                    /* also bind as dynamic string for object-property access on dynamic params */
+                    if (p->array_dim_count <= 0) {
+                        fprintf(out, "    LtngValue _ltng_vp_%s = _a_%s;\n", p->name, p->name);
+                        fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_ltng_vp_%s));\n", p->name, p->name);
+                        fprintf(out, "    _ltng_locals_track_slot(&%s);\n", p->name);
+                    }
                 } else if (is_var_captured_by_nested(fn, program->functions, p->name)) {
                     fprintf(out, "    LtngValue _ltng_vp_%s = _a_%s;\n", p->name, p->name);
                     fprintf(out, "    char *%s = _ltng_ds_new(_ltng_v_cstr(_ltng_vp_%s));\n", p->name, p->name);
