@@ -2187,10 +2187,10 @@ static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const c
             if (fname.type == TOKEN_EOF) break;
             continue;
         }
-        /* reject true/false/null as bare keys to avoid ambiguity with value literals */
-        if (fname.type != TOKEN_STRING && (strcmp(fname.value, "true") == 0 || strcmp(fname.value, "false") == 0 || strcmp(fname.value, "null") == 0)) {
+        /* reject reserved words as bare keys (ambiguous / not variable-name identifiers) */
+        if (fname.type != TOKEN_STRING && is_ltng_reserved(fname.value)) {
             error_state_add(parser_errors, fname.line, fname.col,
-                "Expected object key (quoted string or identifier) in object literal");
+                "Cannot use reserved word as unquoted object key");
             continue;
         }
 
