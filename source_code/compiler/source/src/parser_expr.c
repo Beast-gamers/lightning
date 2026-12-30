@@ -1091,7 +1091,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                 CE_SNPRINTF_ADD("\"object\"");
             }
             free(_tmpm);
-            result_type = TYPE_OBJECT;
+            if (!type_locked && !comparison_or_logical) result_type = TYPE_OBJECT;
             continue;
         }
         if (tok.type == TOKEN_RBRACE && paren_depth == 0) break;

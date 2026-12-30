@@ -2166,7 +2166,7 @@ int try_parse_sole_call_expr(Lexer *lexer, SymbolTable *table, char **cexpr, int
 }
 
 
-static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const char *cname, ObjSchema *schema) {
+static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const char *cname, ObjSchema *schema, int register_nested) {
     /* assumes '{' consumed. fills schema and registers nested object schemas. */
     memset(schema, 0, sizeof(*schema));
     schema->var = ltng_strdup(cname ? cname : "");
@@ -2218,7 +2218,7 @@ static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const c
             if (v.type == TOKEN_LBRACE) {
                 lexer_next(lexer);
                 ObjSchema _tmp;
-                parse_object_literal_schema(lexer, table, "__dup_obj__", &_tmp);
+                parse_object_literal_schema(lexer, table, "__dup_obj__", &_tmp, 0);
                 objschema_free(&_tmp);
             } else if (v.type == TOKEN_LBRACKET) {
                 static int _dup_arr = 0; _dup_arr++;
@@ -2319,14 +2319,14 @@ static int parse_object_literal_schema(Lexer *lexer, SymbolTable *table, const c
                 lexer_next(lexer); /* consume { */
                 char *subname = obj_resolve_field_alloc(cname, fname.value);
                 ObjSchema sub;
-                if (!parse_object_literal_schema(lexer, table, subname, &sub)) {
+                if (!parse_object_literal_schema(lexer, table, subname, &sub, register_nested)) {
                     free(subname);
                     objschema_free(&sub);
                     skip_to_newline(lexer);
                     while (lexer_peek(lexer).type == TOKEN_NEWLINE) lexer_next(lexer);
                     continue;
                 }
-                obj_register(subname, &sub);
+                if (register_nested) obj_register(subname, &sub);
                 f->type = TYPE_OBJECT;
                 free(f->value); f->value = ltng_strdup(subname);
                 objschema_free(&sub);
@@ -2372,7 +2372,7 @@ int parse_object_literal(Lexer *lexer, SymbolTable *table, const char *mangled, 
         cname = cname_owned;
     }
     ObjSchema schema;
-    if (!parse_object_literal_schema(lexer, table, cname, &schema)) {
+    if (!parse_object_literal_schema(lexer, table, cname, &schema, 1)) {
         objschema_free(&schema);
         free(cname_owned);
         return 0;
