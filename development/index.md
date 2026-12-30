@@ -16,6 +16,7 @@ Index of documentation/planning files and their purpose.
 - `development/index.md` — This index (file map and purpose).
 - `development/promt.md` — Main project prompt/spec: phased roadmap, rules, acceptance criteria.
 - `development/OBJECT_SYSTEM_AUDIT_PLAN.md` — Object-system audit findings and phased fix plan (`set x.a = 5` only; no `to` form).
+- `development/OBJECT_SYSTEM_BUGS.md` — Current object-system bug/risk/gap audit with repros and fix priority.
 - `development/PHASE_STATUS.md` — Phase-by-phase implementation/verification status log.
 - `development/PHASE1_PLAN.md` — Detailed Phase 1 (type system) plan and step tracking.
 - `development/CHANGELOG.md` — Chronological record of implemented changes/fixes/tests.
