@@ -1,0 +1,17 @@
+function bump(o) {
+    set o.x = 99
+    return o.x
+}
+function bump2(o) {
+    set o["y"] = 7
+    return o.y
+}
+function addField(o) {
+    set o.name = "bob"
+    return o.name
+}
+let o = {x: 1, y: 2}
+write(bump(o))
+write(bump2(o))
+let o2 = {name: "alice"}
+write(addField(o2))

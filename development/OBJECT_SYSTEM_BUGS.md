@@ -94,17 +94,16 @@ Parses/evaluates, but output/semantics need final spec (currently not deep equal
 5. Add computed-key support (`o[k]`, `set o[k]=...`) if desired by language spec.
 
 
-### 11) BUG — Bracket property access on untyped params can miscompile
+### 11) FIXED — Bracket property access on untyped params can miscompile
 - **Where:** `parser_expr.c` array-index expression path for TYPE_ARRAY-typed params
 - **What:** untyped params are often typed as TYPE_ARRAY; string-literal bracket access on them is currently rejected as `Array index must be numeric` in some paths. An attempted hook to treat string-key index as objh_field access miscompiled (codegen kept array param binding but body referenced object name), returning empty/wrong result.
-- **Repro:**
-  ```ltng
-  function get(o) {
-      return o["name"]
-  }
-  let o = {name: "ok"}
-  write(get(o))
-  ```
-- **Observed:** parse error (`Array index must be numeric`) on master; naive hook caused wrong empty output.
-- **Expected:** prints `ok`.
-- **Note:** dot access (`o.name`) works in this case.
+- **Fix:** parser string-key bracket hook for array-typed params + dual native binding (array-handle + dynamic string local) so objh reads work.
+- **Regression:** `development/tests/runtime/phase6_object_param_bracket.ltng`
+- **Status:** fixed in `c97ec67` (4 suites green).
+
+### 12) FIXED (callee-visible) — Dot field assignment on untyped/no-schema params unsupported
+- **Where:** `parser_stmt.c` object dot-field assignment path
+- **What:** `set o.x = 99` on an untyped/no-schema param produced `Unsupported object field assignment`.
+- **Fix:** when base object has no known schema, emit runtime objh-handle mutation (`NODE_SET` with property key), same shape as no-schema bracket set; `=` only (`to` rejected).
+- **Regression:** `development/tests/runtime/phase6_object_param_dotset.ltng`
+- **Status:** fixed (local). Caller-side mutation visibility for schema-known flattened locals passed as boxed call args remains limited by Bug #3 (dual representation desync).

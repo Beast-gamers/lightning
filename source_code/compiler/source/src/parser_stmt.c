@@ -4723,6 +4723,24 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         free(fv); free(cur_base); free(rm);
                         return;
                     }
+                } else if (osc == NULL && lexer_peek(lexer).type == TOKEN_EQUALS) {
+                    /* No-schema / untyped-param object dot property set: mutate objh handle at runtime */
+                    lexer_next(lexer); /* = */
+                    char *rhs = (char*)malloc(256); int rhs_cap256 = 256; if(rhs)rhs[0]=0;
+                    VarType rtype = collect_expression(lexer,table,&rhs,&rhs_cap256,0,0,NULL,NULL,NULL,NULL);
+                    ASTNode *sn = create_node(NODE_SET, cur_base, rhs);
+                    sn->var_type = (rtype != TYPE_NULL) ? rtype : TYPE_STRING;
+                    sn->is_expr = 1;
+                    sn->array_index = ltng_strdup(cur_fname.value);
+                    emit(sn);
+                    free(fv); free(cur_base); free(rm);
+                    return;
+                } else if (osc == NULL && lexer_peek(lexer).type == TOKEN_TO) {
+                    error_state_add(parser_errors, lexer_peek(lexer).line, lexer_peek(lexer).col,
+                        "Use '=' for object field assignment (e.g. set x.a = 5)");
+                    skip_to_newline(lexer);
+                    free(fv); free(cur_base); free(rm);
+                    return;
                 }
                 free(fv);
                 free(cur_base);
