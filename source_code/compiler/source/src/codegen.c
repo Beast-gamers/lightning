@@ -1618,6 +1618,31 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
             fprintf(out, "_ltng_v_string(%s)", a->value);
         }
     } else if (a->is_variable && a->value[0] != '\0') {
+        ObjSchema *_osc = obj_lookup(a->value);
+        if (_osc) {
+            fprintf(out, "({ _ltng_objh *__oh=_ltng_objh_new(%d);", _osc->count);
+            for(int _oi=0; _oi<_osc->count; _oi++){
+                char *_fv = obj_resolve_field_alloc(a->value, _osc->fields[_oi].name);
+                if (_osc->fields[_oi].type == TYPE_OBJECT) {
+                    ObjSchema *_sub = obj_lookup(_fv);
+                    if (_sub) {
+                        fprintf(out, " { _ltng_objh *__sh=_ltng_objh_new(%d);", _sub->count);
+                        for(int _si=0; _si<_sub->count; _si++){
+                            char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                            fprintf(out, " _ltng_objh_set(__sh,\"%s\",%s?%s:\"\");", _sub->fields[_si].name, _sf, _sf);
+                            free(_sf);
+                        }
+                        fprintf(out, " char *__sb=_ltng_objh_box(__sh); _ltng_objh_set(__oh,\"%s\",__sb); }", _osc->fields[_oi].name);
+                    } else {
+                        fprintf(out, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                    }
+                } else {
+                    fprintf(out, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", _osc->fields[_oi].name, _fv, _fv);
+                }
+                free(_fv);
+            }
+            fprintf(out, " _ltng_v_from_cstr(_ltng_objh_box(__oh)); })");
+        } else {
         /* Box based on known static type; unknown/NUM uses dynamic inference to preserve runtime tag. */
         if (a->var_type == TYPE_INT)
             fprintf(out, "_ltng_v_int((long long)atoll(%s ? %s : \"0\"))", a->value, a->value);
@@ -1629,6 +1654,7 @@ static void emit_arg_expr(FILE *out, ASTNode *a, int native_array) {
             fprintf(out, "_ltng_v_string(%s ? %s : \"\")", a->value, a->value);
         else
             fprintf(out, "_ltng_v_from_cstr_dyn(%s)", a->value);
+        }
     } else if ((a->var_type == TYPE_STRING || a->var_type == TYPE_OBJECT || a->var_type == TYPE_CHAR) && a->value[0] != '\0') {
         fprintf(out, "_ltng_v_string(%s)", a->value);
     } else if (a->var_type == TYPE_BOOL && a->value[0] != '\0') {
@@ -2938,15 +2964,112 @@ static void codegen_statement(FILE *out, ASTNode *node, SymbolTable *table, int 
                 break;
             }
             /* call statement - invoke and discard result */
-            pad(out, indent);
-            if (node->var_type == TYPE_ARRAY) {
-                /* Array-returning calls: unbox and free the ah; the boxed string is arena-managed. */
-                fprintf(out, "{ _ltng_ah *_dc = _ltng_ah_unbox(");
-                emit_call_expr(out, node);
-                fprintf(out, "); _ltng_ah_free(_dc); }\n");
-            } else {
-                emit_call_expr(out, node);
-                fprintf(out, ";\n");
+            {
+                /* #3 sync: for schema-known plain-var args, pass canonical objh snapshot and sync back after call */
+                int _has_sync = 0;
+                if (node->args && strcmp(node->name, "__ltng_indirect") != 0 && !node->rest_args) {
+                    for (ASTNode *_sa = node->args; _sa; _sa=_sa->next) {
+                        if (_sa->is_variable && _sa->value[0] && obj_lookup(_sa->value)) { _has_sync = 1; break; }
+                    }
+                }
+                ASTNode *_sfn = _has_sync ? cg_find_fn_by_cname(node->name) : NULL;
+                if (_sfn && _sfn->is_variadic) _has_sync = 0; /* keep simple */
+                if (_has_sync) {
+                    int cline = node->line > 0 ? node->line : 1;
+                    int ccol = node->col > 0 ? node->col : 1;
+                    pad(out, indent); fprintf(out, "{\n");
+                    /* build sync handles */
+                    int _ai=0;
+                    for (ASTNode *_sa=node->args; _sa; _sa=_sa->next,_ai++){
+                        ObjSchema *_osc = (_sa->is_variable && _sa->value[0]) ? obj_lookup(_sa->value) : NULL;
+                        if(!_osc) continue;
+                        pad(out, indent+1); fprintf(out, "_ltng_objh *__osync_%d = _ltng_objh_new(%d);\n", _ai, _osc->count);
+                        for(int _oi=0; _oi<_osc->count; _oi++){
+                            char *_fv = obj_resolve_field_alloc(_sa->value, _osc->fields[_oi].name);
+                            if (_osc->fields[_oi].type == TYPE_OBJECT) {
+                                ObjSchema *_sub = obj_lookup(_fv);
+                                if (_sub) {
+                                    pad(out, indent+1); fprintf(out, "{ _ltng_objh *__sh=_ltng_objh_new(%d);", _sub->count);
+                                    for(int _si=0; _si<_sub->count; _si++){
+                                        char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                                        fprintf(out, " _ltng_objh_set(__sh,\"%s\",%s?%s:\"\");", _sub->fields[_si].name, _sf, _sf);
+                                        free(_sf);
+                                    }
+                                    fprintf(out, " char *__sb=_ltng_objh_box(__sh); _ltng_objh_set(__osync_%d,\"%s\",__sb); }\n", _ai, _osc->fields[_oi].name);
+                                } else {
+                                    pad(out, indent+1); fprintf(out, "_ltng_objh_set(__osync_%d,\"%s\",%s?%s:\"\");\n", _ai, _osc->fields[_oi].name, _fv, _fv);
+                                }
+                            } else {
+                                pad(out, indent+1); fprintf(out, "_ltng_objh_set(__osync_%d,\"%s\",%s?%s:\"\");\n", _ai, _osc->fields[_oi].name, _fv, _fv);
+                            }
+                            free(_fv);
+                        }
+                    }
+                    /* emit call */
+                    pad(out, indent+1);
+                    int _ret_arr = _cg_call_returns_array(node->name);
+                    if (_ret_arr) {
+                        fprintf(out, "{ _ltng_ah *_dc = _ltng_ah_unbox(");
+                    }
+                    fprintf(out, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", node->name, cline, ccol);
+                    if (_sfn && _sfn->capture_count > 0) {
+                        for (int ci = 0; ci < _sfn->capture_count; ci++)
+                            fprintf(out, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _sfn->captures[ci]);
+                    }
+                    /* args */
+                    _ai=0;
+                    for (ASTNode *_sa=node->args; _sa; _sa=_sa->next,_ai++){
+                        fputs(", ", out);
+                        ObjSchema *_osc = (_sa->is_variable && _sa->value[0]) ? obj_lookup(_sa->value) : NULL;
+                        if(_osc){
+                            fprintf(out, "_ltng_v_from_cstr(_ltng_objh_box(__osync_%d))", _ai);
+                        } else {
+                            int na = _cg_call_param_is_array(node->name, _ai);
+                            emit_arg_expr(out, _sa, na);
+                        }
+                    }
+                    fprintf(out, "))");
+                    if (_ret_arr) fprintf(out, "); _ltng_ah_free(_dc); }");
+                    fprintf(out, ";\n");
+                    /* sync back */
+                    _ai=0;
+                    for (ASTNode *_sa=node->args; _sa; _sa=_sa->next,_ai++){
+                        ObjSchema *_osc = (_sa->is_variable && _sa->value[0]) ? obj_lookup(_sa->value) : NULL;
+                        if(!_osc) continue;
+                        for(int _oi=0; _oi<_osc->count; _oi++){
+                            char *_fv = obj_resolve_field_alloc(_sa->value, _osc->fields[_oi].name);
+                            if (_osc->fields[_oi].type == TYPE_OBJECT) {
+                                ObjSchema *_sub = obj_lookup(_fv);
+                                if (_sub) {
+                                    pad(out, indent+1); fprintf(out, "{ _ltng_objh *__ohs=_ltng_objh_unbox(_ltng_objh_get(__osync_%d,\"%s\")); if(__ohs){\n", _ai, _osc->fields[_oi].name);
+                                    for(int _si=0; _si<_sub->count; _si++){
+                                        char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                                        pad(out, indent+2); fprintf(out, "_ltng_ds_set(&%s, _ltng_objh_get(__ohs,\"%s\"));\n", _sf, _sub->fields[_si].name);
+                                        free(_sf);
+                                    }
+                                    pad(out, indent+1); fprintf(out, "} }\n");
+                                } else {
+                                    pad(out, indent+1); fprintf(out, "_ltng_ds_set(&%s, _ltng_objh_get(__osync_%d,\"%s\"));\n", _fv, _ai, _osc->fields[_oi].name);
+                                }
+                            } else {
+                                pad(out, indent+1); fprintf(out, "_ltng_ds_set(&%s, _ltng_objh_get(__osync_%d,\"%s\"));\n", _fv, _ai, _osc->fields[_oi].name);
+                            }
+                            free(_fv);
+                        }
+                    }
+                    pad(out, indent); fprintf(out, "}\n");
+                } else {
+                    pad(out, indent);
+                    if (node->var_type == TYPE_ARRAY) {
+                        /* Array-returning calls: unbox and free the ah; the boxed string is arena-managed. */
+                        fprintf(out, "{ _ltng_ah *_dc = _ltng_ah_unbox(");
+                        emit_call_expr(out, node);
+                        fprintf(out, "); _ltng_ah_free(_dc); }\n");
+                    } else {
+                        emit_call_expr(out, node);
+                        fprintf(out, ";\n");
+                    }
+                }
             }
             break;
         }

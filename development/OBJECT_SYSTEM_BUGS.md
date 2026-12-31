@@ -23,11 +23,13 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **Regression:** `development/tests/runtime/phase6_object_dot_bracket_chain.ltng`
 - **Status:** fixed in `21746fa` (4 suites green).
 
-### 3) RISK — Dual representation desync (flattened fields vs objh handle)
+### 3) PARTIAL FIX — Dual representation desync (flattened fields vs objh handle)
 - **Where:** schema-known object locals + call-boundary boxing (`parser_stmt.c` arg boxing), object set paths (`parser_stmt.c`/`codegen.c`/`interp.c`)
 - **What:** schema-known locals are stored as flattened fields (`name__field`), while some paths box/pass as objh handles. Dot/bracket assignment for schema-known locals updates flattened fields only (no objh handle sync). No-schema bracket set mutates objh handle in place (no flattened sync). 
 - **Impact:** same logical object can diverge depending on which representation is observed/mutated (especially after boxing/cross-boundary use).
-- **Needs:** explicit single source of truth or synchronization rule.
+- **Fixed (partial):** statement-call args (native codegen) now pass a real objh snapshot for schema-known plain vars and sync flattened fields back after call; interp AST call path passes `schema_object_val` and syncs mutated fields back; native `emit_arg_expr` now boxes schema-known vars as objh snapshots (fixes statement-call callee-visible mutation on native).
+- **Regression:** `development/tests/runtime/phase6_object_call_mutate.ltng`
+- **Still open:** caller-visible mutation sync for expression-position/lowered calls (e.g. `let r = bump(p)` / inline call args), canonical handle identity, and general flattened<->objh sync rule.
 
 ### 4) GAP — Computed bracket keys not supported
 - **Where:** parser object bracket read/set (`parser_expr.c`, `parser_stmt.c`)

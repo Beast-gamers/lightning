@@ -3315,8 +3315,17 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     }
     if(!fn){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported call: %s", name); return Vnull(); }
     /* eval args (fixed + variadic rest) */
-    Val args[64]; int argc=0; ASTNode *a=call->args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
-    a=call->rest_args; while(a && argc<64){ args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
+    Val args[64]; int argc=0; const char *sync_name[64]; ObjSchema *sync_sc[64];
+    ASTNode *a=call->args;
+    while(a && argc<64){
+        sync_name[argc]=NULL; sync_sc[argc]=NULL;
+        if(a->is_variable && a->value && a->value[0] && (!a->array_index || !a->array_index[0])){
+            ObjSchema *_osc = obj_lookup(a->value);
+            if(_osc){ Bind *_pb = env_find(global_parent, a->value); if(_pb){ sync_name[argc]=a->value; sync_sc[argc]=_osc; args[argc++]=schema_object_val(rt, global_parent, a->value); a=a->next; continue; } }
+        }
+        args[argc++]=eval_node(rt, global_parent, a); a=a->next;
+    }
+    a=call->rest_args; while(a && argc<64){ sync_name[argc]=NULL; sync_sc[argc]=NULL; args[argc++]=eval_node(rt, global_parent, a); a=a->next; }
     Env *local = env_new(global_parent);
     /* bind params */
     int pi=0;
@@ -3350,6 +3359,33 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     /* restore if not exit/unsup/err */
     if(rt->flow==FL_NONE) { rt->flow = prev; rt->ret = prev_ret; }
     coerce_return_type(fn, &out);
+    /* #3 sync back: schema-known var args passed as boxed V_OBJ */
+    if(rt->flow==FL_NONE || rt->flow==FL_RET){
+        for(int i=0;i<argc;i++){
+            if(!sync_name[i] || !sync_sc[i]) continue;
+            if(args[i].tag != V_OBJ) continue;
+            ObjSchema *sc = sync_sc[i];
+            for(int fi=0; fi<sc->count; fi++){
+                char *fvname = obj_resolve_field_alloc((char*)sync_name[i], sc->fields[fi].name);
+                if(sc->fields[fi].type == TYPE_OBJECT){
+                    ObjSchema *sub = obj_lookup(fvname);
+                    Val *subv = obj_get_ref(&args[i], sc->fields[fi].name);
+                    if(sub && subv && subv->tag==V_OBJ){
+                        for(int si=0; si<sub->count; si++){
+                            char *sfname = obj_resolve_field_alloc(fvname, sub->fields[si].name);
+                            Val *sv = obj_get_ref(subv, sub->fields[si].name);
+                            if(sv){ char *ss=vtos(sv); env_set(global_parent, sfname, Vstr(ss?ss:"")); free(ss); }
+                            free(sfname);
+                        }
+                    }
+                } else {
+                    Val *fv = obj_get_ref(&args[i], sc->fields[fi].name);
+                    if(fv){ char *ss=vtos(fv); env_set(global_parent, fvname, Vstr(ss?ss:"")); free(ss); }
+                }
+                free(fvname);
+            }
+        }
+    }
     local->parent = NULL;
     env_free(local);
     for(int i=0;i<argc;i++) vfree(&args[i]);

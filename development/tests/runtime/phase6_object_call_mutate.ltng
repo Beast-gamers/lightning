@@ -1,0 +1,17 @@
+function bump(o) {
+    set o.x = 99
+}
+function bumpBracket(o) {
+    set o["x"] = 77
+}
+function readBack(o) {
+    return o.x
+}
+let p = {x: 1, y: 2}
+bump(p)
+write(p.x)
+write(p.y)
+write(readBack(p))
+let q = {x: 5}
+bumpBracket(q)
+write(q.x)
