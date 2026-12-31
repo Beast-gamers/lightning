@@ -3633,9 +3633,198 @@ static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out){
     return 0;
 }
 
+
+/* #3B: helpers for synced schema-object snapshots in lowered call expressions */
+static int eval_objh_snapshot_simple(Env *e, const char *tmp, Val *outv) {
+    if(!tmp || strncmp(ws(tmp), "({", 2) != 0 || !strstr(tmp, "_ltng_objh_new(")) return 0;
+    if(strstr(tmp, "__sh")) return 0; /* nested object snapshots handled via fallback */
+    Val vobj = Vobj();
+    obj_set(&vobj, "\001objh", Vint(1));
+    const char *_sp = tmp;
+    int _ok = 1;
+    while((_sp = strstr(_sp, "_ltng_objh_set(__oh,")) != NULL){
+        _sp += strlen("_ltng_objh_set(__oh,");
+        if(*_sp != '"'){ _ok=0; break; }
+        _sp++;
+        const char *_ke = strchr(_sp,'"');
+        if(!_ke){ _ok=0; break; }
+        char _key[256]={0}; size_t _kl=(size_t)(_ke-_sp); if(_kl>=sizeof(_key)) _kl=sizeof(_key)-1;
+        memcpy(_key,_sp,_kl); _key[_kl]=0;
+        const char *_vp = _ke+1;
+        if(*_vp==',') _vp++;
+        while(*_vp==' ') _vp++;
+        Val _fv = Vnull();
+        if(*_vp=='"'){
+            _vp++; const char *_ve=_vp; while(*_ve && *_ve!='"'){ if(*_ve=='\\'&&_ve[1]) _ve++; _ve++; }
+            char _val[1024]={0}; size_t _vl=0; const char *_r=_vp;
+            while(_r<_ve && _vl<sizeof(_val)-1){ if(*_r=='\\'&&_r[1]){ _r++; _val[_vl++]=*_r++; } else _val[_vl++]=*_r++; }
+            _val[_vl]=0; _fv = Vstr(_val); _sp = _ve;
+        } else {
+            const char *_ve = _vp; int _pd=0;
+            while(*_ve){ if(*_ve=='(') _pd++; else if(*_ve==')'){ if(_pd==0) break; _pd--; } else if(*_ve==',' && _pd==0) break; _ve++; }
+            char _vexpr[1024]={0}; size_t _vl=(size_t)(_ve-_vp); if(_vl>=sizeof(_vexpr)) _vl=sizeof(_vexpr)-1;
+            memcpy(_vexpr,_vp,_vl); _vexpr[_vl]=0;
+            while(_vl>0 && (_vexpr[_vl-1]==' '||_vexpr[_vl-1]=='\t')) _vexpr[--_vl]=0;
+            char _vname[256]={0};
+            char *_qmark=strchr(_vexpr,'?');
+            if(_qmark){ size_t _nl=(size_t)(_qmark-_vexpr); if(_nl>=sizeof(_vname)) _nl=sizeof(_vname)-1; memcpy(_vname,_vexpr,_nl); _vname[_nl]=0; }
+            else { strncpy(_vname,_vexpr,sizeof(_vname)-1); }
+            char *_vn=_vname; while(*_vn==' ') _vn++;
+            char *_en=_vn+strlen(_vn); while(_en>_vn && (_en[-1]==' '||_en[-1]=='\t')) *--_en=0;
+            if(_vn[0]){
+                Bind *_vb = env_find(e, _vn);
+                if(_vb) _fv = vcopy(&_vb->v);
+                else { _ok=0; vfree(&_fv); break; }
+            }
+            _sp = _ve;
+        }
+        obj_set(&vobj, _key, _fv);
+    }
+    if(_ok){ *outv = vobj; return 1; }
+    vfree(&vobj);
+    return 0;
+}
+
+static void sync_obj_to_flat_env(Env *e, const char *root, ObjSchema *sc, Val *vobj) {
+    if(!root || !sc || !vobj || vobj->tag != V_OBJ) return;
+    for(int fi=0; fi<sc->count; fi++){
+        char *fvname = obj_resolve_field_alloc((char*)root, sc->fields[fi].name);
+        if(sc->fields[fi].type == TYPE_OBJECT){
+            ObjSchema *sub = obj_lookup(fvname);
+            Val *subv = obj_get_ref(vobj, sc->fields[fi].name);
+            if(sub && subv && subv->tag==V_OBJ){
+                for(int si=0; si<sub->count; si++){
+                    char *sfname = obj_resolve_field_alloc(fvname, sub->fields[si].name);
+                    Val *sv = obj_get_ref(subv, sub->fields[si].name);
+                    if(sv){ char *ss=vtos(sv); env_set(e, sfname, Vstr(ss?ss:"")); free(ss); }
+                    free(sfname);
+                }
+            }
+        } else {
+            Val *fv = obj_get_ref(vobj, sc->fields[fi].name);
+            if(fv){ char *ss=vtos(fv); env_set(e, fvname, Vstr(ss?ss:"")); free(ss); }
+        }
+        free(fvname);
+    }
+}
+
+static struct { char name[32]; Val v; } g_sync_os_vals[16];
+static int g_sync_os_count = 0;
+
+static Val try_eval_synced_cexpr(R *rt, Env *e, const char *expr) {
+    const char *p = ws(expr);
+    if(strncmp(p, "({", 2) != 0) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"not synced cexpr"); return Vnull(); }
+    struct { char hname[32]; char root[256]; Val v; } loc[16];
+    int nloc = 0;
+    for(int i=0;i<16;i++) loc[i].v = Vnull();
+    p += 2;
+    for(;;) {
+        p = ws(p);
+        while(*p == '/') {
+            const char *ce = strstr(p, "*/");
+            if(!ce) { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"bad comment in synced cexpr"); return Vnull(); }
+            if(strncmp(p, "/*ltngsync:", 11) == 0 && nloc < 16) {
+                const char *rs = p + 11; const char *re = strstr(rs, "*/");
+                if(re && re > rs) {
+                    size_t rl = (size_t)(re - rs); if(rl >= sizeof(loc[nloc].root)) rl = sizeof(loc[nloc].root)-1;
+                    memcpy(loc[nloc].root, rs, rl); loc[nloc].root[rl] = 0;
+                }
+            }
+            p = ce + 2;
+            p = ws(p);
+        }
+        if(strncmp(p, "LtngValue __cr=", 15) == 0) { p += 15; break; }
+        if(strncmp(p, "_ltng_objh *__os", 16) != 0 || nloc >= 16) {
+            for(int i=0;i<nloc;i++) vfree(&loc[i].v);
+            rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unparsed synced cexpr prelude"); return Vnull();
+        }
+        const char *eq = strchr(p, '=');
+        if(!eq) { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"no eq in synced decl"); return Vnull(); }
+        {
+            const char *ns = strstr(p, "__os");
+            if(!ns || ns > eq) { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"bad os name in synced decl"); return Vnull(); }
+            const char *ne = eq; while(ne>ns && ne[-1]==' ') ne--;
+            size_t nl = (size_t)(ne-ns); if(nl>=sizeof(loc[0].hname)) nl=sizeof(loc[0].hname)-1;
+            memcpy(loc[nloc].hname, ns, nl); loc[nloc].hname[nl]=0;
+        }
+        const char *sn = strstr(eq, "({");
+        if(!sn) { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"no snapshot in synced decl"); return Vnull(); }
+        int depth = 0; const char *se = sn;
+        while(*se) {
+            if(*se == '(') depth++;
+            else if(*se == ')') { depth--; if(depth == 0) { se++; break; } }
+            se++;
+        }
+        {
+            char snap[8192]; size_t sl = (size_t)(se - sn);
+            if(sl >= sizeof(snap)) sl = sizeof(snap)-1;
+            memcpy(snap, sn, sl); snap[sl] = 0;
+            if(!eval_objh_snapshot_simple(e, snap, &loc[nloc].v)) {
+                for(int i=0;i<=nloc;i++) vfree(&loc[i].v);
+                rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported snapshot in synced cexpr"); return Vnull();
+            }
+        }
+        nloc++;
+        /* advance to next decl or LtngValue */
+        const char *nx = strstr(se, "LtngValue __cr=");
+        const char *nd = strstr(se, "/*ltngsync:");
+        const char *endp = NULL;
+        if(nx && nd) endp = (nx < nd) ? nx : nd;
+        else endp = nx ? nx : nd;
+        if(!endp) { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"no call in synced cexpr"); return Vnull(); }
+        p = endp;
+        if(strncmp(p, "LtngValue __cr=", 15) == 0) { p += 15; break; }
+    }
+    /* inner call string up to top-level ';' */
+    const char *ce = p; int cd = 0;
+    while(*ce) {
+        if(*ce == '(') cd++;
+        else if(*ce == ')') cd--;
+        else if(*ce == ';' && cd == 0) break;
+        ce++;
+    }
+    if(*ce != ';') { for(int i=0;i<nloc;i++) vfree(&loc[i].v); rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unterminated synced inner call"); return Vnull(); }
+    char callbuf[16384]; size_t cl = (size_t)(ce - p); if(cl >= sizeof(callbuf)) cl = sizeof(callbuf)-1;
+    memcpy(callbuf, p, cl); callbuf[cl] = 0;
+    int saved_n = g_sync_os_count;
+    int k = 0;
+    for(int i=0;i<nloc && k<16;i++) {
+        if(saved_n + k < 16) {
+            snprintf(g_sync_os_vals[saved_n + k].name, sizeof(g_sync_os_vals[0].name), "%s", loc[i].hname);
+            g_sync_os_vals[saved_n + k].v = loc[i].v; /* move ownership */
+            loc[i].v = Vnull();
+            k++;
+        }
+    }
+    g_sync_os_count = saved_n + k;
+    Val r = try_eval_lowered_call(rt, e, callbuf);
+    int nflow = rt->flow;
+    g_sync_os_count = saved_n;
+    if(nflow == FL_NONE || nflow == FL_RET) {
+        for(int i=0;i<k;i++) {
+            /* find matching root */
+            for(int j=0;j<nloc;j++) {
+                if(strcmp(loc[j].hname, g_sync_os_vals[saved_n+i].name) == 0 && loc[j].root[0]) {
+                    ObjSchema *sc = obj_lookup(loc[j].root);
+                    sync_obj_to_flat_env(e, loc[j].root, sc, &g_sync_os_vals[saved_n+i].v);
+                    break;
+                }
+            }
+        }
+    }
+    for(int i=0;i<k;i++) vfree(&g_sync_os_vals[saved_n+i].v);
+    for(int i=0;i<nloc;i++) vfree(&loc[i].v);
+    return r;
+}
+
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     if(!lowered) { rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: null"); return Vnull(); }
     const char *p = lowered;
+    {
+        const char *_tp = ws(p);
+        if(strncmp(_tp, "({", 2) == 0 && strstr(_tp, "LtngValue __cr=") && strstr(_tp, "/*ltngsync:"))
+            return try_eval_synced_cexpr(rt, e, _tp);
+    }
     /* unwrap outer wrappers like _ltng_v_cstr(...), _ltng_v_box_ret(...), _ltng_v_intstr(...) */
     for(;;){
         if(strncmp(p,"_ltng_v_",8)==0){
@@ -3697,6 +3886,29 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         p2=ws(p2);
         if(*p2==','){ p2++; continue; }
         if(*p2==')') break;
+        /* #3B: synced snapshot handle args (__osN) resolved via active sync table */
+        if(g_sync_os_count > 0){
+            const char *_lp = strchr(p2, '(');
+            if(_lp){
+                int _pd=0; const char *_qe=_lp;
+                while(*_qe){ if(*_qe=='(') _pd++; else if(*_qe==')'){ _pd--; if(_pd==0){ _qe++; break; } } _qe++; }
+                const char *_bx = strstr(p2, "_ltng_objh_box(");
+                int _found = 0;
+                if(_bx && _bx < _qe){
+                    const char *_hn = _bx + strlen("_ltng_objh_box("); while(*_hn==' ') _hn++;
+                    const char *_he = _hn; while(isalnum((unsigned char)*_he) || *_he=='_') _he++;
+                    char _hbuf[32]; size_t _hl=(size_t)(_he-_hn); if(_hl>=sizeof(_hbuf)) _hl=sizeof(_hbuf)-1;
+                    memcpy(_hbuf,_hn,_hl); _hbuf[_hl]=0;
+                    for(int _si=g_sync_os_count-1;_si>=0;_si--){
+                        if(strcmp(g_sync_os_vals[_si].name, _hbuf)==0){
+                            if(argc<32){ args[argc++]=vcopy(&g_sync_os_vals[_si].v); _found=1; }
+                            break;
+                        }
+                    }
+                }
+                if(_found){ p2=_qe; continue; }
+            }
+        }
         /* parse common arg wrappers */
         if(strncmp(p2,"_ltng_v_int(",12)==0){
             const char *q=p2+12;
@@ -4364,6 +4576,11 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             if(idx!=0 && i0>=0 && i0<b->v.a->n) return vcopy(&b->v.a->v[i0]);
         }
         return Vnull();
+    }
+    if(n->value && strncmp(ws(n->value), "({", 2) == 0 && strstr(n->value, "LtngValue __cr=") && strstr(n->value, "/*ltngsync:")){
+        Val r = try_eval_synced_cexpr(rt, e, n->value);
+        if(rt->flow==FL_NONE && n->var_type==TYPE_BOOL && (r.tag==V_INT||r.tag==V_FLOAT||r.tag==V_NULL)){ int bv=vtruth(&r); vfree(&r); r=Vbool(bv); }
+        return r;
     }
     if(n->is_variable){
         const char *vn = (n->name && n->name[0]) ? n->name : ((n->value && n->value[0]) ? n->value : NULL);

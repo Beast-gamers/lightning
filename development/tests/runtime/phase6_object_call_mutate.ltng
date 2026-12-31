@@ -15,3 +15,14 @@ write(readBack(p))
 let q = {x: 5}
 bumpBracket(q)
 write(q.x)
+function bumpRet(o) {
+    set o.x = o.x + 10
+    return o.x
+}
+let m = {x: 1}
+let mr = bumpRet(m)
+write(mr)
+write(m.x)
+let m2 = {x: 3}
+write(bumpRet(m2))
+write(m2.x)

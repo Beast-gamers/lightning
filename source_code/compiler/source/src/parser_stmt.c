@@ -1423,6 +1423,56 @@ static int _ltng_call_returns_array(const char *cname) {
     return 0;
 }
 
+static void _emit_objh_sync_fields(char **outp, int *pos, int *cap, const char *objh, const char *varname, ObjSchema *sc) {
+    for (int _oi = 0; _oi < sc->count; _oi++) {
+        char *_fv = obj_resolve_field_alloc((char*)varname, sc->fields[_oi].name);
+        if (sc->fields[_oi].type == TYPE_OBJECT) {
+            ObjSchema *_sub = obj_lookup(_fv);
+            if (_sub) {
+                STMT_APPEND(*outp, *cap, *pos, " { _ltng_objh *__sub=_ltng_objh_unbox(_ltng_objh_get(%s,\"%s\")); if(__sub){", objh, sc->fields[_oi].name);
+                _emit_objh_sync_fields(outp, pos, cap, "__sub", _fv, _sub);
+                STMT_APPEND(*outp, *cap, *pos, " } }");
+            } else {
+                STMT_APPEND(*outp, *cap, *pos, " _ltng_ds_set(&%s, _ltng_objh_get(%s,\"%s\"));", _fv, objh, sc->fields[_oi].name);
+            }
+        } else {
+            STMT_APPEND(*outp, *cap, *pos, " _ltng_ds_set(&%s, _ltng_objh_get(%s,\"%s\"));", _fv, objh, sc->fields[_oi].name);
+        }
+        free(_fv);
+    }
+}
+
+static void _append_schema_objh_snapshot(char **outp, int *pos, int *cap, const char *varname, ObjSchema *sc) {
+    STMT_APPEND(*outp, *cap, *pos, "({ _ltng_objh *__oh=_ltng_objh_new(%d);", sc->count);
+    for(int _oi=0; _oi<sc->count; _oi++){
+        char *_fv = obj_resolve_field_alloc((char*)varname, sc->fields[_oi].name);
+        if (sc->fields[_oi].type == TYPE_OBJECT) {
+            ObjSchema *_sub = obj_lookup(_fv);
+            if (_sub) {
+                STMT_APPEND(*outp, *cap, *pos, " { _ltng_objh *__sh=_ltng_objh_new(%d);", _sub->count);
+                for(int _si=0; _si<_sub->count; _si++){
+                    char *_sf = obj_resolve_field_alloc(_fv, _sub->fields[_si].name);
+                    STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__sh,\"%s\",%s?%s:\"\");", _sub->fields[_si].name, _sf, _sf);
+                    free(_sf);
+                }
+                STMT_APPEND(*outp, *cap, *pos, " char *__sb=_ltng_objh_box(__sh); _ltng_objh_set(__oh,\"%s\",__sb); }", sc->fields[_oi].name);
+            } else {
+                STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", sc->fields[_oi].name, _fv, _fv);
+            }
+        } else {
+            STMT_APPEND(*outp, *cap, *pos, " _ltng_objh_set(__oh,\"%s\",%s?%s:\"\");", sc->fields[_oi].name, _fv, _fv);
+        }
+        free(_fv);
+    }
+    STMT_APPEND(*outp, *cap, *pos, " _ltng_v_from_cstr(_ltng_objh_box(__oh)); })");
+}
+
+static ObjSchema *_call_schema_obj_arg(ASTNode *call, ASTNode *a, int ai) {
+    if(!a->is_variable || !a->value || !a->value[0] || a->value[0]=='"') return NULL;
+    if(_ltng_call_param_is_array(call->name, ai)) return NULL;
+    return obj_lookup(a->value);
+}
+
 void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap, SymbolTable *table) {
     int cpos = 0;
     int cline = call->line > 0 ? call->line : 1;
@@ -1484,26 +1534,74 @@ void build_call_cexpr(ASTNode *call, char **cexpr, int *cexpr_cap, SymbolTable *
                     ", __rn, (const char**)__rv)); for(int _i=0;_i<__rn;_i++) free(__rv[_i]); free(__rv); __rr; })");
         } else {
             int _ret_arr = _ltng_call_returns_array(call->name);
-            if (_ret_arr)
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
-            else
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+            int _need_sync = 0;
             {
-                ASTNode *_cfn = find_function_ast_by_name(call->name);
-                if (_cfn && _cfn->capture_count > 0) {
-                    for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
-                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                int _ix = 0; _need_sync = 0;
+                for (ASTNode *_a2=call->args; _a2; _a2=_a2->next, _ix++) { if (_call_schema_obj_arg(call, _a2, _ix)) { _need_sync = 1; break; } }
+            }
+            if (_need_sync) {
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "({");
+                int _ix = 0;
+                for (ASTNode *_a2=call->args; _a2; _a2=_a2->next, _ix++) {
+                    ObjSchema *_sc2 = _call_schema_obj_arg(call, _a2, _ix);
+                    if (_sc2) {
+                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, " /*ltngsync:%s*/ _ltng_objh *__os%d=_ltng_objh_unbox(_ltng_v_cstr(", _a2->value, _ix);
+                        _append_schema_objh_snapshot(cexpr, &cpos, cexpr_cap, _a2->value, _sc2);
+                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, "));");
+                    }
                 }
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, " LtngValue __cr=%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+                {
+                    ASTNode *_cfn = find_function_ast_by_name(call->name);
+                    if (_cfn && _cfn->capture_count > 0) {
+                        for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
+                            STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                    }
+                }
+                _ix = 0;
+                for (ASTNode *_a2=call->args; _a2; _a2=_a2->next, _ix++) {
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
+                    ObjSchema *_sc2 = _call_schema_obj_arg(call, _a2, _ix);
+                    if (_sc2)
+                        STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_from_cstr(_ltng_objh_box(__os%d))", _ix);
+                    else
+                        append_arg_expr(cexpr, &cpos, cexpr_cap, _a2, _ltng_call_param_is_array(call->name, _ix), table);
+                }
+                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ");");
+                _ix = 0;
+                for (ASTNode *_a2=call->args; _a2; _a2=_a2->next, _ix++) {
+                    ObjSchema *_sc2 = _call_schema_obj_arg(call, _a2, _ix);
+                    if (_sc2) {
+                        char _osn[32]; snprintf(_osn, sizeof(_osn), "__os%d", _ix);
+                        _emit_objh_sync_fields(cexpr, &cpos, cexpr_cap, _osn, _a2->value, _sc2);
+                    }
+                }
+                if (_ret_arr)
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, " _ltng_ah_box(_ltng_v_ah(__cr)); })");
+                else
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, " _ltng_v_cstr(__cr); })");
+            } else {
+                if (_ret_arr)
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_ah_box(_ltng_v_ah(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+                else
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, "_ltng_v_cstr(%s(_ltng_v_null(), %d, %d", call->name, cline, ccol);
+                {
+                    ASTNode *_cfn = find_function_ast_by_name(call->name);
+                    if (_cfn && _cfn->capture_count > 0) {
+                        for (int _ci = 0; _ci < _cfn->capture_count; _ci++)
+                            STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", _ltng_ptr_to_str((void*)_ltng_cap_mkbox(&%s))", _cfn->captures[_ci]);
+                    }
+                }
+                int ai = 0;
+                for (ASTNode *a = call->args; a; a = a->next, ai++) {
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
+                    append_arg_expr(cexpr, &cpos, cexpr_cap, a, _ltng_call_param_is_array(call->name, ai), table);
+                }
+                if (_ret_arr)
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")))");
+                else
+                    STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
             }
-            int ai = 0;
-            for (ASTNode *a = call->args; a; a = a->next, ai++) {
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ", ");
-                append_arg_expr(cexpr, &cpos, cexpr_cap, a, _ltng_call_param_is_array(call->name, ai), table);
-            }
-            if (_ret_arr)
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, ")))");
-            else
-                STMT_APPEND(*cexpr, *cexpr_cap, cpos, "))");
         }
     }
 }
