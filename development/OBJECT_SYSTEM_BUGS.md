@@ -29,7 +29,7 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **Impact:** same logical object can diverge depending on which representation is observed/mutated (especially after boxing/cross-boundary use).
 - **Fixed (partial):** statement-call args (native codegen) now pass a real objh snapshot for schema-known plain vars and sync flattened fields back after call; interp AST call path passes `schema_object_val` and syncs mutated fields back; native `emit_arg_expr` now boxes schema-known vars as objh snapshots (fixes statement-call callee-visible mutation on native).
 - **Regression:** `development/tests/runtime/phase6_object_call_mutate.ltng`
-- **Still open:** caller-visible mutation sync for expression-position/lowered calls (e.g. `let r = bump(p)` / inline call args), canonical handle identity, and general flattened<->objh sync rule.
+- **Still open:** caller-visible mutation sync for native expression-position/inline lowered calls (e.g. `let r = bump(p)` / inline call args) and canonical handle identity / general flattened<->objh sync rule. Interp lowered-call arg objh snapshots now sync back for simple schema-known roots.
 
 ### 4) GAP — Computed bracket keys not supported
 - **Where:** parser object bracket read/set (`parser_expr.c`, `parser_stmt.c`)

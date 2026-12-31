@@ -3321,7 +3321,7 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
         sync_name[argc]=NULL; sync_sc[argc]=NULL;
         if(a->is_variable && a->value && a->value[0] && (!a->array_index || !a->array_index[0])){
             ObjSchema *_osc = obj_lookup(a->value);
-            if(_osc){ Bind *_pb = env_find(global_parent, a->value); if(_pb){ sync_name[argc]=a->value; sync_sc[argc]=_osc; args[argc++]=schema_object_val(rt, global_parent, a->value); a=a->next; continue; } }
+            if(_osc){ Bind *_pb = env_find(global_parent, a->value); if(_pb){ sync_name[argc]=ltng_strdup(a->value); sync_sc[argc]=_osc; args[argc++]=schema_object_val(rt, global_parent, a->value); a=a->next; continue; } }
         }
         args[argc++]=eval_node(rt, global_parent, a); a=a->next;
     }
@@ -3388,7 +3388,7 @@ static Val call_func_node(R*rt, Env*global_parent, ASTNode*call){
     }
     local->parent = NULL;
     env_free(local);
-    for(int i=0;i<argc;i++) vfree(&args[i]);
+    for(int i=0;i<argc;i++){ if(sync_name[i]) free((char*)sync_name[i]); vfree(&args[i]); }
     return out;
 }
 
@@ -3691,6 +3691,8 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         if(*p2==','){ p2++; char *ce=NULL; long cv=strtol(p2,&ce,10); if(ce&&ce!=p2) call_col=(int)cv; p2=ws(ce); }
     }
     Val args[32]; int argc=0;
+    const char *sync_name[32]; ObjSchema *sync_sc[32];
+    for(int _zi=0;_zi<32;_zi++){ sync_name[_zi]=NULL; sync_sc[_zi]=NULL; }
     while(*p2 && *p2!=')' && argc<32){
         p2=ws(p2);
         if(*p2==','){ p2++; continue; }
@@ -4046,6 +4048,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                         obj_set(&vobj, "\001objh", Vint(1));
                         const char *_sp = tmp;
                         int _ok = 1;
+                        char _sync_root[256]={0};
                         while((_sp = strstr(_sp, "_ltng_objh_set(__oh,")) != NULL){
                             _sp += strlen("_ltng_objh_set(__oh,");
                             if(*_sp != '"'){ _ok=0; break; }
@@ -4075,6 +4078,13 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                                 char *_vn=_vname; while(*_vn==' ') _vn++;
                                 char *_en=_vn+strlen(_vn); while(_en>_vn && (_en[-1]==' '||_en[-1]=='\t')) *--_en=0;
                                 if(_vn[0]){
+                                    /* infer root schema var from flattened field name: <root>__<field> */
+                                    if(!_sync_root[0]){
+                                        char *_suf = strstr(_vn, "__");
+                                        if(_suf){
+                                            size_t _rl=(size_t)(_suf-_vn); if(_rl<sizeof(_sync_root)){ memcpy(_sync_root,_vn,_rl); _sync_root[_rl]=0; }
+                                        }
+                                    }
                                     Bind *_vb = env_find(e, _vn);
                                     if(_vb) _fv = vcopy(&_vb->v);
                                     else { _ok=0; _sp=_ve; obj_set(&vobj,_key,_fv); break; }
@@ -4083,7 +4093,14 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                             }
                             obj_set(&vobj, _key, _fv);
                         }
-                        if(_ok){ p2=qe; args[argc++]=vobj; continue; }
+                        if(_ok){
+                            if(_sync_root[0]){
+                                ObjSchema *_ssc = obj_lookup(_sync_root);
+                                Bind *_srb = env_find(e,_sync_root);
+                                if(_ssc && _srb){ sync_name[argc]=ltng_strdup(_sync_root); sync_sc[argc]=_ssc; }
+                            }
+                            p2=qe; args[argc++]=vobj; continue;
+                        }
                         vfree(&vobj);
                     }
                 }
@@ -4189,8 +4206,35 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
     /* else leave flow (ERR/UNSUP/EXIT) */
     coerce_return_type(fn, &r);
     box_like_native(&r, fn_return_hint(fn));
+    /* #3 sync back: schema-known var args passed as boxed V_OBJ (lowered call path) */
+    if(rt->flow==FL_NONE || rt->flow==FL_RET){
+        for(int i=0;i<argc;i++){
+            if(!sync_name[i] || !sync_sc[i]) continue;
+            if(args[i].tag != V_OBJ) continue;
+            ObjSchema *sc = sync_sc[i];
+            for(int fi=0; fi<sc->count; fi++){
+                char *fvname = obj_resolve_field_alloc((char*)sync_name[i], sc->fields[fi].name);
+                if(sc->fields[fi].type == TYPE_OBJECT){
+                    ObjSchema *sub = obj_lookup(fvname);
+                    Val *subv = obj_get_ref(&args[i], sc->fields[fi].name);
+                    if(sub && subv && subv->tag==V_OBJ){
+                        for(int si=0; si<sub->count; si++){
+                            char *sfname = obj_resolve_field_alloc(fvname, sub->fields[si].name);
+                            Val *sv = obj_get_ref(subv, sub->fields[si].name);
+                            if(sv){ char *ss=vtos(sv); env_set(e, sfname, Vstr(ss?ss:"")); free(ss); }
+                            free(sfname);
+                        }
+                    }
+                } else {
+                    Val *fv = obj_get_ref(&args[i], sc->fields[fi].name);
+                    if(fv){ char *ss=vtos(fv); env_set(e, fvname, Vstr(ss?ss:"")); free(ss); }
+                }
+                free(fvname);
+            }
+        }
+    }
     env_free(local);
-    for(int i=0;i<argc;i++) vfree(&args[i]);
+    for(int i=0;i<argc;i++){ if(sync_name[i]) free((char*)sync_name[i]); vfree(&args[i]); }
     return r;
 }
 
