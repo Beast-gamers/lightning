@@ -2277,6 +2277,48 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                 /* fallback: look for last _ltng_* call or last expression line; try to eval _ltng_concat_dyn */
                 char *cd=strstr(body,"_ltng_concat_dyn(");
                 if(cd){ const char *cp=cd; Val rv=eval_expr_p(rt,e,&cp); if(rt->flow==FL_NONE){ free(body); return rv; } vfree(&rv); rt->flow=FL_NONE; rt->err[0]=0; }
+                /* try objh-build stmt-expr */
+                if(strstr(body, "_ltng_objh_new(")){
+                    Val vobj = Vobj();
+                    obj_set(&vobj, "\001objh", Vint(1));
+                    const char *_sp = body;
+                    int _ok = 1;
+                    while((_sp = strstr(_sp, "_ltng_objh_set(__oh,")) != NULL){
+                        _sp += strlen("_ltng_objh_set(__oh,");
+                        if(*_sp != '"'){ _ok=0; break; }
+                        _sp++;
+                        const char *_ke = strchr(_sp,'"');
+                        if(!_ke){ _ok=0; break; }
+                        char _key[256]={0}; size_t _kl=(size_t)(_ke-_sp); if(_kl>=sizeof(_key)) _kl=sizeof(_key)-1; memcpy(_key,_sp,_kl); _key[_kl]=0;
+                        const char *_vp = _ke+1;
+                        if(*_vp==',') _vp++;
+                        while(*_vp==' ') _vp++;
+                        Val _fv = Vnull();
+                        if(*_vp=='"'){
+                            _vp++; const char *_ve=_vp; while(*_ve && *_ve!='"'){ if(*_ve=='\\'&&_ve[1]) _ve++; _ve++; }
+                            char _val[1024]={0}; size_t _vl=0; const char *_r=_vp; while(_r<_ve && _vl<sizeof(_val)-1){ if(*_r=='\\'&&_r[1]){ _r++; _val[_vl++]=*_r++; } else _val[_vl++]=*_r++; } _val[_vl]=0;
+                            _fv = Vstr(_val);
+                            _sp = _ve;
+                        } else {
+                            const char *_ve = _vp;
+                            int _pd=0;
+                            while(*_ve){ if(*_ve=='(') _pd++; else if(*_ve==')'){ if(_pd==0) break; _pd--; } else if(*_ve==',' && _pd==0) break; _ve++; }
+                            char _vexpr[1024]={0}; size_t _vl=(size_t)(_ve-_vp); if(_vl>=sizeof(_vexpr)) _vl=sizeof(_vexpr)-1; memcpy(_vexpr,_vp,_vl); _vexpr[_vl]=0;
+                            while(_vl>0 && (_vexpr[_vl-1]==' '||_vexpr[_vl-1]=='\t')) _vexpr[--_vl]=0;
+                            char _vname[256]={0};
+                            char *_qmark=strchr(_vexpr,'?');
+                            if(_qmark){ size_t _nl=(size_t)(_qmark-_vexpr); if(_nl>=sizeof(_vname)) _nl=sizeof(_vname)-1; memcpy(_vname,_vexpr,_nl); _vname[_nl]=0; }
+                            else { strncpy(_vname,_vexpr,sizeof(_vname)-1); }
+                            char *_vn=_vname; while(*_vn==' ') _vn++;
+                            char *_en=_vn+strlen(_vn); while(_en>_vn && (_en[-1]==' '||_en[-1]=='\t')) *--_en=0;
+                            if(_vn[0]){ Bind *_vb = env_find(e, _vn); if(_vb) _fv = vcopy(&_vb->v); else { _ok=0; obj_set(&vobj,_key,_fv); break; } }
+                            _sp = _ve;
+                        }
+                        obj_set(&vobj, _key, _fv);
+                    }
+                    if(_ok){ free(body); return vobj; }
+                    vfree(&vobj);
+                }
                 free(body);
             }
             rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported stmt-expr"); return Vnull();
@@ -3916,6 +3958,55 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     /* contains lowered call but can't unwrap safely */
                     for(int i=0;i<argc;i++) vfree(&args[i]);
                     rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call args: %s", fname); return Vnull();
+                }
+                if(strncmp(ws(tmp),"({",2)==0 && strstr(tmp,"_ltng_objh_new(")){
+                    /* evaluate simple objh-build stmt-expr to V_OBJ (schema-known arg boxing) */
+                    const char *_poh = strstr(tmp, "_ltng_objh_new(");
+                    if(_poh){
+                        Val vobj = Vobj();
+                        obj_set(&vobj, "\001objh", Vint(1));
+                        const char *_sp = tmp;
+                        int _ok = 1;
+                        while((_sp = strstr(_sp, "_ltng_objh_set(__oh,")) != NULL){
+                            _sp += strlen("_ltng_objh_set(__oh,");
+                            if(*_sp != '"'){ _ok=0; break; }
+                            _sp++;
+                            const char *_ke = strchr(_sp,'"');
+                            if(!_ke){ _ok=0; break; }
+                            char _key[256]={0}; size_t _kl=(size_t)(_ke-_sp); if(_kl>=sizeof(_key)) _kl=sizeof(_key)-1; memcpy(_key,_sp,_kl); _key[_kl]=0;
+                            const char *_vp = _ke+1;
+                            if(*_vp==',') _vp++;
+                            while(*_vp==' ') _vp++;
+                            Val _fv = Vnull();
+                            if(*_vp=='"'){
+                                _vp++; const char *_ve=_vp; while(*_ve && *_ve!='"'){ if(*_ve=='\\'&&_ve[1]) _ve++; _ve++; }
+                                char _val[1024]={0}; size_t _vl=0; const char *_r=_vp; while(_r<_ve && _vl<sizeof(_val)-1){ if(*_r=='\\'&&_r[1]){ _r++; _val[_vl++]=*_r++; } else _val[_vl++]=*_r++; } _val[_vl]=0;
+                                _fv = Vstr(_val);
+                                _sp = _ve;
+                            } else {
+                                const char *_ve = _vp;
+                                int _pd=0;
+                                while(*_ve){ if(*_ve=='(') _pd++; else if(*_ve==')'){ if(_pd==0) break; _pd--; } else if(*_ve==',' && _pd==0) break; _ve++; }
+                                char _vexpr[1024]={0}; size_t _vl=(size_t)(_ve-_vp); if(_vl>=sizeof(_vexpr)) _vl=sizeof(_vexpr)-1; memcpy(_vexpr,_vp,_vl); _vexpr[_vl]=0;
+                                while(_vl>0 && (_vexpr[_vl-1]==' '||_vexpr[_vl-1]=='\t')) _vexpr[--_vl]=0;
+                                char _vname[256]={0};
+                                char *_qmark=strchr(_vexpr,'?');
+                                if(_qmark){ size_t _nl=(size_t)(_qmark-_vexpr); if(_nl>=sizeof(_vname)) _nl=sizeof(_vname)-1; memcpy(_vname,_vexpr,_nl); _vname[_nl]=0; }
+                                else { strncpy(_vname,_vexpr,sizeof(_vname)-1); }
+                                char *_vn=_vname; while(*_vn==' ') _vn++;
+                                char *_en=_vn+strlen(_vn); while(_en>_vn && (_en[-1]==' '||_en[-1]=='\t')) *--_en=0;
+                                if(_vn[0]){
+                                    Bind *_vb = env_find(e, _vn);
+                                    if(_vb) _fv = vcopy(&_vb->v);
+                                    else { _ok=0; _sp=_ve; obj_set(&vobj,_key,_fv); break; }
+                                }
+                                _sp = _ve;
+                            }
+                            obj_set(&vobj, _key, _fv);
+                        }
+                        if(_ok){ p2=qe; args[argc++]=vobj; continue; }
+                        vfree(&vobj);
+                    }
                 }
                 if(strstr(tmp,"_ltng_")){ /* lowered runtime helper - unsafe to eval as plain expr */
                     for(int i=0;i<argc;i++) vfree(&args[i]);
