@@ -3940,7 +3940,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
             }
         }
         /* generic fallback: try to eval whole arg expression */
-        if(strncmp(p2,"_ltng_v_",8)==0 || isalpha((unsigned char)*p2) || *p2=='(' || *p2=='"' || *p2=='-' || isdigit((unsigned char)*p2)){
+        if(strncmp(p2,"_ltng_v_",8)==0 || strncmp(p2,"_ltng_",6)==0 || isalpha((unsigned char)*p2) || *p2=='_' || *p2=='(' || *p2=='"' || *p2=='-' || isdigit((unsigned char)*p2)){
             int depth=0; const char *qe=p2;
             while(*qe){ if(*qe=='(') depth++; else if(*qe==')'){ if(depth==0) break; depth--; } else if(*qe==',' && depth==0) break; qe++; }
             char tmp[2048]; size_t n=(size_t)(qe-p2); if(n>0 && n<sizeof(tmp)){
@@ -3958,6 +3958,49 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
                     /* contains lowered call but can't unwrap safely */
                     for(int i=0;i<argc;i++) vfree(&args[i]);
                     rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call args: %s", fname); return Vnull();
+                }
+                /* closure value with C cap-box ABI */
+                if(strstr(tmp, "_ltng_cap_mkbox(&") && strstr(tmp, "_ltng_add_sn(")){
+                    const char *fnm = strstr(tmp, "_ltng_add_sn(\"");
+                    if(fnm){
+                        fnm += strlen("_ltng_add_sn(\"");
+                        const char *fnme = strchr(fnm,'"');
+                        char _fname2[256]={0};
+                        size_t fnl=fnme?(size_t)(fnme-fnm):0; if(fnme && fnl<sizeof(_fname2)){ memcpy(_fname2,fnm,fnl); _fname2[fnl]=0; }
+                        if(_fname2[0]){
+                            char cbuf[1024]; size_t cpos=0;
+                            cpos += snprintf(cbuf+cpos, sizeof(cbuf)-cpos, "%s\001", _fname2);
+                            const char *cm = tmp;
+                            int okcap=1; int ncap=0;
+                            while((cm = strstr(cm, "_ltng_cap_mkbox(&")) != NULL){
+                                cm += strlen("_ltng_cap_mkbox(&");
+                                char vn[256]={0}; size_t ni=0; while(cm[ni] && cm[ni]!=')' && ni+1<sizeof(vn)){ vn[ni]=cm[ni]; ni++; } vn[ni]=0;
+                                Bind *vb = env_find(e,vn);
+                                if(!vb){ okcap=0; break; }
+                                if(vb->cap_box < 0){ char *sv=vtos(&vb->v); vb->cap_box = cap_box_new(sv); free(sv); }
+                                if(vb->cap_box < 0){ okcap=0; break; }
+                                size_t room = (cpos < sizeof(cbuf)) ? sizeof(cbuf)-cpos : 0;
+                                int wn = snprintf(cbuf+cpos, room, "%s\003%d\001", vn, vb->cap_box);
+                                if(wn < 0 || (size_t)wn >= room){ okcap=0; break; }
+                                cpos += (size_t)wn; ncap++;
+                            }
+                            if(okcap && ncap>0){ p2=qe; args[argc++]=Vstr(cbuf); continue; }
+                        }
+                    }
+                }
+                /* direct cap-box arg */
+                if(strstr(tmp, "_ltng_cap_mkbox(&") && !strstr(tmp, "_ltng_add_sn(")){
+                    const char *cm = strstr(tmp, "_ltng_cap_mkbox(&");
+                    cm += strlen("_ltng_cap_mkbox(&");
+                    char vn[256]={0}; size_t ni=0; while(cm[ni] && cm[ni]!=')' && ni+1<sizeof(vn)){ vn[ni]=cm[ni]; ni++; } vn[ni]=0;
+                    Bind *vb = env_find(e,vn);
+                    if(vb){
+                        if(vb->cap_box < 0){ char *sv=vtos(&vb->v); vb->cap_box = cap_box_new(sv); free(sv); }
+                        if(vb->cap_box >= 0){
+                            char buf[64]; snprintf(buf,sizeof(buf),"__ltng_capbox:%d", vb->cap_box);
+                            p2=qe; args[argc++]=Vstr(buf); continue;
+                        }
+                    }
                 }
                 if(strncmp(ws(tmp),"({",2)==0 && strstr(tmp,"_ltng_objh_new(")){
                     /* evaluate simple objh-build stmt-expr to V_OBJ (schema-known arg boxing) */
@@ -4036,7 +4079,46 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported lowered call: %s", fname); return Vnull();
     }
     Env *local=env_new(e);
-    int pi2=0;
+    /* bind captures for direct lowered captured-function calls */
+    int cap_argc = 0;
+    int cap_ids[16]; for(int _ci=0;_ci<16;_ci++) cap_ids[_ci]=-1;
+    if(fn->capture_count > 0){
+        /* detect leading capbox marker args */
+        int ncap = fn->capture_count; if(ncap>16) ncap=16;
+        int markers = 1;
+        if(argc < ncap) markers = 0;
+        for(int i=0;i<ncap && markers;i++){
+            if(args[i].tag!=V_STR || !args[i].s || strncmp(args[i].s,"__ltng_capbox:",14)!=0) markers=0;
+            else cap_ids[i] = atoi(args[i].s+14);
+        }
+        if(markers){
+            cap_argc = ncap;
+            for(int i=0;i<ncap;i++){
+                const char *cn = (fn->captures && fn->captures[i]) ? fn->captures[i] : "";
+                if(!cn || !cn[0]) continue;
+                const char *sv = cap_box_get(cap_ids[i]); env_def(local,cn,Vstr(sv?sv:""),0,0);
+                Bind *cb = env_find_local(local,cn); if(cb) cb->cap_box = cap_ids[i];
+            }
+        } else {
+            /* AST/interp call path: bind captures from current env by name (shared mutable box) */
+            cap_argc = 0;
+            for(int i=0;i<ncap;i++){
+                const char *cn = (fn->captures && fn->captures[i]) ? fn->captures[i] : "";
+                if(!cn || !cn[0]) continue;
+                Bind *vb = env_find(e,cn);
+                if(vb){
+                    if(vb->cap_box < 0){ char *sv=vtos(&vb->v); vb->cap_box = cap_box_new(sv); free(sv); }
+                    if(vb->cap_box >= 0){
+                        const char *sv = cap_box_get(vb->cap_box); env_def(local,cn,Vstr(sv?sv:""),0,0);
+                        Bind *cb2 = env_find_local(local,cn); if(cb2) cb2->cap_box = vb->cap_box;
+                        continue;
+                    }
+                }
+                env_def(local,cn,Vnull(),0,0);
+            }
+        }
+    }
+    int pi2=cap_argc;
     for(ASTNode*ppar=fn->params; ppar; ppar=ppar->next){
         const char*pn=(ppar->name&&ppar->name[0])?ppar->name:((ppar->for_var&&ppar->for_var[0])?ppar->for_var:"");
         int isrest = ppar->is_variadic_rest || (fn->is_variadic && fn->variadic_name && pn && strcmp(pn, fn->variadic_name)==0);
@@ -4056,7 +4138,7 @@ static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered){
         Val arr=Varr();
         /* count fixed params */
         int fixed=0; for(ASTNode*pp=fn->params; pp; pp=pp->next){ if(pp->is_variadic_rest) break; fixed++; }
-        for(int k=fixed;k<argc;k++) varr_push(&arr, vcopy(&args[k]));
+        for(int k=fixed+cap_argc;k<argc;k++) varr_push(&arr, vcopy(&args[k]));
         env_def(local, fn->variadic_name, arr, 0, 0);
     }
     const char *prev_func = rt->cur_func; rt->cur_func = fname;
