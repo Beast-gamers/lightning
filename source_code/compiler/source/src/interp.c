@@ -2466,7 +2466,7 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     case V_INT: t="int"; break;
                     case V_FLOAT: t="float"; break;
                     case V_NUM: t="num"; break;
-                    case V_BOOL: t=inner.numf?"int":"bool"; break;
+                    case V_BOOL: t="bool"; break;
                     case V_STR: t="string"; break;
                     case V_ARR: t="array"; break;
                     case V_OBJ: t="object"; break;
@@ -2916,7 +2916,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
             case V_INT: t="int"; break;
             case V_FLOAT: t="float"; break;
             case V_NUM: t="num"; break;
-            case V_BOOL: t=argv[0].numf?"int":"bool"; break;
+            case V_BOOL: t="bool"; break;
             case V_STR: t="string"; break;
             case V_ARR: t="array"; break;
             case V_OBJ: t="object"; break;
@@ -2939,7 +2939,7 @@ static Val call_fn_by_name(R*rt, Env*e, const char*name, int argc, Val*argv){
             case V_INT: t="int"; break;
             case V_FLOAT: t="float"; break;
             case V_NUM: t="num"; break;
-            case V_BOOL: t=argv[0].numf?"int":"bool"; break;
+            case V_BOOL: t="bool"; break;
             case V_STR: t="string"; break;
             case V_ARR: t="array"; break;
             case V_OBJ: t="object"; break;
@@ -4298,7 +4298,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                     if(rt->flow==FL_NONE){
                                         box_like_native(&rv, fn_return_hint(fn));
                                         const char *t="null";
-                                        switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t=(rv.tag==V_BOOL && rv.numf)?"int":"bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                        switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
                                         vfree(&rv); free(arg); free(src); return Vstr(t);
                                     }
                                     vfree(&rv); free(arg); free(src); return Vnull();
@@ -4310,7 +4310,7 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
                                 if(irc==1){
                                     box_like_native(&rv, fn_return_hint(cfn));
                                     const char *t="null";
-                                    switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t=(rv.tag==V_BOOL && rv.numf)?"int":"bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
+                                    switch(rv.tag){ case V_INT: t="int"; break; case V_FLOAT: t="float"; break; case V_NUM: t="num"; break; case V_BOOL: t="bool"; break; case V_STR: t="string"; break; case V_ARR: t="array"; break; case V_OBJ: t="object"; break; default: t="null"; break; }
                                     vfree(&rv); free(arg); free(src); return Vstr(t);
                                 }
                                 vfree(&rv); free(arg); free(src);

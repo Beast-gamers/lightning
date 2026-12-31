@@ -1,8 +1,8 @@
 bool
 bool
 true
-int
-int
+bool
+bool
 1.5
 float
 1.5
@@ -122,8 +122,8 @@ float
 int
 int
 float
-int
-int
+bool
+bool
 15
 12
 24
@@ -138,7 +138,7 @@ false
 true
 true
 true
-int
+bool
 int
 false
 true
