@@ -4377,6 +4377,46 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     return;
                 }
             }
+            /* 4B: general string expression key for object-known non-array targets */
+            if (_ovt != TYPE_ARRAY && (obj_lookup(cname) || _ovt == TYPE_OBJECT)) {
+                Token _bkpeek = lexer_peek(lexer);
+                int _maybe_num_key = (_bkpeek.type == TOKEN_INT_LIT || _bkpeek.type == TOKEN_FLOAT_LIT);
+                if (!_maybe_num_key && _bkpeek.type == TOKEN_IDENT) {
+                    char *_kmn = mangle_name_alloc(_bkpeek.value);
+                    VarType _kvtn = symbol_table_get(table, _kmn);
+                    if (_kvtn == TYPE_INT || _kvtn == TYPE_FLOAT || _kvtn == TYPE_NUM) _maybe_num_key = 1;
+                    free(_kmn);
+                }
+                if (_maybe_num_key) {
+                    /* likely numeric index on dynamic var; fall through to array/index handling */
+                } else {
+                char *_kexpr = (char*)malloc(256); int _kcap=256; if(_kexpr) _kexpr[0]=0;
+                VarType _kvt2 = collect_expression(lexer, table, &_kexpr, &_kcap, 1, 0, NULL, NULL, NULL, NULL);
+                if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
+                    error_state_add(parser_errors, name.line, name.col, "Expected ']' after object key expression");
+                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                }
+                lexer_next(lexer); /* ] */
+                if (_kvt2 != TYPE_STRING && _kvt2 != TYPE_CHAR && _kvt2 != TYPE_NULL) {
+                    error_state_add(parser_errors, name.line, name.col, "Object computed key must be a string expression");
+                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                }
+                Token eq = lexer_next(lexer);
+                if (eq.type != TOKEN_EQUALS) {
+                    error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in object property assignment");
+                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                }
+                char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
+                VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                ASTNode *sn = create_node(NODE_SET, cname, expr);
+                sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
+                sn->is_expr = 1;
+                sn->obj_key_expr = ltng_strdup(_kexpr ? _kexpr : "\"\"");
+                emit(sn);
+                free(_kexpr); free(expr); free(mangled);
+                return;
+                }
+            }
         }
         /* Array element assignment: set x[i] = expr, set x[i][j] = expr, etc. */
         if (symbol_table_get(table, mangled) != TYPE_ARRAY) {

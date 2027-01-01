@@ -31,10 +31,11 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **Regression:** `development/tests/runtime/phase6_object_call_mutate.ltng`
 - **Still open:** caller-visible sync for variadic/indirect expression calls and inline AST statement-expr paths not routed through `build_call_cexpr`; canonical handle identity / general flattened<->objh sync rule (dot-set on flattened local does not update pre-existing objh handles and vice versa).
 
-### 4) PARTIAL FIX (Phase 4A) — Computed identifier-key bracket read/set supported
+### 4) PARTIAL FIX (Phase 4A/4B partial) — Computed object bracket read/set supported
 - **Where:** parser object bracket read/set, codegen set, interp stmt-expr eval (`parser_expr.c`, `parser_stmt.c`, `codegen.c`, `interp.c`, `ltng.h`).
 - **Fixed (4A):** identifier string/char/param keys are supported for `obj[k]` read and `set obj[k] = expr` in schema-known and no-schema object cases; schema-known reads lower to flattened-field string results; untyped/param object args are synced through `/*ltngsync:` call wrappers.
-- **Current limits:** general string-expression keys (non-identifier expressions) remain unsupported (4B); no-schema key typing/equality/print semantics and other object-model gaps remain tracked separately.
+- **Fixed (4B partial):** general string-typed key expressions are supported for object-known (schema-known / TYPE_OBJECT) targets (e.g. `o[getKey()]`, `o[a + b]`), with numeric-key guard to avoid stealing array/dynamic numeric indexing.
+- **Current limits:** general expression keys on ambiguous TYPE_ARRAY-param object targets and broader no-schema key typing/equality/print semantics remain tracked separately.
 
 ### 5) GAP/RISK — Interp no-schema bracket set falls back for non-`V_OBJ` base
 - **Where:** `source_code/compiler/source/src/interp.c` NODE_SET bracket-property path

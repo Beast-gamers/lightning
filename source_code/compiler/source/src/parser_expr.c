@@ -2251,6 +2251,66 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             break;
                         }
                     }
+                    /* 4B: general string-typed key expression for object-known targets (not TYPE_ARRAY). */
+                    if (_ob_vt != TYPE_ARRAY && (_ob_sc || _ob_vt == TYPE_OBJECT || obj_lookup(_ob_cname) || obj_lookup(_ob_m))) {
+                        Token _aft2 = (lexer->current + 3 < lexer->count) ? lexer->tokens[lexer->current + 3] : (Token){TOKEN_EOF,"",0,0};
+                        /* avoid stealing schema-known simple computed-ident case with chained suffix (handled above) */
+                        int _maybe_num_key = (_bk1.type == TOKEN_INT_LIT || _bk1.type == TOKEN_FLOAT_LIT);
+                        if (!_maybe_num_key && _bk1.type == TOKEN_IDENT) {
+                            char *_kmn = mangle_name_alloc(_bk1.value);
+                            VarType _kvtn = symbol_table_get(table, _kmn);
+                            if (_kvtn == TYPE_INT || _kvtn == TYPE_FLOAT || _kvtn == TYPE_NUM) _maybe_num_key = 1;
+                            free(_kmn);
+                        }
+                        if (!_maybe_num_key && !(_ob_sc && _bk1.type == TOKEN_IDENT && lexer->current + 2 < lexer->count && lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET && (_aft2.type == TOKEN_DOT || _aft2.type == TOKEN_LBRACKET))) {
+                            lexer_next(lexer); /* [ */
+                            char *_kexpr = (char*)malloc(256); int _kcap=256; if(_kexpr) _kexpr[0]=0;
+                            VarType _kvt2 = collect_expression(lexer, table, &_kexpr, &_kcap, 1, 0, NULL, NULL, NULL, NULL);
+                            if (lexer_peek(lexer).type == TOKEN_RBRACKET) lexer_next(lexer);
+                            if (_kvt2 == TYPE_STRING || _kvt2 == TYPE_CHAR || _kvt2 == TYPE_NULL) {
+                                if (_ob_sc) {
+                                    CE_SNPRINTF_ADD("({ /*ltngobj:%s*/ const char *__ok=(const char*)(%s); (", _ob_cname, _kexpr ? _kexpr : "\"\"");
+                                    for(int _oi=0; _oi<_ob_sc->count; _oi++){
+                                        char *_fv = obj_resolve_field_alloc(_ob_cname, _ob_sc->fields[_oi].name);
+                                        char *_ek = obj_key_c_escape(_ob_sc->fields[_oi].name);
+                                        CE_SNPRINTF_ADD("strcmp(__ok,\"%s\")==0 ? (%s ? %s : \"\") : ", _ek ? _ek : "", _fv, _fv);
+                                        free(_fv); free(_ek);
+                                    }
+                                    CE_SNPRINTF_ADD("\"\" ); })");
+                                } else {
+                                    char *_cur = _ltng_cfmt("_ltng_objh_field(%s, %s)", _ob_cname, _kexpr ? _kexpr : "\"\"");
+                                    while (_cur) {
+                                        if (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                                            Token _nf2 = lexer->tokens[lexer->current + 1];
+                                            Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                                            if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                                            if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                                            lexer_next(lexer); Token _nft = lexer_next(lexer);
+                                            char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                            free(_cur); _cur = _next; continue;
+                                        }
+                                        if (lexer_peek(lexer).type == TOKEN_LBRACKET && lexer->current + 2 < lexer->count &&
+                                            lexer->tokens[lexer->current + 1].type == TOKEN_STRING &&
+                                            lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                                            lexer_next(lexer); Token _nft = lexer_next(lexer); lexer_next(lexer);
+                                            char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                            free(_cur); _cur = _next; continue;
+                                        }
+                                        break;
+                                    }
+                                    if (_cur) { CE_SNPRINTF_ADD("%s", _cur); free(_cur); }
+                                }
+                                free(_kexpr); free(_ob_m);
+                                if (!type_locked) result_type = TYPE_NULL;
+                                array_access_used = 1;
+                                break;
+                            }
+                            /* Non-string key expression on object-known target: not supported as object key here. */
+                            free(_kexpr); free(_ob_m);
+                            error_state_add(parser_errors, _bk1.line, _bk1.col, "Object computed key must be a string expression");
+                            break;
+                        }
+                    }
                     free(_ob_m);
                     goto collect_ident_var;
                 } else if (lexer_peek(lexer).type == TOKEN_DOT) {
