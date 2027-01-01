@@ -2252,9 +2252,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         }
                     }
                     /* 4B: general string-typed key expression for object-known targets (not TYPE_ARRAY). */
-                    if (_ob_vt != TYPE_ARRAY && (_ob_sc || _ob_vt == TYPE_OBJECT || obj_lookup(_ob_cname) || obj_lookup(_ob_m))) {
-                        Token _aft2 = (lexer->current + 3 < lexer->count) ? lexer->tokens[lexer->current + 3] : (Token){TOKEN_EOF,"",0,0};
-                        /* avoid stealing schema-known simple computed-ident case with chained suffix (handled above) */
+                    if (_ob_vt != TYPE_ARRAY) {
                         int _maybe_num_key = (_bk1.type == TOKEN_INT_LIT || _bk1.type == TOKEN_FLOAT_LIT);
                         if (!_maybe_num_key && _bk1.type == TOKEN_IDENT) {
                             char *_kmn = mangle_name_alloc(_bk1.value);
@@ -2262,7 +2260,11 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             if (_kvtn == TYPE_INT || _kvtn == TYPE_FLOAT || _kvtn == TYPE_NUM) _maybe_num_key = 1;
                             free(_kmn);
                         }
-                        if (!_maybe_num_key && !(_ob_sc && _bk1.type == TOKEN_IDENT && lexer->current + 2 < lexer->count && lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET && (_aft2.type == TOKEN_DOT || _aft2.type == TOKEN_LBRACKET))) {
+                        int _ob_known = (!_maybe_num_key) && (_ob_sc || _ob_vt == TYPE_OBJECT || obj_lookup(_ob_cname) || obj_lookup(_ob_m));
+                        if (_ob_known) {
+                        Token _aft2 = (lexer->current + 3 < lexer->count) ? lexer->tokens[lexer->current + 3] : (Token){TOKEN_EOF,"",0,0};
+                        /* avoid stealing schema-known simple computed-ident case with chained suffix (handled above) */
+                        if (!(_ob_sc && _bk1.type == TOKEN_IDENT && lexer->current + 2 < lexer->count && lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET && (_aft2.type == TOKEN_DOT || _aft2.type == TOKEN_LBRACKET))) {
                             lexer_next(lexer); /* [ */
                             char *_kexpr = (char*)malloc(256); int _kcap=256; if(_kexpr) _kexpr[0]=0;
                             VarType _kvt2 = collect_expression(lexer, table, &_kexpr, &_kcap, 1, 0, NULL, NULL, NULL, NULL);
@@ -2309,6 +2311,7 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                             free(_kexpr); free(_ob_m);
                             error_state_add(parser_errors, _bk1.line, _bk1.col, "Object computed key must be a string expression");
                             break;
+                        }
                         }
                     }
                     free(_ob_m);
