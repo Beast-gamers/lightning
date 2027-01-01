@@ -2078,6 +2078,7 @@ int part_is_stringy(const char *part) {
 
     if (*q == '"') return 1;
     if (strncmp(q, "({", 2) == 0) {
+        if (strstr(part, "/*ltngobj:") != NULL) return 1;
         if (strstr(part, "_ltng_repeat") != NULL || strstr(part, "_ltng_arr") != NULL ||
             strstr(part, "_ltng_add_sn") != NULL || strstr(part, "_ltng_concat") != NULL)
             return 1;

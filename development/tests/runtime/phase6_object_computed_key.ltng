@@ -1,0 +1,64 @@
+function getk(o, key) {
+    return o[key]
+}
+function setk(o, key, val) {
+    set o[key] = val
+}
+function getx(o) {
+    return o.x
+}
+
+let p = {x: 10, s: "hi", "x hi": 33, "if": "ok"}
+let k = "x"
+let ks = "s"
+let kspace = "x hi"
+let kres = "if"
+let kmiss = "nope"
+
+write(p[k])
+write(p[ks])
+write(p[kspace])
+write(p[kres])
+write(p[kmiss])
+write(p[k] + 5)
+write(p[ks] + "!")
+write(p[k] == 10)
+write(p[ks] == "hi")
+if (p[k] == 10) {
+    write("if-eq-ok")
+} else {
+    write("if-bad")
+}
+let sum = p[k] + p.x
+write(sum)
+set p[k] = 42
+write(p.x)
+write(getk(p, "x"))
+set p[kspace] = 77
+write(p["x hi"])
+write(getk(p, "x hi"))
+set p[kres] = "res2"
+write(p["if"])
+setk(p, k, 9)
+write(p.x)
+write(getx(p))
+
+let arr = [{"n": 7, "m": 8, "s key": "sv"}]
+let o = arr[1]
+let kn = "n"
+let km = "m"
+let ksk = "s key"
+write(o[kn])
+write(o[km])
+write(o[kn] + o[km])
+write(o[ksk])
+write(getk(o, kn))
+set o[kn] = 70
+write(o.n)
+setk(o, km, 88)
+write(o.m)
+write(getk(o, km))
+
+let ia = [10, 20, 30]
+let ix = 2
+write(ia[ix])

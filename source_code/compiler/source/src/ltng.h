@@ -214,6 +214,7 @@ typedef struct ASTNode {
     int *array_dims;         /* dynamically allocated size of each dimension */
     int array_elem_count;    /* total number of elements */
     char *array_index; /* for array element set: C index expression */
+    char *obj_key_expr; /* computed bracket property set (set o[k]=v): C key expression (NULL otherwise) */
     VarType array_elem_type; /* inferred homogeneous element type for array literals/vars (TYPE_NULL = unknown/mixed) */
     int array_allowed_types; /* bitmask (1<<VarType) of allowed element types, 0 = no restriction */
     struct ASTNode *index1;  /* first index expression */

@@ -19,6 +19,23 @@ static void _expr_ensure(char **p, int *cap, int need) {
 }
 
 
+static char *obj_key_c_escape(const char *s) {
+    size_t cap = (s ? strlen(s) : 0) * 2 + 8;
+    char *out = (char*)malloc(cap);
+    if (!out) return NULL;
+    size_t j = 0;
+    for (const char *p = s ? s : ""; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') { out[j++] = '\\'; out[j++] = (char)c; }
+        else if (c == '\n') { out[j++] = '\\'; out[j++] = 'n'; }
+        else if (c == '\r') { out[j++] = '\\'; out[j++] = 'r'; }
+        else if (c == '\t') { out[j++] = '\\'; out[j++] = 't'; }
+        else { out[j++] = (char)c; }
+    }
+    out[j] = 0;
+    return out;
+}
+
 const char *ltng_interp_end(const char *p) {
     int depth = 0;
     int in_str = 0;
@@ -493,6 +510,7 @@ int expr_is_string_value(const char *expr) {
             strstr(p, "_ltng_as(") || strstr(p, "_ltng_concat") ||
             strstr(p, "_ltng_oret_"))
             return 1;
+        if (strstr(p, "/*ltngobj:")) { free(inner_buf); return 1; }
         if (strstr(p, "char _ltc") || strstr(p, "char _ltm"))
             return 1;
         { free(inner_buf); return 0; }
@@ -2180,6 +2198,59 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                         free(fv); free(_ob_m);
                         break;
                     }
+                    if (_ob_vt != TYPE_ARRAY && _bk1.type == TOKEN_IDENT &&
+                        lexer->current + 2 < lexer->count && lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                        char *_km = mangle_name_alloc(_bk1.value);
+                        VarType _kvt = symbol_table_get(table, _km);
+                        int _k_is_str = (_kvt == TYPE_STRING || _kvt == TYPE_CHAR);
+                        int _k_ok = _k_is_str || symbol_table_is_param(table, _km);
+                        free(_km);
+                        Token _aft = (lexer->current + 3 < lexer->count) ? lexer->tokens[lexer->current + 3] : (Token){TOKEN_EOF,"",0,0};
+                        if (_k_ok && !(_ob_sc && (_aft.type == TOKEN_DOT || _aft.type == TOKEN_LBRACKET))) {
+                            lexer_next(lexer); /* [ */
+                            Token _k = lexer_next(lexer); /* key ident */
+                            lexer_next(lexer); /* ] */
+                            char *_km2 = mangle_name_alloc(_k.value);
+                            const char *_kcn = symbol_table_get_cname(table, _km2);
+                            if (!_kcn || !_kcn[0]) _kcn = _km2;
+                            if (_ob_sc) {
+                                CE_SNPRINTF_ADD("({ /*ltngobj:%s*/ const char *__ok=(const char*)(%s); (", _ob_cname, _kcn);
+                                for(int _oi=0; _oi<_ob_sc->count; _oi++){
+                                    char *_fv = obj_resolve_field_alloc(_ob_cname, _ob_sc->fields[_oi].name);
+                                    char *_ek = obj_key_c_escape(_ob_sc->fields[_oi].name);
+                                    CE_SNPRINTF_ADD("strcmp(__ok,\"%s\")==0 ? (%s ? %s : \"\") : ", _ek ? _ek : "", _fv, _fv);
+                                    free(_fv); free(_ek);
+                                }
+                                CE_SNPRINTF_ADD("\"\" ); })");
+                            } else {
+                                char *_cur = _ltng_cfmt("_ltng_objh_field(%s, %s)", _ob_cname, _kcn);
+                                while (_cur) {
+                                    if (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                                        Token _nf2 = lexer->tokens[lexer->current + 1];
+                                        Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                                        if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                                        if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                                        lexer_next(lexer); Token _nft = lexer_next(lexer);
+                                        char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                        free(_cur); _cur = _next; continue;
+                                    }
+                                    if (lexer_peek(lexer).type == TOKEN_LBRACKET && lexer->current + 2 < lexer->count &&
+                                        lexer->tokens[lexer->current + 1].type == TOKEN_STRING &&
+                                        lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                                        lexer_next(lexer); Token _nft = lexer_next(lexer); lexer_next(lexer);
+                                        char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                        free(_cur); _cur = _next; continue;
+                                    }
+                                    break;
+                                }
+                                if (_cur) { CE_SNPRINTF_ADD("%s", _cur); free(_cur); }
+                            }
+                            free(_km2); free(_ob_m);
+                            if (!type_locked) result_type = TYPE_NULL;
+                            array_access_used = 1;
+                            break;
+                        }
+                    }
                     free(_ob_m);
                     goto collect_ident_var;
                 } else if (lexer_peek(lexer).type == TOKEN_DOT) {
@@ -3475,6 +3546,54 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                 array_access_used = 1;
                                 free(mangled);
                                 continue;
+                            }
+                            if (_idx1s.type == TOKEN_IDENT && symbol_table_is_param(table, mangled) &&
+                                lexer->current + 2 < lexer->count && lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                                char *_km = mangle_name_alloc(_idx1s.value);
+                                VarType _kvt = symbol_table_get(table, _km);
+                                int _k_is_str = (_kvt == TYPE_STRING || _kvt == TYPE_CHAR);
+                                int _k_ok = _k_is_str || symbol_table_is_param(table, _km);
+                                free(_km);
+                                if (_k_ok) {
+                                    lexer_next(lexer); /* [ */
+                                    Token _k = lexer_next(lexer);
+                                    lexer_next(lexer); /* ] */
+                                    const char *cname2 = symbol_table_get_cname(table, mangled);
+                                    if (!cname2 || !cname2[0]) cname2 = mangled;
+                                    char *_km2 = mangle_name_alloc(_k.value);
+                                    const char *_kcn = symbol_table_get_cname(table, _km2);
+                                    if (!_kcn || !_kcn[0]) _kcn = _km2;
+                                    if (_k_is_str) {
+                                        char *_cur = _ltng_cfmt("_ltng_objh_field(%s, %s)", cname2, _kcn);
+                                        while (_cur) {
+                                            if (lexer_peek(lexer).type == TOKEN_DOT && lexer->current + 1 < lexer->count) {
+                                                Token _nf2 = lexer->tokens[lexer->current + 1];
+                                                Token _nf3 = (lexer->current + 2 < lexer->count) ? lexer->tokens[lexer->current + 2] : _nf2;
+                                                if (!(_nf2.type == TOKEN_IDENT || token_is_name(_nf2))) break;
+                                                if (_nf3.type == TOKEN_LPAREN && is_function_name_scoped(table, _nf2.value)) break;
+                                                lexer_next(lexer); Token _nft = lexer_next(lexer);
+                                                char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                                free(_cur); _cur = _next; continue;
+                                            }
+                                            if (lexer_peek(lexer).type == TOKEN_LBRACKET && lexer->current + 2 < lexer->count &&
+                                                lexer->tokens[lexer->current + 1].type == TOKEN_STRING &&
+                                                lexer->tokens[lexer->current + 2].type == TOKEN_RBRACKET) {
+                                                lexer_next(lexer); Token _nft = lexer_next(lexer); lexer_next(lexer);
+                                                char *_next = _ltng_cfmt("_ltng_objh_field(%s, \"%s\")", _cur, _nft.value);
+                                                free(_cur); _cur = _next; continue;
+                                            }
+                                            break;
+                                        }
+                                        if (_cur) { CE_SNPRINTF_ADD("%s", _cur); free(_cur); }
+                                    } else {
+                                        /* Ambiguous: array-param indexed by param key (could be numeric array index or object key). */
+                                        CE_SNPRINTF_ADD("({ /*ltngobj:*/ _ltng_objh *__oh=_ltng_objh_unbox(%s); __oh ? _ltng_objh_field(%s, %s) : ({ long long __i=(long long)atof(%s); __i=__i>0?__i-1:(%s__ah?(%s__ah->len):0); (__i>=0&&%s__ah&&__i<%s__ah->len)?_ltng_v_cstr(%s__ah->d[__i]):\"\"; }); })", cname2, cname2, _kcn, _kcn, cname2, cname2, cname2, cname2, cname2);
+                                    }
+                                    free(_km2); free(mangled);
+                                    if (!type_locked) result_type = TYPE_NULL;
+                                    array_access_used = 1;
+                                    continue;
+                                }
                             }
                             int idx_cap_ie = 4, index_count = 0;
                             char **index_exprs = (char**)malloc(idx_cap_ie * sizeof(char*));

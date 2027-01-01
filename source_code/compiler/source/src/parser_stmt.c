@@ -1468,8 +1468,8 @@ static void _append_schema_objh_snapshot(char **outp, int *pos, int *cap, const 
 }
 
 static ObjSchema *_call_schema_obj_arg(ASTNode *call, ASTNode *a, int ai) {
+    (void)call; (void)ai;
     if(!a->is_variable || !a->value || !a->value[0] || a->value[0]=='"') return NULL;
-    if(_ltng_call_param_is_array(call->name, ai)) return NULL;
     return obj_lookup(a->value);
 }
 
@@ -4341,6 +4341,41 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 }
                 free(expr); free(mangled);
                 return;
+            }
+            /* Object computed bracket property assignment: set o[k] = expr (string key var, '=' only) */
+            if ((_ovt != TYPE_ARRAY || symbol_table_is_param(table, mangled)) && _bk1.type == TOKEN_IDENT &&
+                lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_RBRACKET) {
+                char *_km = mangle_name_alloc(_bk1.value);
+                VarType _kvt = symbol_table_get(table, _km);
+                int _k_is_str = (_kvt == TYPE_STRING || _kvt == TYPE_CHAR);
+                int _k_ok = _k_is_str || symbol_table_is_param(table, _km);
+                free(_km);
+                if (_k_ok) {
+                    Token _k = lexer_next(lexer);
+                    if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
+                        error_state_add(parser_errors, _k.line, _k.col, "Expected ']' after object key");
+                        skip_to_newline(lexer); free(mangled); return;
+                    }
+                    lexer_next(lexer); /* ] */
+                    Token eq = lexer_next(lexer);
+                    if (eq.type != TOKEN_EQUALS) {
+                        error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in object property assignment");
+                        skip_to_newline(lexer); free(mangled); return;
+                    }
+                    char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
+                    VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                    char *_km2 = mangle_name_alloc(_k.value);
+                    const char *_kcn = symbol_table_get_cname(table, _km2);
+                    if (!_kcn || !_kcn[0]) _kcn = _km2;
+                    ASTNode *sn = create_node(NODE_SET, cname, expr);
+                    sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
+                    sn->is_expr = 1;
+                    sn->obj_key_expr = ltng_strdup(_kcn);
+                    emit(sn);
+                    free(_km2);
+                    free(expr); free(mangled);
+                    return;
+                }
             }
         }
         /* Array element assignment: set x[i] = expr, set x[i][j] = expr, etc. */

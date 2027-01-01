@@ -1579,8 +1579,136 @@ static int eval_arr_join_stmt(R*rt, Env*e, const char *body, Val *outv){
     free(buf);
     return 1;
 }
+/* #4 computed bracket read on schema-known object: stmt-expr body with ltngobj marker.
+ * Reads current flattened field <ROOT>__<mangled KEY> from env so dot/bracket sets stay coherent. */
+static int eval_obj_key_snapshot_body(R*rt, Env*e, const char *body, Val *outv){
+    if(!body || !outv) return 0;
+    const char *c = strstr(body, "/*ltngobj:");
+    if(!c) return 0;
+
+    /* Ambiguous dispatch form: ({ / *ltngobj:* / _ltng_objh *__oh=_ltng_objh_unbox(NAME); __oh ? _ltng_objh_field(NAME, KEY) : ... }) */
+    {
+        const char *ub = strstr(c, "_ltng_objh_unbox(");
+        const char *qf = strstr(c, "_ltng_objh_field(");
+        if (ub && qf && strstr(c, "__oh ?")) {
+            const char *np = ub + strlen("_ltng_objh_unbox(");
+            while(*np==' '||*np=='\t') np++;
+            const char *n0=np; while(isalnum((unsigned char)*np)||*np=='_') np++;
+            char name[256]; size_t nl=(size_t)(np-n0);
+            if(nl>0 && nl<sizeof(name)){
+                memcpy(name,n0,nl); name[nl]=0;
+                const char *fp = qf + strlen("_ltng_objh_field(");
+                while(*fp==' '||*fp=='\t') fp++;
+                while(isalnum((unsigned char)*fp)||*fp=='_') fp++; /* skip obj arg */
+                while(*fp==' '||*fp=='\t') fp++;
+                if(*fp==','){
+                    fp++;
+                    const char *kp2=fp;
+                    int d2=0,inq2=0; char qc2=0; const char *q2=kp2;
+                    while(*q2){
+                        if(inq2){ if(*q2=='\\' && q2[1]){ q2+=2; continue; } if(*q2==qc2) inq2=0; q2++; continue; }
+                        if(*q2=='"'||*q2=='\''){ inq2=1; qc2=*q2; q2++; continue; }
+                        if(*q2=='(') d2++;
+                        else if(*q2==')'){ if(d2==0) break; d2--; }
+                        q2++;
+                    }
+                    size_t kl2=(size_t)(q2-kp2);
+                    char *kexpr2=(char*)malloc(kl2+1);
+                    if(kexpr2){
+                        memcpy(kexpr2,kp2,kl2); kexpr2[kl2]=0;
+                        Val kv2=eval_expr(rt,e,kexpr2);
+                        free(kexpr2);
+                        if(rt->flow==FL_NONE){
+                            char *ks2=vtos(&kv2); vfree(&kv2);
+                            if(!ks2) ks2=Sdup("");
+                            Bind *rb2=env_find(e,name);
+                            if(rb2 && rb2->v.tag==V_OBJ){
+                                Val *rf2=obj_get_ref(&rb2->v,ks2);
+                                if(rf2){ char *ss=vtos(rf2); *outv=Vstr(ss?ss:""); free(ss); }
+                                else *outv=Vstr("");
+                                free(ks2); return 1;
+                            }
+                            if(rb2 && rb2->v.tag==V_ARR){
+                                char *endn=NULL; long long idx=strtoll(ks2,&endn,10);
+                                if(!(endn && *ws(endn)==0)) idx=(long long)atof(ks2);
+                                if(idx>0) idx=idx-1; else if(rb2->v.a) idx=rb2->v.a->n+idx;
+                                if(rb2->v.a && idx>=0 && idx<rb2->v.a->n){ char *ss=vtos(&rb2->v.a->v[idx]); *outv=Vstr(ss?ss:""); free(ss); }
+                                else *outv=Vstr("");
+                                free(ks2); return 1;
+                            }
+                            char *fv2=obj_resolve_field_alloc(name,ks2);
+                            Bind *fb2=fv2?env_find(e,fv2):NULL; free(fv2);
+                            if(fb2){ char *ss=vtos(&fb2->v); *outv=Vstr(ss?ss:""); free(ss); free(ks2); return 1; }
+                            *outv=Vstr("");
+                            free(ks2); return 1;
+                        } else {
+                            vfree(&kv2);
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    c += 10;
+    const char *ce = strstr(c, "*/");
+    if(!ce || ce==c) return 0;
+    char root[256]; size_t rl=(size_t)(ce-c); if(rl>=sizeof(root)) rl=sizeof(root)-1;
+    memcpy(root,c,rl); root[rl]=0;
+    const char *mk = strstr(ce, "const char *__ok=(const char*)");
+    if(!mk) return 0;
+    const char *kp = mk + strlen("const char *__ok=(const char*)");
+    kp = ws(kp);
+    if(*kp != '(') return 0;
+    int d=0, inq=0; char qc=0; const char *q=kp;
+    while(*q){
+        if(inq){ if(*q=='\\' && q[1]){ q+=2; continue; } if(*q==qc) inq=0; q++; continue; }
+        if(*q=='"' || *q=='\''){ inq=1; qc=*q; q++; continue; }
+        if(*q=='(') d++;
+        else if(*q==')'){ d--; if(d==0){ q++; break; } }
+        q++;
+    }
+    if(d!=0) return 0;
+    size_t kl=(size_t)((q-1)-(kp+1));
+    char *kexpr=(char*)malloc(kl+1);
+    if(!kexpr) return 0;
+    memcpy(kexpr,kp+1,kl); kexpr[kl]=0;
+    Val kv=eval_expr(rt,e,kexpr);
+    free(kexpr);
+    if(rt->flow!=FL_NONE){ vfree(&kv); return 0; }
+    char *ks=vtos(&kv); vfree(&kv);
+    if(!ks) ks=Sdup("");
+    char *fv=obj_resolve_field_alloc(root, ks);
+    Bind *fb=fv?env_find(e,fv):NULL;
+    free(fv);
+    if(fb){
+        char *s2=vtos(&fb->v);
+        *outv=Vstr(s2?s2:"");
+        free(s2); free(ks);
+        return 1;
+    }
+    Bind *rb=env_find(e, root);
+    if(rb && rb->v.tag==V_OBJ){
+        Val *rf=obj_get_ref(&rb->v, ks);
+        if(rf){ char *s2=vtos(rf); *outv=Vstr(s2?s2:""); free(s2); }
+        else *outv=Vstr("");
+        free(ks);
+        return 1;
+    }
+    if(obj_lookup(root)){
+        *outv=Vstr("");
+        free(ks);
+        return 1;
+    }
+    free(ks);
+    return 0;
+}
+
 static int eval_stmt_expr_value(R*rt, Env*e, const char *body, Val *outv){
     if(!body) return 0;
+    if(strstr(body,"/*ltngobj:") && strstr(body,"const char *__ok=")){
+        return eval_obj_key_snapshot_body(rt,e,body,outv);
+    }
     /* Value-consumed copy-chain UFCS / call-result stmt-expr. */
     if(strstr(body,"_ltng_arr_copy(") && strstr(body,"__fres")){
         Val cv=Vnull();
@@ -1899,6 +2027,13 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
             char *body=(char*)malloc(blen+1); if(body){ memcpy(body,p+2,blen); body[blen]=0; }
             *pp=end;
             if(body){
+                if(strstr(body,"/*ltngobj:")){
+                    Val ov=Vnull();
+                    if(eval_obj_key_snapshot_body(rt,e,body,&ov)){ free(body); return ov; }
+                    vfree(&ov); free(body);
+                    if(rt->flow==FL_NONE){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported computed obj field read"); }
+                    return Vnull();
+                }
                 /* _ltng_retbuf_fmt("%g",(double)(EXPR)) */
                 char *rf=strstr(body,"_ltng_retbuf_fmt(");
                 if(rf){
@@ -3434,6 +3569,7 @@ static char *node_best_expr(R*rt, ASTNode*n, const char *lowered){
     if(!src) return lowered ? Sdup(lowered) : NULL;
     if(!lowered || !lowered[0]) return src;
     if(is_special_lowered_expr(lowered)){ free(src); return Sdup(lowered); }
+    if(strstr(lowered,"/*ltngobj:") || (strstr(lowered,"_ltng_objh_field(") && strchr(src,'['))){ free(src); return Sdup(lowered); }
     int src_simple=1, low_simple=1;
     for(const char*p=src;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='.')){ src_simple=0; break; } }
     for(const char*p=lowered;*p;p++){ if(!(isalnum((unsigned char)*p)||*p=='_'||*p=='-'||*p=='.')){ low_simple=0; break; } }
@@ -4575,6 +4711,18 @@ static Val eval_node(R*rt, Env*e, ASTNode*n){
             long long i0 = idx>0?idx-1:(long long)b->v.a->n+idx;
             if(idx!=0 && i0>=0 && i0<b->v.a->n) return vcopy(&b->v.a->v[i0]);
         }
+        return Vnull();
+    }
+    if(n->value && strstr(n->value, "/*ltngobj:")){
+        const char *lp=n->value;
+        Val r=eval_expr_p(rt,e,&lp);
+        lp=ws(lp);
+        if(rt->flow==FL_NONE && *lp==0){
+            if(n->var_type==TYPE_BOOL && (r.tag==V_INT||r.tag==V_FLOAT||r.tag==V_NULL)){ int bv=vtruth(&r); vfree(&r); r=Vbool(bv); }
+            return r;
+        }
+        vfree(&r);
+        if(rt->flow!=FL_ERR){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported computed obj field expression"); }
         return Vnull();
     }
     if(n->value && strncmp(ws(n->value), "({", 2) == 0 && strstr(n->value, "LtngValue __cr=") && strstr(n->value, "/*ltngsync:")){
@@ -6255,6 +6403,44 @@ static void exec_stmt(R*rt, Env*e, ASTNode*n){
             break;
         }
         case NODE_SET: {
+            /* Object computed bracket property set: set o[k] = expr */
+            if (n->obj_key_expr && n->obj_key_expr[0]) {
+                Val v = eval_node(rt,e,n);
+                if(rt->flow==FL_UNSUP||rt->flow==FL_ERR) { vfree(&v); return; }
+                Val kv = eval_expr(rt,e,n->obj_key_expr);
+                char *ks = vtos(&kv);
+                vfree(&kv);
+                ObjSchema *sc = obj_lookup(n->name);
+                int did = 0;
+                Bind *bb = env_find(e, n->name);
+                if (sc) {
+                    int in_sc = 0;
+                    for (int i=0;i<sc->count;i++) if(strcmp(sc->fields[i].name, ks?ks:"")==0) { in_sc = 1; break; }
+                    if (in_sc) {
+                        char *fv = obj_resolve_field_alloc(n->name, ks?ks:"");
+                        env_set(e, fv, vcopy(&v));
+                        free(fv);
+                        if (bb && bb->v.tag == V_OBJ) obj_set(&bb->v, ks?ks:"", vcopy(&v));
+                    }
+                    did = 1; /* schema-known flattened storage ignores non-schema keys natively */
+                } else if (bb && bb->v.tag == V_OBJ) {
+                    obj_set(&bb->v, ks?ks:"", vcopy(&v)); did = 1;
+                } else if (bb && bb->v.tag == V_ARR) {
+                    /* Ambiguous: array-param indexed by string-param key may actually be numeric array index. */
+                    char *endn=NULL; long long idx = strtoll(ks?ks:"", &endn, 10);
+                    if(!(endn && *ws(endn)==0)){ idx=(long long)atof(ks?ks:""); }
+                    if(idx>0) idx = idx-1;
+                    else if(bb->v.a) idx = bb->v.a->n + idx;
+                    if(bb->v.a && idx>=0 && idx<bb->v.a->n){ vfree(&bb->v.a->v[idx]); bb->v.a->v[idx]=vcopy(&v); did=1; }
+                    else { rt->flow=FL_ERR; snprintf(rt->err,sizeof(rt->err),"Array index out of bounds"); }
+                }
+                free(ks); vfree(&v);
+                if(!did) {
+                    rt->flow=FL_UNSUP;
+                    snprintf(rt->err, sizeof(rt->err), "unsupported computed bracket set base");
+                }
+                break;
+            }
             /* No-schema object bracket property set: set o["key"] = expr */
             if (n->array_index && n->array_index[0]) {
                 Val v = eval_node(rt,e,n);
