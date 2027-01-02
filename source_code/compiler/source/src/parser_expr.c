@@ -4936,12 +4936,30 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                          out[pos-1]=='<' || out[pos-1]=='>' || out[pos-1]=='&' || out[pos-1]=='|' ||
                          out[pos-1]=='^' || out[pos-1]=='%' || out[pos-1]=='+' || out[pos-1]=='-' ||
                          out[pos-1]=='*' || out[pos-1]=='/')));
-                    /* Dynamic/unknown/numeric left side + string literal right side => string concat.
-                     * Narrow case: whole-buffer atof(<expr>) + "literal" (common for dynamic call/obj-read + literal). */
+                    /* Dynamic/unknown/numeric left side + string literal/plain string-ident right side => string concat.
+                     * Narrow case: whole-buffer atof(<expr>) + "literal" or + plain_string_var (no call/index/member suffix).
+                     * Avoids wrong numeric concat for dynamic object/call reads (Bug #7). */
                     if (!_is_unary_pm && tok.type == TOKEN_PLUS && !type_locked &&
                         (result_type == TYPE_NULL || result_type == TYPE_NUM || result_type == TYPE_INT || result_type == TYPE_FLOAT)) {
                         Token _rtok2 = lexer_peek(lexer);
-                        if (_rtok2.type == TOKEN_STRING && out && strncmp(out, "atof(", 5) == 0) {
+                        int _r_is_str_lit = (_rtok2.type == TOKEN_STRING);
+                        int _r_is_plain_str_ident = 0;
+                        char *_r_str_cname = NULL;
+                        if (!_r_is_str_lit && (_rtok2.type == TOKEN_IDENT || token_is_name(_rtok2)) && !is_bool_value(_rtok2.value)) {
+                            Token _after = (lexer->current + 1 < lexer->count) ? lexer->tokens[lexer->current + 1] : (Token){TOKEN_EOF,"",0,0};
+                            /* Only plain var reference: exclude call/index/member suffixes. */
+                            if (_after.type != TOKEN_LPAREN && _after.type != TOKEN_LBRACKET && _after.type != TOKEN_DOT) {
+                                char *_rm2 = mangle_name_alloc(_rtok2.value);
+                                VarType _rvt2 = symbol_table_has(table, _rm2) ? symbol_table_get(table, _rm2) : TYPE_NULL;
+                                if (_rvt2 == TYPE_STRING || _rvt2 == TYPE_CHAR) {
+                                    const char *_rcn2 = symbol_table_get_cname(table, _rm2);
+                                    _r_str_cname = ltng_strdup((_rcn2 && _rcn2[0]) ? _rcn2 : _rm2);
+                                    _r_is_plain_str_ident = (_r_str_cname != NULL);
+                                }
+                                free(_rm2);
+                            }
+                        }
+                        if ((_r_is_str_lit || _r_is_plain_str_ident) && out && strncmp(out, "atof(", 5) == 0) {
                             int _alen = (int)strlen(out);
                             if (_alen > 6 && out[_alen-1] == ')') {
                                 int _d=1, _ok=1;
@@ -4953,11 +4971,17 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                     char *_inner = ltng_strdup(out+5);
                                     if (_inner) {
                                         _inner[strlen(_inner)-1] = 0;
-                                        Token _s = lexer_next(lexer); /* consume string literal */
-                                        char *_esc = obj_key_c_escape(_s.value ? _s.value : "");
-                                        char *_new = _ltng_cfmt("_ltng_add_sn(%s, \"%s\")", _inner, _esc ? _esc : "");
+                                        char *_new = NULL;
+                                        if (_r_is_str_lit) {
+                                            Token _s = lexer_next(lexer); /* consume string literal */
+                                            char *_esc = obj_key_c_escape(_s.value ? _s.value : "");
+                                            _new = _ltng_cfmt("_ltng_concat_dyn(2, %s, \"%s\")", _inner, _esc ? _esc : "");
+                                            free(_esc);
+                                        } else {
+                                            (void)lexer_next(lexer); /* consume plain ident */
+                                            _new = _ltng_cfmt("_ltng_concat_dyn(2, %s, %s)", _inner, _r_str_cname ? _r_str_cname : "\"\"");
+                                        }
                                         free(_inner);
-                                        free(_esc);
                                         if (_new) {
                                             free(out);
                                             out = _new;
@@ -4969,12 +4993,14 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                                             result_type = TYPE_STRING;
                                             pending_divmod = 0;
                                             pending_numeric_unary = 0;
+                                            free(_r_str_cname);
                                             break;
                                         }
                                     }
                                 }
                             }
                         }
+                        free(_r_str_cname);
                     }
                     {
                         const char *_ops;
