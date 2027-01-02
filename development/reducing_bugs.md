@@ -131,3 +131,11 @@ Scope: reduce wrong-output / parity / semantic bugs in Lightning compiler + inte
 
 ## Next batch
 - Phase 2: structural/type-aware handling for dynamic-left + string-typed RHS expressions beyond plain ident/literal (paren string expr, string call result, member/index string result), without token-consumption breakage; add regressions per shape.
+
+### Confirmed Phase 2 repros (2027-01-02, on a2c979d)
+- `get(p,"name") + getSuffix()` where `getSuffix()` returns a string literal => native/interp output `0!` (wrong, should be `alice!`). RHS is a known-string-returning no-arg call; current fix excludes ident+LPAREN.
+- `get(p,"name") + (bang)` (parenthesized string ident) => expected wrong with current atom-only handling (not yet fixed/added as test).
+- Wrapper-return case: `function getName(o){ return get(o,"name") }` then `write(getName(p))` returns empty (separate bug; not caused by Phase 1). Needs investigation (return typing/boxing of computed-key result through nested call).
+
+### Implementation note
+- Safe direction: save lexer position, speculatively parse RHS expression type, accept only provably TYPE_STRING/TYPE_CHAR RHS and then emit concat; otherwise restore lexer and fall back to normal path. Must not consume tokens on non-string path. Must preserve existing numeric-add behavior for unknown RHS.
