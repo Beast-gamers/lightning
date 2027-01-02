@@ -1416,10 +1416,20 @@ static void codegen_read(FILE *out, ASTNode *node, int indent) {
     fprintf(out, "} if(_rb) free(_rb); }\n");
 }
 
+static void cg_fprint_cstr_escaped(FILE *out, const char *s) {
+    for (const unsigned char *p = (const unsigned char*)(s ? s : ""); *p; p++) {
+        if (*p == '\\' || *p == '"') { fputc('\\', out); fputc(*p, out); }
+        else if (*p == '\n') { fputs("\\n", out); }
+        else if (*p == '\r') { fputs("\\r", out); }
+        else if (*p == '\t') { fputs("\\t", out); }
+        else fputc(*p, out);
+    }
+}
+
 static void codegen_set(FILE *out, ASTNode *node, int indent) {
     /* Object computed bracket property set: set o[k] = expr */
     if (node->type == NODE_SET && node->obj_key_expr && node->obj_key_expr[0]) {
-        ObjSchema *_ksc = obj_lookup(node->name);
+        ObjSchema *_ksc = node->obj_key_ambig_param ? NULL : obj_lookup(node->name);
         pad(out, indent);
         if (_ksc) {
             fprintf(out, "{ _ltng_objh *__roh=_ltng_objh_unbox(%s); _ltng_objh *__oh=__roh?__roh:_ltng_objh_new(%d); if(!__roh){ ", node->name, _ksc->count);
@@ -1447,51 +1457,55 @@ static void codegen_set(FILE *out, ASTNode *node, int indent) {
             }
             fprintf(out, "}\n");
         } else {
+            int _rhs_is_str = (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_NULL ||
+                (node->value && (strncmp(node->value, "_ltng_add_sn(", 13) == 0 || strncmp(node->value, "_ltng_concat_dyn(", 18) == 0)));
             pad(out, indent);
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ ", node->name);
-            if (node->var_type == TYPE_INT) {
-                fprintf(out, "_ltng_objh_setv(__oh, (%s)?(%s):\"\", _ltng_v_int((long long)(%s))); ", node->obj_key_expr, node->obj_key_expr, node->value);
-            } else if (node->var_type == TYPE_FLOAT) {
-                fprintf(out, "_ltng_objh_setv(__oh, (%s)?(%s):\"\", _ltng_v_float((double)(%s))); ", node->obj_key_expr, node->obj_key_expr, node->value);
-            } else if (node->var_type == TYPE_NUM) {
-                fprintf(out, "_ltng_objh_setv(__oh, (%s)?(%s):\"\", _ltng_v_num((double)(%s))); ", node->obj_key_expr, node->obj_key_expr, node->value);
+            fprintf(out, "{ const char *__kk0 = (const char*)(%s); const char *__kky = __kk0 ? __kk0 : \"\"; ", node->obj_key_expr);
+            if (_rhs_is_str) {
+                fprintf(out, "char *__krhs = (char*)(%s); ", node->value);
             } else if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "_ltng_objh_setv(__oh, (%s)?(%s):\"\", _ltng_v_bool((%s)?1:0)); ", node->obj_key_expr, node->obj_key_expr, node->value);
+                fprintf(out, "const char *__krhs = (%s) ? \"true\" : \"false\"; ", node->value);
+            } else if (node->var_type == TYPE_INT) {
+                fprintf(out, "const char *__krhs = _ltng_arena_dsfmt(\"%%lld\", (long long)(%s)); ", node->value);
             } else {
-                fprintf(out, "const char *__kky=(%s)?(%s):\"\"; char *__krhs=(%s); _ltng_objh_set(__oh, __kky, __krhs?__krhs:\"\"); ", node->obj_key_expr, node->obj_key_expr, node->value);
+                fprintf(out, "const char *__krhs = _ltng_arena_dsfmt(\"%%g\", (double)(%s)); ", node->value);
             }
-            /* Ambiguous fallback: target may be an array param used with numeric index. */
-            fprintf(out, "} else { long long __i=(long long)atof((%s)?(%s):\"0\"); _ltng_ah *__ah=_ltng_ah_unbox((const char*)(%s)); if(__ah){ __i=__i>0?__i-1:(__ah->len+__i); if(__i>=0&&__i<__ah->len){ ", node->obj_key_expr, node->obj_key_expr, node->name);
-            if (node->var_type == TYPE_INT || node->var_type == TYPE_FLOAT || node->var_type == TYPE_NUM) {
-                fprintf(out, "char __nb[64]; snprintf(__nb,sizeof(__nb),\"%%g\",(double)(%s)); _ltng_arr_set_elem_s(__ah->d,(int)__i,__nb); ", node->value);
-            } else if (node->var_type == TYPE_BOOL) {
-                fprintf(out, "_ltng_arr_set_elem_s(__ah->d,(int)__i,(%s)?\"true\":\"false\"); ", node->value);
-            } else {
-                fprintf(out, "char *__arhs=(%s); _ltng_arr_set_elem_s(__ah->d,(int)__i,__arhs?__arhs:\"\"); ", node->value);
-            }
-            fprintf(out, "} } } }\n");
+            fprintf(out, "_ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_set(__oh, __kky, __krhs?__krhs:\"\"); } else { _ltng_ah *__ah=_ltng_ah_unbox((const char*)(%s)); if(__ah){ char *__ke=NULL; double __kd=strtod(__kky,&__ke); int __num=(__ke!=__kky && *__ke=='\\0' && __kd<1e15 && __kd>-1e15); long long __i=__num?(long long)__kd:0; __i=(__i>0)?(__i-1):((__i<0)?((long long)__ah->len+__i):-1); if(__num && __i>=0 && __i<__ah->len){ _ltng_arr_set_elem_s(__ah->d,(int)__i,__krhs?__krhs:\"\"); } } } }\n", node->name, node->name);
         }
         return;
     }
     /* No-schema object bracket property set: set o["key"] = expr */
     if (node->array_index && node->array_index[0] && node->type == NODE_SET) {
+        int _rhs_is_str = (node->var_type == TYPE_STRING || node->var_type == TYPE_CHAR || node->var_type == TYPE_NULL ||
+            (node->value && (strncmp(node->value, "_ltng_add_sn(", 13) == 0 || strncmp(node->value, "_ltng_concat_dyn(", 18) == 0)));
         pad(out, indent);
-        if (node->var_type == TYPE_INT) {
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_int((long long)(%s))); } }\n",
-                node->name, node->array_index, node->value);
+        fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ ", node->name);
+        if (_rhs_is_str) {
+            fprintf(out, "char *__kr=(char*)(%s); _ltng_objh_set(__oh, \"", node->value);
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", __kr?__kr:\"\");");
+        } else if (node->var_type == TYPE_INT) {
+            fprintf(out, "_ltng_objh_setv(__oh, \"");
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", _ltng_v_int((long long)(%s)));", node->value);
         } else if (node->var_type == TYPE_FLOAT) {
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_float((double)(%s))); } }\n",
-                node->name, node->array_index, node->value);
+            fprintf(out, "_ltng_objh_setv(__oh, \"");
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", _ltng_v_float((double)(%s)));", node->value);
         } else if (node->var_type == TYPE_NUM) {
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_num((double)(%s))); } }\n",
-                node->name, node->array_index, node->value);
+            fprintf(out, "_ltng_objh_setv(__oh, \"");
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", _ltng_v_num((double)(%s)));", node->value);
         } else if (node->var_type == TYPE_BOOL) {
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_setv(__oh, \"%s\", _ltng_v_bool((%s)?1:0)); } }\n",
-                node->name, node->array_index, node->value);
+            fprintf(out, "_ltng_objh_setv(__oh, \"");
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", _ltng_v_bool((%s)?1:0));", node->value);
         } else {
-            fprintf(out, "{ _ltng_objh *__oh=_ltng_objh_unbox(%s); if(__oh){ _ltng_objh_set(__oh, \"%s\", (%s)?(%s):\"\"); } }\n",
-                node->name, node->array_index, node->value, node->value);
+            fprintf(out, "char *__kr=(char*)(%s); _ltng_objh_set(__oh, \"", node->value);
+            cg_fprint_cstr_escaped(out, node->array_index);
+            fprintf(out, "\", __kr?__kr:\"\");");
         }
+        fprintf(out, " } }\n");
         return;
     }
     if (node->var_type == TYPE_ARRAY) {

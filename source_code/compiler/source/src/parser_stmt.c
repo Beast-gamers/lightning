@@ -6,6 +6,91 @@
 #define SNPRINTF_FULL(buf,cap,...) do{ char *_sf=_ltng_cfmt(__VA_ARGS__); if(_sf){ free(buf); buf=_sf; (cap)=(int)strlen(_sf)+1; } else { (cap)=(buf)?(int)strlen(buf)+1:0; } }while(0)
 #define STMT_APPEND(buf,cap,pos,...) do{ int _sa_n; for(;;){ _sa_n=snprintf((buf)+(pos),(cap)-(pos),__VA_ARGS__); if(_sa_n<0){(buf)[pos]=0;break;} if(_sa_n>=(cap)-(pos)){int _sa_nc=(cap)*2; if(_sa_nc<(pos)+_sa_n+1)_sa_nc=(pos)+_sa_n+1; char*_sa_nb=(char*)realloc((buf),_sa_nc); if(!_sa_nb)break; (buf)=_sa_nb; (cap)=_sa_nc; continue;} (pos)+=_sa_n; break;} }while(0)
 
+static char *obj_key_c_escape_stmt(const char *s) {
+    size_t cap = (s ? strlen(s) : 0) * 2 + 8;
+    char *out = (char*)malloc(cap);
+    if (!out) return NULL;
+    size_t j = 0;
+    for (const char *p = s ? s : ""; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') { out[j++] = '\\'; out[j++] = (char)c; }
+        else if (c == '\n') { out[j++] = '\\'; out[j++] = 'n'; }
+        else if (c == '\r') { out[j++] = '\\'; out[j++] = 'r'; }
+        else if (c == '\t') { out[j++] = '\\'; out[j++] = 't'; }
+        else { out[j++] = (char)c; }
+    }
+    out[j] = 0;
+    return out;
+}
+
+static char *ltng_trim_ws_dup_stmt(const char *s) {
+    if (!s) return NULL;
+    const char *b = s;
+    while (*b && isspace((unsigned char)*b)) b++;
+    const char *e = b + strlen(b);
+    while (e > b && isspace((unsigned char)e[-1])) e--;
+    size_t n = (size_t)(e - b);
+    char *out = (char*)malloc(n + 1);
+    if (!out) return NULL;
+    memcpy(out, b, n);
+    out[n] = 0;
+    return out;
+}
+
+static int ltng_is_bare_ident_src_stmt(const char *s) {
+    if (!s || !*s) return 0;
+    if (!(isalpha((unsigned char)s[0]) || s[0] == '_')) return 0;
+    for (const char *p = s + 1; *p; p++) {
+        if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
+    }
+    return 1;
+}
+
+static char *ltng_unwrap_num_ident_stmt(const char *expr) {
+    if (!expr) return NULL;
+    const char *p = expr;
+    int is_atof = (strncmp(p, "atof(", 5) == 0);
+    int is_atoll = (strncmp(p, "atoll(", 6) == 0);
+    if (!is_atof && !is_atoll) return NULL;
+    p += is_atof ? 5 : 6;
+    const char *id0 = p;
+    if (!(*p && (isalpha((unsigned char)*p) || *p == '_'))) return NULL;
+    while (*p && (isalnum((unsigned char)*p) || *p == '_')) p++;
+    const char *id1 = p;
+    if (*p != ')') return NULL;
+    p++;
+    if (*p != '\0') return NULL;
+    size_t n = (size_t)(id1 - id0);
+    char *out = (char*)malloc(n + 1);
+    if (!out) return NULL;
+    memcpy(out, id0, n);
+    out[n] = 0;
+    return out;
+}
+
+static char *ltng_kstr_expr_stmt(const char *kexpr, VarType kvt2) {
+    if (!kexpr) kexpr = "\"\"";
+    char *uid = ltng_unwrap_num_ident_stmt(kexpr);
+    if (uid) {
+        char *out = _ltng_cfmt("(const char*)(%s)", uid);
+        free(uid);
+        return out ? out : ltng_strdup("(const char*)(\"\")");
+    }
+    if (kvt2 == TYPE_STRING || kvt2 == TYPE_CHAR || kvt2 == TYPE_NULL) {
+        char *out = _ltng_cfmt("(const char*)(%s)", kexpr);
+        return out ? out : ltng_strdup("(const char*)(\"\")");
+    }
+    if (kvt2 == TYPE_INT) {
+        char *out = _ltng_cfmt("_ltng_arena_dsfmt(\"%%lld\",(long long)(%s))", kexpr);
+        return out ? out : ltng_strdup("\"\"");
+    }
+    {
+        char *out = _ltng_cfmt("_ltng_arena_dsfmt(\"%%g\",(double)(%s))", kexpr);
+        return out ? out : ltng_strdup("\"\"");
+    }
+}
+
+
 
 int try_parse_typeof(Lexer *lexer, SymbolTable *table, Token *result) {
     int saved_pos = lexer->current;
@@ -4307,8 +4392,10 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
         {
             VarType _ovt = symbol_table_get(table, mangled);
             ObjSchema *_osc2 = obj_lookup(cname); if(!_osc2) _osc2 = obj_lookup(mangled);
+            int _is_param_base = symbol_table_is_param(table, mangled);
+            const char *_cname2 = (cname && cname[0]) ? cname : mangled;
             Token _bk1 = lexer_peek(lexer);
-            if ((_ovt != TYPE_ARRAY || symbol_table_is_param(table, mangled)) && _bk1.type == TOKEN_STRING) {
+            if ((_ovt != TYPE_ARRAY || _is_param_base) && _bk1.type == TOKEN_STRING) {
                 Token _k = lexer_next(lexer);
                 if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
                     error_state_add(parser_errors, _k.line, _k.col, "Expected ']' after object key");
@@ -4320,9 +4407,18 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in object property assignment");
                     skip_to_newline(lexer); free(mangled); return;
                 }
+                int _rsi = lexer->current;
+                Token _rst = lexer_peek(lexer);
                 char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
                 VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
-                if (_osc2) {
+                char *_rhs_src = NULL;
+                if (lexer->source && _rst.line > 0 && lexer->current > _rsi) {
+                    Token _r_end = lexer->tokens[lexer->current];
+                    char *_rs_raw = ltng_src_slice(lexer->source, _rst.line, _rst.col, _r_end.line, _r_end.col);
+                    _rhs_src = ltng_trim_ws_dup_stmt(_rs_raw);
+                    free(_rs_raw);
+                }
+                if (_osc2 && !_is_param_base) {
                     char *fv = obj_resolve_field_alloc(cname, _k.value);
                     VarType ftype = TYPE_STRING;
                     for (int oi=0; oi<_osc2->count; oi++) { if (strcmp(_osc2->fields[oi].name,_k.value)==0){ ftype=_osc2->fields[oi].type; break; } }
@@ -4332,18 +4428,52 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                     emit(sn);
                     free(fv);
                 } else {
-                    /* no-schema objh handle: mutate object property at runtime */
-                    ASTNode *sn = create_node(NODE_SET, cname, expr);
+                    /* no-schema / ambiguous param: runtime object/array key set */
+                    ASTNode *sn = create_node(NODE_SET, _cname2, expr);
                     sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
                     sn->is_expr = 1;
-                    sn->array_index = ltng_strdup(_k.value); /* property key marker */
+                    char *_ek = obj_key_c_escape_stmt(_k.value);
+                    char *_kexpr_c = _ltng_cfmt("\"%s\"", _ek ? _ek : "");
+                    free(_ek);
+                    sn->obj_key_expr = _kexpr_c ? _kexpr_c : ltng_strdup("\"\"");
+                    sn->obj_key_ambig_param = _is_param_base ? 1 : 0;
+                    /* key source for interp: quoted literal */
+                    char *_ks = _ltng_cfmt("\"%s\"", obj_key_c_escape_stmt(_k.value)); /* small leak-free? no - helper allocs */
+                    /* build key src without double alloc mess */
+                    free(_ks);
+                    {
+                        char *_ek2 = obj_key_c_escape_stmt(_k.value);
+                        sn->obj_key_src_expr = _ltng_cfmt("\"%s\"", _ek2 ? _ek2 : "");
+                        free(_ek2);
+                    }
+                    /* RHS unwrap: bare ident param/local should pass through as C char* slot when source is bare ident */
+                    if (_rhs_src && ltng_is_bare_ident_src_stmt(_rhs_src)) {
+                        char *_rm = mangle_name_alloc(_rhs_src);
+                        const char *_rcn = symbol_table_get_cname(table, _rm);
+                        if (!_rcn || !_rcn[0]) _rcn = _rm;
+                        char *_uid = ltng_unwrap_num_ident_stmt(sn->value);
+                        int _is_same = (sn->value && strcmp(sn->value, _rcn) == 0);
+                        if (_uid || _is_same) {
+                            free(sn->value);
+                            sn->value = ltng_strdup(_rcn);
+                            sn->var_type = TYPE_STRING;
+                        } else {
+                            if (et == TYPE_STRING || et == TYPE_CHAR || et == TYPE_NULL) sn->var_type = TYPE_STRING;
+                        }
+                        if (_uid) free(_uid);
+                        free(_rm);
+                    } else if ((sn->value && (strncmp(sn->value, "_ltng_add_sn(", 13) == 0 || strncmp(sn->value, "_ltng_concat_dyn(", 18) == 0)) || et == TYPE_CHAR || et == TYPE_NULL) {
+                        sn->var_type = TYPE_STRING;
+                    }
+                    if (_rhs_src && _rhs_src[0]) sn->rhs_src_expr = ltng_strdup(_rhs_src);
                     emit(sn);
                 }
+                free(_rhs_src);
                 free(expr); free(mangled);
                 return;
             }
             /* Object computed bracket property assignment: set o[k] = expr (string key var, '=' only) */
-            if ((_ovt != TYPE_ARRAY || symbol_table_is_param(table, mangled)) && _bk1.type == TOKEN_IDENT &&
+            if ((_ovt != TYPE_ARRAY || _is_param_base) && _bk1.type == TOKEN_IDENT &&
                 lexer->current + 1 < lexer->count && lexer->tokens[lexer->current + 1].type == TOKEN_RBRACKET) {
                 char *_km = mangle_name_alloc(_bk1.value);
                 VarType _kvt = symbol_table_get(table, _km);
@@ -4362,58 +4492,137 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                         error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in object property assignment");
                         skip_to_newline(lexer); free(mangled); return;
                     }
+                    int _rsi = lexer->current;
+                    Token _rst = lexer_peek(lexer);
                     char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
                     VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
+                    char *_rhs_src = NULL;
+                    if (lexer->source && _rst.line > 0 && lexer->current > _rsi) {
+                        Token _r_end = lexer->tokens[lexer->current];
+                        char *_rs_raw = ltng_src_slice(lexer->source, _rst.line, _rst.col, _r_end.line, _r_end.col);
+                        _rhs_src = ltng_trim_ws_dup_stmt(_rs_raw);
+                        free(_rs_raw);
+                    }
                     char *_km2 = mangle_name_alloc(_k.value);
                     const char *_kcn = symbol_table_get_cname(table, _km2);
                     if (!_kcn || !_kcn[0]) _kcn = _km2;
-                    ASTNode *sn = create_node(NODE_SET, cname, expr);
+                    ASTNode *sn = create_node(NODE_SET, _cname2, expr);
                     sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
                     sn->is_expr = 1;
                     sn->obj_key_expr = ltng_strdup(_kcn);
+                    sn->obj_key_ambig_param = _is_param_base ? 1 : 0;
+                    sn->obj_key_src_expr = ltng_trim_ws_dup_stmt(_k.value);
+                    if (_rhs_src && ltng_is_bare_ident_src_stmt(_rhs_src)) {
+                        char *_rm = mangle_name_alloc(_rhs_src);
+                        const char *_rcn = symbol_table_get_cname(table, _rm);
+                        if (!_rcn || !_rcn[0]) _rcn = _rm;
+                        char *_uid = ltng_unwrap_num_ident_stmt(sn->value);
+                        int _is_same = (sn->value && strcmp(sn->value, _rcn) == 0);
+                        if (_uid || _is_same) {
+                            free(sn->value);
+                            sn->value = ltng_strdup(_rcn);
+                            sn->var_type = TYPE_STRING;
+                        } else {
+                            if (et == TYPE_STRING || et == TYPE_CHAR || et == TYPE_NULL) sn->var_type = TYPE_STRING;
+                        }
+                        if (_uid) free(_uid);
+                        free(_rm);
+                    } else if ((sn->value && (strncmp(sn->value, "_ltng_add_sn(", 13) == 0 || strncmp(sn->value, "_ltng_concat_dyn(", 18) == 0)) || et == TYPE_CHAR || et == TYPE_NULL) {
+                        sn->var_type = TYPE_STRING;
+                    }
+                    if (_rhs_src && _rhs_src[0]) sn->rhs_src_expr = ltng_strdup(_rhs_src);
                     emit(sn);
                     free(_km2);
+                    free(_rhs_src);
                     free(expr); free(mangled);
                     return;
                 }
             }
-            /* 4B: general string expression key for object-known non-array targets */
-            if (_ovt != TYPE_ARRAY && (obj_lookup(cname) || _ovt == TYPE_OBJECT)) {
+            /* 4B: general string expression key for object-known non-array targets (and param bases) */
+            if ((_ovt != TYPE_ARRAY && (obj_lookup(cname) || _ovt == TYPE_OBJECT)) || _is_param_base) {
                 Token _bkpeek = lexer_peek(lexer);
                 int _maybe_num_key = (_bkpeek.type == TOKEN_INT_LIT || _bkpeek.type == TOKEN_FLOAT_LIT);
                 if (!_maybe_num_key && _bkpeek.type == TOKEN_IDENT) {
                     char *_kmn = mangle_name_alloc(_bkpeek.value);
-                    VarType _kvtn = symbol_table_get(table, _kmn);
-                    if (_kvtn == TYPE_INT || _kvtn == TYPE_FLOAT || _kvtn == TYPE_NUM) _maybe_num_key = 1;
+                    if (!symbol_table_is_param(table, _kmn)) {
+                        VarType _kvtn = symbol_table_get(table, _kmn);
+                        if (_kvtn == TYPE_INT || _kvtn == TYPE_FLOAT || _kvtn == TYPE_NUM) _maybe_num_key = 1;
+                    }
                     free(_kmn);
                 }
-                if (_maybe_num_key) {
+                if (_maybe_num_key && !_is_param_base) {
                     /* likely numeric index on dynamic var; fall through to array/index handling */
+                } else if (_maybe_num_key && _is_param_base && _ovt == TYPE_ARRAY) {
+                    /* numeric key on array-param: fall through to existing array set path */
                 } else {
+                Token _kst = lexer_peek(lexer);
                 char *_kexpr = (char*)malloc(256); int _kcap=256; if(_kexpr) _kexpr[0]=0;
                 VarType _kvt2 = collect_expression(lexer, table, &_kexpr, &_kcap, 1, 0, NULL, NULL, NULL, NULL);
+                Token _k_end = lexer_peek(lexer);
+                char *_ksrc = NULL;
+                if (lexer->source && _kst.line > 0 && _k_end.line > 0) {
+                    char *_ksrc_raw = ltng_src_slice(lexer->source, _kst.line, _kst.col, _k_end.line, _k_end.col);
+                    _ksrc = ltng_trim_ws_dup_stmt(_ksrc_raw);
+                    free(_ksrc_raw);
+                }
                 if (lexer_peek(lexer).type != TOKEN_RBRACKET) {
                     error_state_add(parser_errors, name.line, name.col, "Expected ']' after object key expression");
-                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                    free(_kexpr); free(_ksrc); free(mangled); skip_to_newline(lexer); return;
                 }
                 lexer_next(lexer); /* ] */
-                if (_kvt2 != TYPE_STRING && _kvt2 != TYPE_CHAR && _kvt2 != TYPE_NULL) {
+                if (!_is_param_base && _kvt2 != TYPE_STRING && _kvt2 != TYPE_CHAR && _kvt2 != TYPE_NULL) {
                     error_state_add(parser_errors, name.line, name.col, "Object computed key must be a string expression");
-                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                    free(_kexpr); free(_ksrc); free(mangled); skip_to_newline(lexer); return;
                 }
                 Token eq = lexer_next(lexer);
                 if (eq.type != TOKEN_EQUALS) {
                     error_state_add(parser_errors, eq.line, eq.col, "Expected '=' in object property assignment");
-                    free(_kexpr); free(mangled); skip_to_newline(lexer); return;
+                    free(_kexpr); free(_ksrc); free(mangled); skip_to_newline(lexer); return;
                 }
+                int _rsi = lexer->current;
+                Token _rst = lexer_peek(lexer);
                 char *expr = (char*)malloc(256); int expr_cap256 = 256; if(expr) expr[0]=0;
                 VarType et = collect_expression(lexer, table, &expr, &expr_cap256, 1, 0, NULL, NULL, NULL, NULL);
-                ASTNode *sn = create_node(NODE_SET, cname, expr);
+                char *_rhs_src = NULL;
+                if (lexer->source && _rst.line > 0 && lexer->current > _rsi) {
+                    Token _r_end = lexer->tokens[lexer->current];
+                    char *_rs_raw = ltng_src_slice(lexer->source, _rst.line, _rst.col, _r_end.line, _r_end.col);
+                    _rhs_src = ltng_trim_ws_dup_stmt(_rs_raw);
+                    free(_rs_raw);
+                }
+                ASTNode *sn = create_node(NODE_SET, _cname2, expr);
                 sn->var_type = (et != TYPE_NULL) ? et : TYPE_STRING;
                 sn->is_expr = 1;
-                sn->obj_key_expr = ltng_strdup(_kexpr ? _kexpr : "\"\"");
+                if (_is_param_base) {
+                    char *_kstr = ltng_kstr_expr_stmt(_kexpr ? _kexpr : "\"\"", _kvt2);
+                    sn->obj_key_expr = _kstr ? _kstr : ltng_strdup("\"\"");
+                    sn->obj_key_ambig_param = 1;
+                } else {
+                    sn->obj_key_expr = ltng_strdup(_kexpr ? _kexpr : "\"\"");
+                    sn->obj_key_ambig_param = 0;
+                }
+                if (_ksrc && _ksrc[0]) sn->obj_key_src_expr = ltng_strdup(_ksrc);
+                if (_rhs_src && ltng_is_bare_ident_src_stmt(_rhs_src)) {
+                    char *_rm = mangle_name_alloc(_rhs_src);
+                    const char *_rcn = symbol_table_get_cname(table, _rm);
+                    if (!_rcn || !_rcn[0]) _rcn = _rm;
+                    char *_uid = ltng_unwrap_num_ident_stmt(sn->value);
+                    int _is_same = (sn->value && strcmp(sn->value, _rcn) == 0);
+                    if (_uid || _is_same) {
+                        free(sn->value);
+                        sn->value = ltng_strdup(_rcn);
+                        sn->var_type = TYPE_STRING;
+                    } else {
+                        if (et == TYPE_STRING || et == TYPE_CHAR || et == TYPE_NULL) sn->var_type = TYPE_STRING;
+                    }
+                    if (_uid) free(_uid);
+                    free(_rm);
+                } else if ((sn->value && (strncmp(sn->value, "_ltng_add_sn(", 13) == 0 || strncmp(sn->value, "_ltng_concat_dyn(", 18) == 0)) || et == TYPE_CHAR || et == TYPE_NULL) {
+                    sn->var_type = TYPE_STRING;
+                }
+                if (_rhs_src && _rhs_src[0]) sn->rhs_src_expr = ltng_strdup(_rhs_src);
                 emit(sn);
-                free(_kexpr); free(expr); free(mangled);
+                free(_kexpr); free(_ksrc); free(_rhs_src); free(expr); free(mangled);
                 return;
                 }
             }
@@ -4899,13 +5108,42 @@ void parse_set(Lexer *lexer, SymbolTable *table) {
                 } else if (osc == NULL && lexer_peek(lexer).type == TOKEN_EQUALS) {
                     /* No-schema / untyped-param object dot property set: mutate objh handle at runtime */
                     lexer_next(lexer); /* = */
+                    int _rsi = lexer->current;
+                    Token _rst = lexer_peek(lexer);
                     char *rhs = (char*)malloc(256); int rhs_cap256 = 256; if(rhs)rhs[0]=0;
                     VarType rtype = collect_expression(lexer,table,&rhs,&rhs_cap256,0,0,NULL,NULL,NULL,NULL);
+                    char *_rhs_src = NULL;
+                    if (lexer->source && _rst.line > 0 && lexer->current > _rsi) {
+                        Token _r_end = lexer->tokens[lexer->current];
+                        char *_rs_raw = ltng_src_slice(lexer->source, _rst.line, _rst.col, _r_end.line, _r_end.col);
+                        _rhs_src = ltng_trim_ws_dup_stmt(_rs_raw);
+                        free(_rs_raw);
+                    }
                     ASTNode *sn = create_node(NODE_SET, cur_base, rhs);
                     sn->var_type = (rtype != TYPE_NULL) ? rtype : TYPE_STRING;
                     sn->is_expr = 1;
                     sn->array_index = ltng_strdup(cur_fname.value);
+                    if (_rhs_src && ltng_is_bare_ident_src_stmt(_rhs_src)) {
+                        char *_rm2 = mangle_name_alloc(_rhs_src);
+                        const char *_rcn = symbol_table_get_cname(table, _rm2);
+                        if (!_rcn || !_rcn[0]) _rcn = _rm2;
+                        char *_uid = ltng_unwrap_num_ident_stmt(sn->value);
+                        int _is_same = (sn->value && strcmp(sn->value, _rcn) == 0);
+                        if (_uid || _is_same) {
+                            free(sn->value);
+                            sn->value = ltng_strdup(_rcn);
+                            sn->var_type = TYPE_STRING;
+                        } else {
+                            if (rtype == TYPE_STRING || rtype == TYPE_CHAR || rtype == TYPE_NULL) sn->var_type = TYPE_STRING;
+                        }
+                        if (_uid) free(_uid);
+                        free(_rm2);
+                    } else if ((sn->value && (strncmp(sn->value, "_ltng_add_sn(", 13) == 0 || strncmp(sn->value, "_ltng_concat_dyn(", 18) == 0)) || rtype == TYPE_CHAR || rtype == TYPE_NULL) {
+                        sn->var_type = TYPE_STRING;
+                    }
+                    if (_rhs_src && _rhs_src[0]) sn->rhs_src_expr = ltng_strdup(_rhs_src);
                     emit(sn);
+                    free(_rhs_src);
                     free(fv); free(cur_base); free(rm);
                     return;
                 } else if (osc == NULL && lexer_peek(lexer).type == TOKEN_TO) {

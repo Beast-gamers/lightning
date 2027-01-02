@@ -31,11 +31,12 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **Regression:** `development/tests/runtime/phase6_object_call_mutate.ltng`
 - **Still open:** caller-visible sync for variadic/indirect expression calls and inline AST statement-expr paths not routed through `build_call_cexpr`; canonical handle identity / general flattened<->objh sync rule (dot-set on flattened local does not update pre-existing objh handles and vice versa).
 
-### 4) PARTIAL FIX (Phase 4A/4B partial) — Computed object bracket read/set supported
+### 4) PARTIAL FIX (Phase 4A/4B) — Computed object bracket read/set supported
 - **Where:** parser object bracket read/set, codegen set, interp stmt-expr eval (`parser_expr.c`, `parser_stmt.c`, `codegen.c`, `interp.c`, `ltng.h`).
 - **Fixed (4A):** identifier string/char/param keys are supported for `obj[k]` read and `set obj[k] = expr` in schema-known and no-schema object cases; schema-known reads lower to flattened-field string results; untyped/param object args are synced through `/*ltngsync:` call wrappers.
 - **Fixed (4B partial):** general string-typed key expressions are supported for object-known (schema-known / TYPE_OBJECT) targets (e.g. `o[getKey()]`, `o[a + b]`), with numeric-key guard to avoid stealing array/dynamic numeric indexing.
-- **Current limits:** general expression keys on ambiguous TYPE_ARRAY-param object targets and broader no-schema key typing/equality/print semantics remain tracked separately.
+- **Fixed (4B continuation):** ambiguous untyped-param bracket read/set now dispatch at runtime on object (`__oh`) vs array (`__ah`) for computed keys (`o[k]`, `o[getKey()]`, `o[a+b]`, `set o[k]=v`, `set o["lit"]=v`), including TYPE_ARRAY-marked params. Native+interp use strict `strtod` full-string numeric index parsing for the array path (1-based, negative wrap, `0`/non-numeric/OOB -> `""` read / silent no-op set). Interp evaluates key/RHS via source slices to avoid C-wrapper traps; no-schema `set o.name = v` on untyped params preserves string RHS values. Regression: `development/tests/runtime/phase6_object_computed_key_ambig_param.ltng`.
+- **Current limits:** canonical flattened<->objh dual-representation sync (Bug #3) remains partial; caller-visible array element mutation via untyped params still diverges (native copy vs interp shared V_ARR, pre-existing); no-schema bracket set on non-`V_OBJ` bases still falls back in interp (Bug #5); computed reads still type as dynamic/stringish (`TYPE_NULL` result).
 
 ### 5) GAP/RISK — Interp no-schema bracket set falls back for non-`V_OBJ` base
 - **Where:** `source_code/compiler/source/src/interp.c` NODE_SET bracket-property path

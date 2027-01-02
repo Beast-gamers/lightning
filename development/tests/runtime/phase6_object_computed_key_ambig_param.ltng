@@ -1,0 +1,52 @@
+function getKey() {
+    return "name"
+}
+function readCall(o) {
+    return o[getKey()]
+}
+function readConcat(o, pre, suf) {
+    return o[pre + suf]
+}
+function readKey(o, k) {
+    return o[k]
+}
+function setByKey(o, k, v) {
+    set o[k] = v
+    return o[k]
+}
+function setByName(o, v) {
+    set o.name = v
+    return o.name
+}
+function setByLit(o, v) {
+    set o["name"] = v
+    return o["name"]
+}
+function readArrKey(a, k) {
+    return a[k]
+}
+function arrBadSet(o, k, v) {
+    set o[k] = v
+    return o[1]
+}
+
+let p = {name: "alice", x: 10}
+write(readCall(p))
+write(readConcat(p, "na", "me"))
+write(readKey(p, "name"))
+write(readKey(p, "missing"))
+write(setByKey(p, "name", "bob"))
+write(setByName(p, "carol"))
+write(setByLit(p, "dave"))
+write(p.name)
+write(setByKey(p, "x", 42))
+write(p.x)
+
+let arr = [10, 20, 30]
+write(readArrKey(arr, 2))
+write(readArrKey(arr, "2"))
+write(readArrKey(arr, -1))
+write(readArrKey(arr, "foo"))
+write(readArrKey(arr, "1abc"))
+write(readArrKey(arr, 0))
+write(arrBadSet(arr, "1abc", "zz"))

@@ -215,6 +215,9 @@ typedef struct ASTNode {
     int array_elem_count;    /* total number of elements */
     char *array_index; /* for array element set: C index expression */
     char *obj_key_expr; /* computed bracket property set (set o[k]=v): C key expression (NULL otherwise) */
+    int obj_key_ambig_param; /* 1 when computed key base is an ambiguous untyped param (object-vs-array dispatch) */
+    char *obj_key_src_expr;  /* original source key expression for interp (computed obj key read/set) */
+    char *rhs_src_expr;      /* original source RHS expression for interp (set RHS) */
     VarType array_elem_type; /* inferred homogeneous element type for array literals/vars (TYPE_NULL = unknown/mixed) */
     int array_allowed_types; /* bitmask (1<<VarType) of allowed element types, 0 = no restriction */
     struct ASTNode *index1;  /* first index expression */
