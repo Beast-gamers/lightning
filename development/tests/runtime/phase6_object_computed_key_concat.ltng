@@ -1,0 +1,5 @@
+function get(o, k) { return o[k] }
+let p = {name: "alice", x: 10}
+write(get(p, "name") + "!")
+let k = "x"
+write(p[k] + 5)

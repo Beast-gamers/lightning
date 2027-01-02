@@ -4936,6 +4936,46 @@ VarType collect_expression_ex(Lexer *lexer, SymbolTable *table,
                          out[pos-1]=='<' || out[pos-1]=='>' || out[pos-1]=='&' || out[pos-1]=='|' ||
                          out[pos-1]=='^' || out[pos-1]=='%' || out[pos-1]=='+' || out[pos-1]=='-' ||
                          out[pos-1]=='*' || out[pos-1]=='/')));
+                    /* Dynamic/unknown/numeric left side + string literal right side => string concat.
+                     * Narrow case: whole-buffer atof(<expr>) + "literal" (common for dynamic call/obj-read + literal). */
+                    if (!_is_unary_pm && tok.type == TOKEN_PLUS && !type_locked &&
+                        (result_type == TYPE_NULL || result_type == TYPE_NUM || result_type == TYPE_INT || result_type == TYPE_FLOAT)) {
+                        Token _rtok2 = lexer_peek(lexer);
+                        if (_rtok2.type == TOKEN_STRING && out && strncmp(out, "atof(", 5) == 0) {
+                            int _alen = (int)strlen(out);
+                            if (_alen > 6 && out[_alen-1] == ')') {
+                                int _d=1, _ok=1;
+                                for (int _i=5; _i<_alen; _i++) {
+                                    char _c=out[_i];
+                                    if (_c=='(') _d++; else if (_c==')') { _d--; if (_d==0 && _i!=_alen-1) { _ok=0; break; } }
+                                }
+                                if (_ok && _d==0) {
+                                    char *_inner = ltng_strdup(out+5);
+                                    if (_inner) {
+                                        _inner[strlen(_inner)-1] = 0;
+                                        Token _s = lexer_next(lexer); /* consume string literal */
+                                        char *_esc = obj_key_c_escape(_s.value ? _s.value : "");
+                                        char *_new = _ltng_cfmt("_ltng_add_sn(%s, \"%s\")", _inner, _esc ? _esc : "");
+                                        free(_inner);
+                                        free(_esc);
+                                        if (_new) {
+                                            free(out);
+                                            out = _new;
+                                            out_size = (int)strlen(out) + 1;
+                                            pos = (int)strlen(out);
+                                            CE_SYNC();
+                                            arithmetic_used = 1;
+                                            has_string_concat = 1;
+                                            result_type = TYPE_STRING;
+                                            pending_divmod = 0;
+                                            pending_numeric_unary = 0;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     {
                         const char *_ops;
                         if (_is_unary_pm) {

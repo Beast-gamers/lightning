@@ -55,6 +55,8 @@ Scope: Lightning object literals, property access/set, schema/objh runtime bridg
 - **Where:** `parser_expr.c` no-schema bracket read emits `_ltng_objh_field(...)`
 - **What:** result type is left unknown/null-ish.
 - **Impact:** downstream typing/casting may be overly dynamic or incorrect in edge cases.
+- **Fixed (narrow):** dynamic `atof(<expr>) + "string literal"` lowering no longer miscompiles as numeric-then-concat for whole-buffer dynamic expressions (e.g. computed-key/call result `get(p,"name") + "!"` now yields `alice!` natively and in interp). Interp `parse_primary` now also evaluates nested `/*ltngsync:*/` stmt-exprs (needed for parity when lowered forms are evaluated). Regression: `development/tests/runtime/phase6_object_computed_key_concat.ltng`.
+- **Still open:** general dynamic/no-schema read typing and non-literal string concat cases remain weak.
 
 ### 8) FIXED (partial) — Duplicate-key recovery pollutes schema registry
 - **Where:** `parser_stmt.c` duplicate-key handling in object literal schema parsing

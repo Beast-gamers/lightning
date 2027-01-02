@@ -315,6 +315,7 @@ static void bind_obj_fields_flat(Env*local, const char*param, Val*pv, int depth)
 static Val eval_expr_p(R*rt, Env*e, const char**pp);
 static Val eval_expr(R*rt, Env*e, const char*ex);
 static Val try_eval_lowered_call(R*rt, Env*e, const char *lowered);
+static Val try_eval_synced_cexpr(R *rt, Env *e, const char *expr);
 static int eval_wrapped_array_arg(R*rt, Env*e, const char *arg, Val *out);
 static int eval_lowered_fmt_var(R*rt, Env*e, const char *body, const char *var, Val *out);
 static int eval_indexed_nested_elem(R*rt, Env*e, const char *body, Val *out);
@@ -2186,6 +2187,17 @@ static Val parse_primary(R*rt, Env*e, const char**pp){
                     vfree(&ov); free(body);
                     if(rt->flow==FL_NONE){ rt->flow=FL_UNSUP; snprintf(rt->err,sizeof(rt->err),"unsupported computed obj field read"); }
                     return Vnull();
+                }
+                if(strstr(body,"LtngValue __cr=") && strstr(body,"/*ltngsync:")){
+                    size_t flen=(size_t)(end-p);
+                    char *full=(char*)malloc(flen+1);
+                    if(full){
+                        memcpy(full,p,flen); full[flen]=0;
+                        Val r = try_eval_synced_cexpr(rt,e,full);
+                        free(full);
+                        free(body);
+                        return r;
+                    }
                 }
                 /* _ltng_retbuf_fmt("%g",(double)(EXPR)) */
                 char *rf=strstr(body,"_ltng_retbuf_fmt(");
